@@ -122,10 +122,19 @@ class HillFormula:
         parts = [p for p in s.split(".") if p]
         total: Dict[str, int] = {}
         for part in parts:
-            sub = _parse_formula_component(part)
-            # merge
+            # handle leading multiplier on a dot-component, e.g. '6H2O' or '3(OH)2'
+            lead = re.match(r"^(\d+)(.+)$", part)
+            if lead:
+                mult = int(lead.group(1))
+                core_part = lead.group(2)
+            else:
+                mult = 1
+                core_part = part
+
+            sub = _parse_formula_component(core_part)
+            # merge, applying leading multiplier if any
             for el, cnt in sub.items():
-                total[el] = total.get(el, 0) + cnt
+                total[el] = total.get(el, 0) + cnt * mult
 
         return HillFormula(elements=total, charge=charge)
 
