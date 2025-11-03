@@ -4,32 +4,10 @@ import re
 from math import gcd
 from functools import reduce
 from typing import Dict, Tuple, Optional
+from .elements import MONOISOTOPIC_MASSES, HALOGENS
 
 _TOKEN_RE = re.compile(r"([A-Z][a-z]?|\d+|\(|\)|\.)")
 _CHARGE_RE = re.compile(r"([+-]\d*|[+-])$")
-
-
-_MONOISOTOPIC_MASSES = {
-    "H": 1.00782503223,
-    "C": 12.0000000,
-    "N": 14.00307400443,
-    "O": 15.99491461957,
-    "P": 30.97376199842,
-    "S": 31.9720711744,
-    "F": 18.998403163,
-    "Cl": 34.968852682,
-    "Br": 78.9183376,
-    "I": 126.904473,
-    "Si": 27.97692653465,
-    "Na": 22.9897692820,
-    "K": 38.9637064864,
-    "Mg": 23.985041697,
-    "Ca": 39.96259098,
-    "Fe": 55.93493633,
-    # add others you need...
-}
-
-HALOGENS = {"F", "Cl", "Br", "I"}
 
 
 @dataclass(frozen=True)
@@ -41,33 +19,54 @@ class HillFormula:
     :type elements: Dict[str, int]
     :param charge: optional integer net charge (positive for cations).
     :type charge: Optional[int]
+
+
+    **Example**
+
+    .. code-block:: python
+
+        >>> from syndoku.Chem.formula import HillFormula
+        >>> hf = HillFormula.parse("C6H6Cl2")
+        >>> hf
+        HillFormula(elements={'C': 6, 'H': 6, 'Cl': 2}, charge=None)
+
+        >>> hf.elements
+        {'C': 6, 'H': 6, 'Cl': 2}
+        
+        >>> hf.dbe
+        3
+
+        >>> hf.count("C")
+        6
+
+        >>> hf.to_dict()
+        {'C': 6, 'H': 6, 'Cl': 2}
+
+        >>> hf.to_tuple()
+        (('C', 6), ('Cl', 2), ('H', 6))
+
+        >>> hf.with_sorted()
+        HillFormula(elements={'C': 6, 'H': 6, 'Cl': 2}, charge=None)
+
+        >>> hf.to_hill()
+        'C6H6Cl2'
+
+        >>> hf.is_hydrocarbon()
+        False
+
+        >>> hf.monoisotopic_mass()
+        147.9846555794
+
+        >>> hf.empirical_formula()
+        HillFormula(elements={'C': 3, 'H': 3, 'Cl': 1}, charge=None)
+
+        >>> hf.empirical_formula().to_hill()
+        'C3H3Cl'
+
     """
 
     elements: Dict[str, int]
     charge: Optional[int] = None
-
-    # -------------------------
-    # basic accessors & helpers
-    # -------------------------
-    def count(self, el: str) -> int:
-        """
-        Return the atom count for element `el`.
-
-        :param el: Element symbol, e.g., "C".
-        :type el: str
-        :return: integer count (0 if absent).
-        :rtype: int
-        """
-        return int(self.elements.get(el, 0))
-
-    def to_dict(self) -> Dict[str, int]:
-        """
-        Return a shallow copy of the elements mapping.
-
-        :return: dict element->count
-        :rtype: Dict[str,int]
-        """
-        return dict(self.elements)
 
     # -------------------------
     # parsing & canonicalization
@@ -88,6 +87,7 @@ class HillFormula:
         :rtype: HillFormula
         :raises ValueError: when parsing fails.
         """
+
         if not s or not s.strip():
             raise ValueError("Empty formula string")
 
@@ -137,6 +137,38 @@ class HillFormula:
                 total[el] = total.get(el, 0) + cnt * mult
 
         return HillFormula(elements=total, charge=charge)
+
+    # -------------------------
+    # basic accessors & helpers
+    # -------------------------
+    def count(self, el: str) -> int:
+        """
+        Return the atom count for element `el`.
+
+        :param el: Element symbol, e.g., "C".
+        :type el: str
+        :return: integer count (0 if absent).
+        :rtype: int
+        """
+        return int(self.elements.get(el, 0))
+
+    def to_dict(self) -> Dict[str, int]:
+        """
+        Return a shallow copy of the elements mapping.
+
+        :return: dict element->count
+        :rtype: Dict[str,int]
+        """
+        return dict(self.elements)
+
+    def to_tuple(self) -> Tuple[Tuple[str, int], ...]:
+        """
+        Return elements as a sorted tuple of (element, count) pairs for hashing/comparison.
+
+        :return: tuple of pairs.
+        :rtype: Tuple[Tuple[str,int], ...]
+        """
+        return tuple(sorted((el, cnt) for el, cnt in self.elements.items() if cnt > 0))
 
     def with_sorted(self) -> "HillFormula":
         """
@@ -224,12 +256,12 @@ class HillFormula:
         """
         total = 0.0
         for el, n in self.elements.items():
-            if el not in _MONOISOTOPIC_MASSES:
+            if el not in MONOISOTOPIC_MASSES:
                 if fallback is None:
                     raise KeyError(f"No monoisotopic mass for element '{el}'")
                 mass = fallback
             else:
-                mass = _MONOISOTOPIC_MASSES[el]
+                mass = MONOISOTOPIC_MASSES[el]
             total += mass * float(n)
         return total
 
@@ -249,22 +281,37 @@ class HillFormula:
         reduced = {el: cnt // g for el, cnt in self.elements.items() if cnt > 0}
         return HillFormula(reduced, charge=self.charge)
 
-    # -------------------------
-    # utilities
-    # -------------------------
-    def to_tuple(self) -> Tuple[Tuple[str, int], ...]:
-        """
-        Return elements as a sorted tuple of (element, count) pairs for hashing/comparison.
 
-        :return: tuple of pairs.
-        :rtype: Tuple[Tuple[str,int], ...]
-        """
-        return tuple(sorted((el, cnt) for el, cnt in self.elements.items() if cnt > 0))
+# ------------------------------
+# wrapper for HillFormula.parse
+# ------------------------------
+def parse_hill(s: str) -> HillFormula:
+    """
+    Convenience wrapper for HillFormula.parse for backwards compatibility.
+
+    :param s: formula string
+    :type s: str
+    :return: HillFormula
+    :rtype: HillFormula
+
+    **Example**
+
+    .. code-block:: python
+
+        >>> from syndoku.Chem.formula import parse_hill
+        >>> hf2 = parse_hill('(CH3)2CO')
+        >>> hf2
+        HillFormula(elements={'C': 3, 'H': 6, 'O': 1}, charge=None)
+
+        >>> hf2.to_hill()
+        'C3H6O'
+    """
+    return HillFormula.parse(s)
 
 
-# -------------------------
+# ------------------------------
 # module-level helpers
-# -------------------------
+# ------------------------------
 def _fmt(el: str, n: int) -> str:
     return f"{el}{n if n != 1 else ''}"
 
@@ -331,18 +378,6 @@ def _parse_formula_component(s: str) -> Dict[str, int]:
     if len(stack) != 1:
         raise ValueError("Unbalanced parentheses in formula")
     return stack[0]
-
-
-def parse_hill(s: str) -> HillFormula:
-    """
-    Convenience wrapper for HillFormula.parse for backwards compatibility.
-
-    :param s: formula string
-    :type s: str
-    :return: HillFormula
-    :rtype: HillFormula
-    """
-    return HillFormula.parse(s)
 
 
 def dbe(formula: HillFormula) -> int:

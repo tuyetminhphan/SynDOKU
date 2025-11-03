@@ -27,6 +27,23 @@ class Reaction:
     :type lhs: Tuple[ReactionTerm, ...]
     :param rhs: Right-hand side terms.
     :type rhs: Tuple[ReactionTerm, ...]
+
+    **Example**
+
+    .. code-block:: python
+
+        >>> from syndoku.Chem.reaction import Reaction
+
+        >>> rxn = Reaction.parse("2A+H >> B")
+        >>> rxn
+        Reaction(lhs=(ReactionTerm(coeff=2, letter='A'), ReactionTerm(coeff=1, letter='H')), rhs=(ReactionTerm(coeff=1, letter='B'),))
+
+        >>> rxn.lhs
+        (ReactionTerm(coeff=2, letter='A'), ReactionTerm(coeff=1, letter='H'))
+
+        >>> rxn.rhs
+        (ReactionTerm(coeff=1, letter='B'),)
+
     """
 
     lhs: Tuple[ReactionTerm, ...]

@@ -9,8 +9,8 @@ from syndoku.Chem.formula import (
     _parse_formula_component,
     parse_hill,
     dbe,
-    _MONOISOTOPIC_MASSES,
 )
+from syndoku.Chem.elements import MONOISOTOPIC_MASSES
 
 
 class TestParsingAndRendering(unittest.TestCase):
@@ -88,7 +88,7 @@ class TestMassAndEmpirical(unittest.TestCase):
     def test_monoisotopic_mass_known_elements(self):
         hf = HillFormula({"C": 1, "H": 4})
         mass = hf.monoisotopic_mass()
-        expected = _MONOISOTOPIC_MASSES["C"] * 1 + _MONOISOTOPIC_MASSES["H"] * 4
+        expected = MONOISOTOPIC_MASSES["C"] * 1 + MONOISOTOPIC_MASSES["H"] * 4
         self.assertTrue(isclose(mass, expected, rel_tol=1e-12))
 
     def test_monoisotopic_mass_missing_element_raises_keyerror(self):
@@ -100,7 +100,7 @@ class TestMassAndEmpirical(unittest.TestCase):
         hf = HillFormula({"Xx": 2, "H": 1})
         # fallback value used for unknown elements
         m = hf.monoisotopic_mass(fallback=10.5)
-        expected = 10.5 * 2 + _MONOISOTOPIC_MASSES["H"] * 1
+        expected = 10.5 * 2 + MONOISOTOPIC_MASSES["H"] * 1
         self.assertAlmostEqual(m, expected)
 
     def test_empirical_formula_reduces_by_gcd(self):

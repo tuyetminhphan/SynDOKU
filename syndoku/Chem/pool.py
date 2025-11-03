@@ -14,6 +14,17 @@ class Pool(dict):
 
     :param mapping: Optional mapping from pool name -> formula (string or HillFormula).
     :type mapping: Optional[Mapping[str, Union[str, HillFormula]]]
+
+    **Example**
+
+    .. code-block:: python
+
+        >>> from syndoku.Chem.pool import Pool
+        >>> mapping = {"A": "C6H6", "B": "C2H2"}
+        >>> p = Pool(mapping)
+        >>> p
+        Pool({A=C6H6, B=C2H2})
+
     """
 
     def __init__(
