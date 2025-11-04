@@ -14,6 +14,24 @@ class DBEIdentity(Constraint):
     where R (resp. P) is the total stoichiometric count of molecules on LHS (resp. RHS).
 
     Assumes atom balance holds and uses standard organic DBE definition (C/H/N/X).
+
+
+    **Example**
+
+    .. code-block:: python
+
+        >>> from syndoku.Constraint.dbe_identity import DBEIdentity
+        >>> from syndoku.Chem.formula import parse_hill
+        >>> rxn = Reaction.parse("X+2Y >> Z)"
+        >>> assignment = {
+            "X": parse_hill("C2H2"),
+            "Y": parse_hill("H2"),
+            "Z": parse_hill("C2H6"),
+            }
+        >>> dbe = DBEIdentity()
+        >>> dbe.check(rxn, assignment)
+        True
+
     """
 
     name = "DBEIdentity"

@@ -1,9 +1,6 @@
-# test_hill.py
 import unittest
 from math import isclose
 from dataclasses import FrozenInstanceError
-
-# adjust if you used a different filename
 from syndoku.Chem.formula import (
     HillFormula,
     _parse_formula_component,

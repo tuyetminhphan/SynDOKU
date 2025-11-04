@@ -24,17 +24,17 @@ class GeneralValenceBounds(Constraint):
     def __init__(self, enforce_upper_H: bool = True) -> None:
         self.enforce_upper_H = enforce_upper_H
 
-    def _ok_formula(self, f: HillFormula) -> bool:
-        if any(n < 0 for n in f.elements.values()):
+    def _ok_formula(self, formula: HillFormula) -> bool:
+        if any(n < 0 for n in formula.elements.values()):
             return False
-        if dbe(f) < 0:
+        if dbe(formula) < 0:
             return False
         if not self.enforce_upper_H:
             return True
-        C = f.elements.get("C", 0)
-        H = f.elements.get("H", 0)
-        N = f.elements.get("N", 0)
-        X = sum(f.elements.get(x, 0) for x in HALOGENS)
+        C = formula.elements.get("C", 0)
+        H = formula.elements.get("H", 0)
+        N = formula.elements.get("N", 0)
+        X = sum(formula.elements.get(x, 0) for x in HALOGENS)
         # crude upper bound (accounts for monovalent halogens reducing H, N adds one)
         return H <= 2 * C + 2 - X + N
 

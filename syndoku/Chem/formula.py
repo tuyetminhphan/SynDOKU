@@ -32,7 +32,7 @@ class HillFormula:
 
         >>> hf.elements
         {'C': 6, 'H': 6, 'Cl': 2}
-        
+
         >>> hf.dbe
         3
 

@@ -20,6 +20,23 @@ class AtomBalance(Constraint):
 
     :param name: Name label (default 'AtomBalance').
     :type name: str
+
+    **Example**
+
+    .. code-block:: python
+
+        >>> from syndoku.Constraint.atom_balance import AtomBalance
+        >>> from syndoku.Chem.formula import parse_hill
+        >>> rxn = Reaction.parse("2A+B >> 2C")
+        >>> assignment = {
+            "A": parse_hill("H2"),
+            "B": parse_hill("O2"),
+            "C": parse_hill("H2O"),
+            }
+        >>> ab = AtomBalance()
+        >>> ab.check(rxn, assignment)
+        True
+
     """
 
     name = "AtomBalance"
