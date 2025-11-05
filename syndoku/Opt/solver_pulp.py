@@ -1,6 +1,6 @@
 from __future__ import annotations
 from time import perf_counter
-from typing import Dict, List, Sequence, Tuple, Optional, Mapping
+from typing import Sequence, Optional, Mapping
 
 from .problem import Problem
 from .solver import SolveResult

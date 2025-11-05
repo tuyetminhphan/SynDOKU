@@ -1,8 +1,7 @@
 from __future__ import annotations
 from time import perf_counter
-from typing import Dict, List, Sequence, Tuple, Mapping, Optional
+from typing import Dict, List, Sequence, Tuple, Optional
 
-from ..Chem.formula import HillFormula
 from ..Chem.reaction import Reaction, ReactionTerm
 from .problem import Problem
 from .solver import SolveResult
@@ -11,9 +10,39 @@ from ..Constraint.base import Constraint
 
 class BacktrackingSolver:
     """
-    CSP backtracking solver with MRV and forward-checking.
+    Constraint-solving backtracker with optional range-based pruning.
 
-    Constructor takes a sequence of Constraint objects in 'constraints'.
+    The solver performs a depth-first backtracking search over assignments of
+    pool entries to letter labels. It uses a combination of techniques to
+    reduce search effort:
+
+    - Unary prefilter: constraints that are effectively unary (e.g., name
+      contains "required", "chx", "valence", "class") are applied to each
+      letter independently to shrink initial domains.
+    - Forward-checking: once a letter is assigned, that value is removed from
+      other letters' domains for the remainder of the branch.
+    - Variable ordering: selects the unassigned letter with the smallest
+      current domain (Minimum Remaining Values heuristic).
+    - Value ordering: prefers values that appear least often in other domains
+      first (approximate least-constraining value heuristic).
+    - Optional range pruning: uses per-pool C/H counts to compute per-side
+      minimum/maximum possible atom counts for partially assigned reactions.
+      If the C/H ranges for LHS and RHS cannot overlap, the partial
+      assignment is pruned early.
+
+    The solver returns a SolveResult with found solutions and runtime
+    information.
+
+    :param constraints: Sequence of Constraint objects to enforce. Constraints
+        whose `name` attribute contains any of the tags 'required', 'chx',
+        'valence', or 'class' are treated as unary and used for initial
+        per-letter filtering; all remaining constraints are treated as global
+        checks applied to full reactions during search.
+    :type constraints: Sequence[Constraint]
+    :param use_range_pruning: Whether to enable C/H range-based pruning for
+        partially assigned reactions (default True). Range pruning is a cheap
+        necessary check and does not replace full constraint checking.
+    :type use_range_pruning: bool
     """
 
     def __init__(

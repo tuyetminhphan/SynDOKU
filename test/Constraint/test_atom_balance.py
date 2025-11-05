@@ -1,7 +1,7 @@
 import unittest
-from syndoku.Constraint.atom_balance import AtomBalance, _sum_side
-from syndoku.Chem.formula import parse_hill, HillFormula
-from syndoku.Chem.reaction import Reaction, ReactionTerm
+from syndoku.Constraint.atom_balance import AtomBalance
+from syndoku.Chem.formula import parse_hill
+from syndoku.Chem.reaction import Reaction
 
 
 class TestAtomBalance(unittest.TestCase):

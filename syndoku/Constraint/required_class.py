@@ -12,6 +12,23 @@ class RequiredClass(Constraint):
 
     :param requirements: Mapping of species letter to predicate on formulas.
     :type requirements: Dict[str, Callable[[HillFormula], bool]]
+
+    **Example**
+
+    .. code-block:: python
+
+        >>> from syndoku.Constraint.required_class import RequiredClass
+        >>> from syndoku.Chem.formula import parse_hill
+        >>> from syndoku.Chem.reaction import Reaction
+        >>> rxn = Reaction.parse("3A>>B")
+        >>> req = RequiredClass({"A": lambda f: f.count("C") == 2})   # require A to have C==2
+        >>> assignment = {
+            "A": parse_hill("C2H2"),
+            "B": parse_hill("C6H6"),
+            }
+        >>> req.check(rxn, assignment)
+        True
+
     """
 
     name = "RequiredClass"

@@ -1,5 +1,5 @@
 from __future__ import annotations
-from typing import Mapping, Tuple
+from typing import Mapping
 from .base import Constraint
 from ..Chem.reaction import Reaction
 from ..Chem.formula import HillFormula
@@ -29,10 +29,10 @@ class AtomBalance(Constraint):
         >>> from syndoku.Chem.formula import parse_hill
         >>> rxn = Reaction.parse("2A+B >> 2C")
         >>> assignment = {
-            "A": parse_hill("H2"),
-            "B": parse_hill("O2"),
-            "C": parse_hill("H2O"),
-            }
+        ...     "A": parse_hill("H2"),
+        ...     "B": parse_hill("O2"),
+        ...     "C": parse_hill("H2O"),
+        ... }
         >>> ab = AtomBalance()
         >>> ab.check(rxn, assignment)
         True

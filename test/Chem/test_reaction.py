@@ -1,6 +1,5 @@
 import unittest
 from dataclasses import FrozenInstanceError
-from typing import List
 from syndoku.Chem.reaction import Reaction, ReactionTerm, _parse_side
 
 

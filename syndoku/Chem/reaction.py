@@ -36,7 +36,13 @@ class Reaction:
 
         >>> rxn = Reaction.parse("2A+H >> B")
         >>> rxn
-        Reaction(lhs=(ReactionTerm(coeff=2, letter='A'), ReactionTerm(coeff=1, letter='H')), rhs=(ReactionTerm(coeff=1, letter='B'),))
+        Reaction(
+            lhs=(
+                ReactionTerm(coeff=2, letter='A'),
+                ReactionTerm(coeff=1, letter='H')
+                ),
+            rhs=(ReactionTerm(coeff=1, letter='B'),)
+        )
 
         >>> rxn.lhs
         (ReactionTerm(coeff=2, letter='A'), ReactionTerm(coeff=1, letter='H'))

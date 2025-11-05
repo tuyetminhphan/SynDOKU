@@ -160,10 +160,6 @@ class TestParseComponentErrors(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Cannot parse formula component"):
             HillFormula.parse("abc.def")
 
-    # def test_stray_multiplier_in_full_parse(self):
-    #     with self.assertRaisesRegex(ValueError, "Unexpected standalone multiplier '2'"):
-    #         HillFormula.parse("2H.O")  # the component "2H" should trigger the stray multiplier error
-
 
 class TestUtilitiesAndImmutability(unittest.TestCase):
     def test_count_to_dict_to_tuple(self):

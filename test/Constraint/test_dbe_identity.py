@@ -1,7 +1,7 @@
 import unittest
 from syndoku.Constraint.dbe_identity import DBEIdentity
-from syndoku.Chem.reaction import Reaction, ReactionTerm
-from syndoku.Chem.formula import parse_hill, dbe
+from syndoku.Chem.reaction import Reaction
+from syndoku.Chem.formula import parse_hill
 
 
 class TestDBEIdentity(unittest.TestCase):

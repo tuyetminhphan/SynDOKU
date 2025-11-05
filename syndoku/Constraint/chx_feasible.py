@@ -68,7 +68,11 @@ class CHxFeasible(Constraint):
 
         >>> # Not-applicable example: contains element other than C/H (O present) -> treated as True
         >>> rxn = Reaction.parse("X + Y >> Z")
-        >>> assignment = {"X": parse_hill("CH3CHO"), "Y": parse_hill("H2"), "Z": parse_hill("C2H5OH")}
+        >>> assignment = {
+        ...     "X": parse_hill("CH3CHO"),
+        ...     "Y": parse_hill("H2"),
+        ...     "Z": parse_hill("C2H5OH"),
+        ... }
         >>> CHxFeasible().check(rxn, assignment)
         True
 

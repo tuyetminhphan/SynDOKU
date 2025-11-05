@@ -79,7 +79,8 @@ class HillFormula:
           - integer multipliers after elements or groups: Fe2, (NO3)3
           - parentheses nesting (simple stack-based)
           - dot '.' separators for hydrates / adducts (e.g. CoCl2.6H2O)
-          - trailing charges like 'NH4+' or 'SO4-2' (captures charge, but doesn't affect DBE/mass by default)
+          - trailing charges like 'NH4+' or 'SO4-2'
+        (captures charge, but doesn't affect DBE/mass by default)
 
         :param s: formula string (e.g. 'C6H6', '(NH4)2SO4', 'CoCl2.6H2O', 'NH4+').
         :type s: str
@@ -163,7 +164,7 @@ class HillFormula:
 
     def to_tuple(self) -> Tuple[Tuple[str, int], ...]:
         """
-        Return elements as a sorted tuple of (element, count) pairs for hashing/comparison.
+        Return elements as a sorted tuple of (element, count) pairs.
 
         :return: tuple of pairs.
         :rtype: Tuple[Tuple[str,int], ...]
@@ -399,7 +400,8 @@ def dbe(formula: HillFormula) -> int:
     H = formula.count("H")
     N = formula.count("N")
     X = sum(formula.count(x) for x in HALOGENS)
-    # DBE may be fractional by formula; we cast to int after formula (but should be integer for integer formulas)
+    # DBE may be fractional by formula; we cast to int after formula
+    # (but should be integer for integer formulas)
     val = 1 + C - (H / 2.0) - (X / 2.0) + (N / 2.0)
     # round to nearest int safely (tolerate floating point small eps)
     return int(round(val))

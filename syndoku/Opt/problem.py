@@ -2,14 +2,22 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Dict, Tuple
 
-from ..Chem.formula import parse_hill, HillFormula
+from ..Chem.formula import HillFormula
 from ..Chem.reaction import Reaction
+from ..Chem.pool import Pool
 
 
 @dataclass
 class Problem:
     """
-    Problem instance with letters, pool and reactions.
+    A complete assignment instance: letters, pool, reactions.
+
+    :param letters: Tuple of species labels (e.g., ('A','B',...)).
+    :type letters: Tuple[str, ...]
+    :param pool: Mapping from pool-name to HillFormula.
+    :type pool: Dict[str, HillFormula]
+    :param reactions: Tuple of Reaction objects (each must be satisfied).
+    :type reactions: Tuple[Reaction, ...]
     """
 
     letters: Tuple[str, ...]
@@ -22,16 +30,17 @@ class Problem:
         Construct the ground-truth instance used in examples/tests.
         """
         letters = tuple("ABCDEFGH")
-        pool = {
-            "C2H2": parse_hill("C2H2"),
-            "C2H4": parse_hill("C2H4"),
-            "H2": parse_hill("H2"),
-            "C4H4": parse_hill("C4H4"),
-            "C4H6": parse_hill("C4H6"),
-            "C6H6": parse_hill("C6H6"),
-            "C6H10": parse_hill("C6H10"),
-            "C6H12": parse_hill("C6H12"),
-        }
+        pool = Pool.parse([
+            "C2H2",
+            "C2H4",
+            "H2",
+            "C4H4",
+            "C4H6",
+            "C6H6",
+            "C6H10",
+            "C6H12",
+        ])
+
         reactions = tuple(
             Reaction.parse(s)
             for s in (
