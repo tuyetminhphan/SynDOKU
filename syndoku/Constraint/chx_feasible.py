@@ -33,9 +33,10 @@ class CHxFeasible(Constraint):
     - If C == 0 (e.g. H2), the test is not applicable and returns True.
     - For C >= 1 and pure C/H formulas we:
         1. check parity constraint (H - charge even)
-        2. apply a conservative saturation upper-bound for neutral species:
+        2. check if the formula is neutral methane (CH4) → True.
+        3. apply a conservative saturation upper-bound for neutral species:
            H <= 2*C + 2 (if violated -> reject)
-        3. search for integer (x3,x2,x1,x0) solution using an efficient
+        43. search for integer (x3,x2,x1,x0) solution using an efficient
            per-x3 bound calculation (no nested full search).
 
     :param name: human readable constraint name (class attribute).
@@ -124,6 +125,10 @@ class CHxFeasible(Constraint):
         # H <= 2C + 2. (Unsaturation/rings only reduce H by multiples of 2.)
         if q == 0 and H > 2 * C + 2:
             return False
+
+        # --- Special case: the only all-CH4 structure is methane itself ---
+        if q == 0 and C == 1 and H == 4:
+            return True
 
         # Now search integers x3,x2,x1,x0 >= 0:
         # x3 + x2 + x1 + x0 = C

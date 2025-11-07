@@ -1,6 +1,6 @@
 from __future__ import annotations
 from dataclasses import dataclass
-from typing import Dict, Tuple
+from typing import Dict, Tuple, Iterable, Optional, List
 
 from ..Chem.formula import HillFormula
 from ..Chem.reaction import Reaction
@@ -25,32 +25,64 @@ class Problem:
     reactions: Tuple[Reaction, ...]
 
     @staticmethod
-    def ground_truth_problem() -> "Problem":
+    def parse(
+        pool: Iterable[str],
+        reactions: Iterable[str],
+        letters: Optional[str] = None,
+    ) -> "Problem":
         """
-        Construct the ground-truth instance used in examples/tests.
-        """
-        letters = tuple("ABCDEFGH")
-        pool = Pool.parse([
-            "C2H2",
-            "C2H4",
-            "H2",
-            "C4H4",
-            "C4H6",
-            "C6H6",
-            "C6H10",
-            "C6H12",
-        ])
+        Construct a Problem from pool (formula strings) and reactions (strings).
+        Infers the set of letters from the reactions and returns them sorted
+        alphabetically. If `letters` is provided, only letters present in both
+        `letters` and the reactions will be kept (and sorted).
 
-        reactions = tuple(
-            Reaction.parse(s)
-            for s in (
-                "2A>>B",
-                "B+C>>D",
-                "A+C>>E",
-                "D+E>>F",
-                "F+C>>G",
-                "3A>>H",
-                "H+3C>>G",
-            )
+        :param pool: Iterable of formula strings parseable by Pool.parse().
+        :param reactions: Iterable of reaction strings parseable by Reaction.parse().
+        :param letters: Optional explicit letters string (for validation/filtering).
+        :return: Problem instance with alphabetically sorted `letters`.
+        :raises ValueError: if parsing yields no letters or if reactions reference
+                            letters not present in the provided `letters`.
+        """
+        # parse reactions first
+        parsed_reactions = tuple(Reaction.parse(s) for s in reactions)
+
+        # gather all referenced letters (set)
+        referenced: set[str] = set()
+        for r in parsed_reactions:
+            for term in (*r.lhs, *r.rhs):
+                referenced.add(term.letter)
+
+        if not referenced:
+            raise ValueError("No letters could be inferred from reactions.")
+
+        if letters is None:
+            # infer from referenced set and sort alphabetically
+            inferred_letters = tuple(sorted(referenced))
+        else:
+            # validate provided letters (no duplicates)
+            provided_seq = tuple(letters)
+            if len(set(provided_seq)) != len(provided_seq):
+                raise ValueError("`letters` contains duplicate characters.")
+
+            # check that all referenced letters appear in provided letters
+            missing = referenced - set(provided_seq)
+            if missing:
+                raise ValueError(
+                    "Reactions reference unknown letters not present in `letters`: "
+                    + ", ".join(sorted(missing))
+                )
+
+            # keep only those provided letters that are actually referenced,
+            # then sort alphabetically
+            keep = set(referenced) & set(provided_seq)
+            inferred_letters = tuple(sorted(keep))
+
+            if not inferred_letters:
+                raise ValueError("No provided letters are referenced by the reactions.")
+
+        # parse pool into Pool (expects Pool.parse to accept an iterable of strings)
+        pool_map = Pool.parse(list(pool))
+
+        return Problem(
+            letters=inferred_letters, pool=pool_map, reactions=parsed_reactions
         )
-        return Problem(letters=letters, pool=pool, reactions=reactions)

@@ -5,17 +5,8 @@ from typing import Sequence, Optional, Mapping
 from .problem import Problem
 from .solver import SolveResult
 
+import pulp as pl
 
-# lazy import helper for PuLP
-def _import_pulp():
-    try:
-        import pulp
-
-        return pulp
-    except Exception as e:
-        raise ImportError(
-            "PuLP is required for the PulpSolver. Install with 'pip install pulp'."
-        ) from e
 
 
 class PulpSolver:
@@ -41,26 +32,25 @@ class PulpSolver:
         self.objective = dict(objective) if objective else None
 
     def solve(self, problem: Problem, stop_at_first: bool = False) -> SolveResult:
-        pulp = _import_pulp()
         t0 = perf_counter()
 
         pool_names = list(problem.pool.keys())
         letters = list(problem.letters)
 
-        model = pulp.LpProblem("chem_assign_mip", pulp.LpMinimize)
+        model = pl.LpProblem("chem_assign_mip", pl.LpMinimize)
         x = {}
         for L in letters:
             for f in pool_names:
-                x[(L, f)] = pulp.LpVariable(f"x_{L}_{f}", cat="Binary")
+                x[(L, f)] = pl.LpVariable(f"x_{L}_{f}", cat="Binary")
 
         # Each letter assigned exactly one pool item
         for L in letters:
-            model += pulp.lpSum(x[(L, f)] for f in pool_names) == 1
+            model += pl.lpSum(x[(L, f)] for f in pool_names) == 1
 
         # Each pool item used at most once
         if self.require_one_to_one:
             for f in pool_names:
-                model += pulp.lpSum(x[(L, f)] for L in letters) <= 1
+                model += pl.lpSum(x[(L, f)] for L in letters) <= 1
 
         # collect elements
         if self.element_list:
@@ -81,12 +71,12 @@ class PulpSolver:
                 coeff_R[t.letter] += t.coeff
 
             for el in els:
-                lhs = pulp.lpSum(
+                lhs = pl.lpSum(
                     coeff_L[L] * problem.pool[f].elements.get(el, 0) * x[(L, f)]
                     for L in letters
                     for f in pool_names
                 )
-                rhs = pulp.lpSum(
+                rhs = pl.lpSum(
                     coeff_R[L] * problem.pool[f].elements.get(el, 0) * x[(L, f)]
                     for L in letters
                     for f in pool_names
@@ -95,7 +85,7 @@ class PulpSolver:
 
         # objective
         if self.objective:
-            model += pulp.lpSum(
+            model += pl.lpSum(
                 self.objective.get(f, 0.0) * x[(L, f)]
                 for L in letters
                 for f in pool_names
@@ -106,19 +96,19 @@ class PulpSolver:
         # Solver selection: use CBC if available
         solver = None
         try:
-            solver = pulp.PULP_CBC_CMD(timeLimit=self.time_limit)
+            solver = pl.PULP_CBC_CMD(timeLimit=self.time_limit)
         except Exception:
             solver = None
 
         status = model.solve(solver)
-        pulp_status = getattr(pulp, "LpStatus", {}).get(model.status, str(model.status))
+        pulp_status = getattr(pl, "LpStatus", {}).get(model.status, str(model.status))
 
         solutions = []
         if pulp_status in ("Optimal", "Feasible"):
             assign = {}
             for L in letters:
                 for f in pool_names:
-                    val = pulp.value(x[(L, f)])
+                    val = pl.value(x[(L, f)])
                     if val is not None and round(val) == 1:
                         assign[L] = f
             if len(assign) == len(letters):
@@ -129,5 +119,8 @@ class PulpSolver:
             solutions=solutions,
             elapsed_sec=elapsed,
             backend="pulp",
-            info={"status": pulp_status},
+            info={
+                "count": len(solutions),
+                "status": pulp_status
+            },
         )

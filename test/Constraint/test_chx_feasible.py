@@ -17,6 +17,11 @@ class TestCHxFeasibleWithRealTypes(unittest.TestCase):
         self.assertTrue(CHxFeasible._ok_formula(hf))
 
     def test_valid_ethane(self):
+        # CH4 should be feasible
+        hf = parse_hill("CH4")
+        self.assertTrue(CHxFeasible._ok_formula(hf))
+
+    def test_valid_ethane(self):
         # C2H6 -> 2 * CH3 should be feasible
         hf = parse_hill("C2H6")
         self.assertTrue(CHxFeasible._ok_formula(hf))
@@ -47,4 +52,4 @@ class TestCHxFeasibleWithRealTypes(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main(verbosity=2)
+    unittest.main()

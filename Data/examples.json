@@ -1,0 +1,143 @@
+{
+    "meta": { "name": "syndoku_bench_examples_v1", "version": 1 },
+    "examples": [
+        {
+            "id": "ex_1",
+            "pool": [
+                "H2",
+                "C2H6",
+                "C6H10",
+                "C4H6",
+                "C6H12",
+                "C2H4",
+                "CH4",
+                "C4H10",
+                "C4H4",
+                "C6H6",
+                "C2H2"
+            ],
+            "reactions": [
+                "2A>>B+3C",
+                "2B>>D",
+                "D+C>>E",
+                "D+3C>>F",
+                "E+2C>>F",
+                "3B>>G",
+                "G+3C>>H",
+                "B+C>>I",
+                "I+C>>J",
+                "E+I>>K",
+                "K+C>>H"
+            ],
+            "ground_truth": {
+                "A": "CH4",
+                "B": "C2H2",
+                "C": "H2",
+                "D": "C4H4",
+                "E": "C4H6",
+                "F": "C4H10",
+                "G": "C6H6",
+                "H": "C6H12",
+                "I": "C2H4",
+                "J": "C2H6",
+                "K": "C6H10"
+            }
+        },
+        {
+            "id": "ex_2",
+            "pool": [
+                "H3N",
+                "C5H8N6",
+                "C3H9N5",
+                "C2H2N2",
+                "C4H7N5",
+                "CHN",
+                "CH4N2",
+                "C3H6N4",
+                "C3H3N3",
+                "C5H5N5",
+                "C4H10N6"
+            ],
+            "reactions": [
+                "2A>>C",
+                "A+D>>B",
+                "C+A>>E",
+                "B+C>>F",
+                "2B+C>>H",
+                "2B+A>>G",
+                "B+2C>>J",
+                "J>>K+D",
+                "F+B>>H",
+                "2C+A>>K",
+                "H>>I+D",
+                "G>>F+D"
+            ],
+            "ground_truth": {
+                "A": "CHN",
+                "B": "CH4N2",
+                "C": "C2H2N2",
+                "D": "H3N",
+                "E": "C3H3N3",
+                "F": "C3H6N4",
+                "G": "C3H9N5",
+                "H": "C4H10N6",
+                "I": "C4H7N5",
+                "J": "C5H8N6",
+                "K": "C5H5N5"
+            }
+        },
+        {
+            "id": "ex_3",
+            "pool": [
+                "C10H20O10",
+                "C2H4O2",
+                "C3H6O3",
+                "C4H8O4",
+                "C5H10O5",
+                "C6H12O6",
+                "C7H14O7",
+                "C8H16O8",
+                "C9H18O9",
+                "CH2O"
+            ],
+            "reactions": [
+                "E+D>>I",
+                "J+C>>D",
+                "E+C>>H",
+                "J+D>>E",
+                "B+B>>D",
+                "J+B>>C",
+                "B>>B",
+                "F>>F",
+                "C+C>>F",
+                "E>>E",
+                "B+D>>F",
+                "C+D>>G",
+                "B+C>>E",
+                "F+B>>H",
+                "E+B>>G",
+                "D+D>>H",
+                "F+D>>A",
+                "D>>D",
+                "F+C>>I",
+                "D+C>>G",
+                "C+B>>E",
+                "C>>C",
+                "D+B>>F"
+            ],
+            "ground_truth": {
+                "A": "C10H20O10",
+                "B": "C2H4O2",
+                "C": "C3H6O3",
+                "D": "C4H8O4",
+                "E": "C5H10O5",
+                "F": "C6H12O6",
+                "G": "C7H14O7",
+                "H": "C8H16O8",
+                "I": "C9H18O9",
+                "J": "CH2O"
+            }
+        }
+    ]
+}
+  
