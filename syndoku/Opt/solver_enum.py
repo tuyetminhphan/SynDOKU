@@ -96,7 +96,7 @@ class ExhaustiveSolver:
         letters = tuple(problem.letters)
         solutions: List[Dict[str, str]] = []
 
-        for perm in permutations(pool_names):
+        for perm in permutations(pool_names, len(letters)):
             assign = {L: perm[i] for i, L in enumerate(letters)}
             mapping = {L: problem.pool[assign[L]] for L in letters}
             ok = True

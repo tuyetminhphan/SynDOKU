@@ -16,7 +16,7 @@ class TestCHxFeasibleWithRealTypes(unittest.TestCase):
         hf = parse_hill("H2O")
         self.assertTrue(CHxFeasible._ok_formula(hf))
 
-    def test_valid_ethane(self):
+    def test_valid_methane(self):
         # CH4 should be feasible
         hf = parse_hill("CH4")
         self.assertTrue(CHxFeasible._ok_formula(hf))

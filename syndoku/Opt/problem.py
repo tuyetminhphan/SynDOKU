@@ -1,6 +1,6 @@
 from __future__ import annotations
 from dataclasses import dataclass
-from typing import Dict, Tuple, Iterable, Optional, List
+from typing import Dict, Tuple, Iterable, Optional
 
 from ..Chem.formula import HillFormula
 from ..Chem.reaction import Reaction

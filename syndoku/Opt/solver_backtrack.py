@@ -9,7 +9,7 @@ from .solver import SolveResult
 from ..Constraint.base import Constraint
 
 
-class BacktrackingSolver:
+class BacktrackSolver:
     """
     Constraint-solving backtracker with optional range-based pruning.
 
@@ -20,8 +20,9 @@ class BacktrackingSolver:
     - Unary prefilter: constraints that are effectively unary (e.g., name
       contains "required", "chx") are applied to each letter independently
       to shrink initial domains.
-    - Variable ordering: selects the unassigned letter with the smallest
-      current domain (Minimum Remaining Values heuristic).
+    - Variable ordering: selects the unassigned letter, prefer letters that appear
+      in singleton reactions (one term per side) with the smallest current domain
+      (Minimum Remaining Values heuristic).
     - Value ordering: prefers values that appear least often in other domains
       first (approximate least-constraining value heuristic).
     - Forward-checking: once a letter is assigned, that value is removed from
@@ -97,7 +98,7 @@ class BacktrackingSolver:
         :rtype: Dict[str, int]
         """
         cnt: Counter[str] = Counter()
-        for a, b in BacktrackingSolver.find_singleton_pairs(reactions):
+        for a, b in BacktrackSolver.find_singleton_pairs(reactions):
             cnt[a] += 1
             cnt[b] += 1
         return dict(cnt)
@@ -147,7 +148,7 @@ class BacktrackingSolver:
                 return SolveResult(
                     [],
                     elapsed,
-                    backend="backtracking",
+                    backend="backtrack",
                     info={"reason": f"empty domain {L}"},
                 )
         # Precompute element counts per pool entry for cheap range pruning.
@@ -232,7 +233,7 @@ class BacktrackingSolver:
 
             If `prefer_singletons=True`:
               1) Prefer letters that appear in singleton reactions (one term per side).
-              2) Within that set, apply MRV; tie-break by higher singleton priority, then alphabetical.
+              2) Apply MRV; tie-break by higher singleton priority, then alphabetical.
 
             If `prefer_singletons=False`:
               * Pure MRV; tie-break alphabetical.
@@ -254,9 +255,12 @@ class BacktrackingSolver:
                 return best
             else:
                 # pure MRV + alphabetical tie-break
-                best = min(unassigned, key=lambda L: (len(domains[L]), L)) if unassigned else None
+                best = (
+                    min(unassigned, key=lambda L: (len(domains[L]), L))
+                    if unassigned
+                    else None
+                )
                 return best
-
 
         def order_values(L: str) -> List[str]:
             """
@@ -354,6 +358,6 @@ class BacktrackingSolver:
         return SolveResult(
             solutions=solutions,
             elapsed_sec=elapsed,
-            backend="backtracking",
+            backend="backtrack",
             info={"count": len(solutions)},
         )

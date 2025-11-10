@@ -8,7 +8,7 @@ __all__ = [
     "make_solver",
     "SolveResult",
     "ExhaustiveSolver",
-    "BacktrackingSolver"
+    "BacktrackingSolver",
     # "Benchmarker",
     # "BenchmarkCase",
     # "BenchmarkResult",
