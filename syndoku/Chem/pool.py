@@ -1,9 +1,9 @@
 from __future__ import annotations
-from typing import Mapping, Optional, Union, Iterable, Tuple
+from typing import Mapping, Optional, Union, Iterable, Tuple, Dict
 from .formula import HillFormula, parse_hill
 
 
-class Pool(dict):
+class FormulaPool(dict):
     """
     Pool of named candidate formulas.
 
@@ -11,12 +11,12 @@ class Pool(dict):
     mapping whose values may be either `HillFormula` instances **or** formula
     strings parseable by `parse_hill()`.
 
-    :param mapping: Optional mapping from pool name -> formula (string or HillFormula).
-    :type mapping: Optional[Mapping[str, Union[str, HillFormula]]]
+    :param mapping: Optional mapping from pool name -> HillFormula.
+    :type mapping: Optional[Mapping[str, HillFormula]]
     """
 
     def __init__(
-        self, mapping: Optional[Mapping[str, Union[str, HillFormula]]] = None
+        self, mapping: Optional[Mapping[str, HillFormula]] = None
     ) -> None:
         super().__init__()
         if mapping:
@@ -29,6 +29,10 @@ class Pool(dict):
                     )
                 self[key] = v
 
+    # def __repr__(self) -> str:
+    #     items = ", ".join(f"'{k}'={v}" for k, v in self.items())
+    #     return f"FormulaPool({{{items}}})"
+
     @classmethod
     def parse(
         cls,
@@ -36,10 +40,10 @@ class Pool(dict):
             Mapping[str, Union[str, HillFormula]],
             Iterable[Union[str, Tuple[str, Union[str, HillFormula]]]],
         ],
-    ) -> "Pool":
+    ) -> "FormulaPool":
         """
-        Build a Pool from either:
-          - a mapping: name -> (HillFormula or formula string)
+        Build a FormulaPool from either:
+          - a mapping: formula strings -> HillFormula
           - an iterable of formula strings (e.g., ["C2H2", "C2H4", "H2"])
           - an iterable of (name, formula) pairs, where formula is a string or HillFormula
 
@@ -56,15 +60,19 @@ class Pool(dict):
 
         .. code-block:: python
 
-            >>> Pool.parse(["C2H2", "C2H4", "H2"])
-            Pool({C2H2=HillFormula(...), C2H4=HillFormula(...), H2=HillFormula(...)})
+            >>> FormulaPool.parse(["C2H2", "C2H4", "H2"])
+            FormulaPool({'C2H2'=HillFormula(...), 'C2H4'=HillFormula(...), 'H2'=HillFormula(...)})
 
-            >>> Pool.parse({"C2H2": "C2H2", "B": HillFormula(elements={'H': 2}, charge=None)})
-            Pool({C2H2=HillFormula(...), B=HillFormula(...)})
+            >>> FormulaPool.parse({"C2H2": "C2H2", "B": HillFormula(elements={'H': 2}, charge=None)})
+            FormulaPool({C2H2=HillFormula(...), B=HillFormula(...)})
 
-            >>> Pool.parse([("A", "C6H6"), ("B", HillFormula(...))])
-            Pool({A=HillFormula(...), B=HillFormula(...)})
+            >>> FormulaPool.parse([("A", "C6H6"), ("B", HillFormula(...))])
+            FormulaPool({A=HillFormula(...), B=HillFormula(...)})
 
+        :param items: Mapping/iterable to create the pool from.
+        :type items: Union[Mapping[str, Union[str, HillFormula]], Iterable[Union[str, Tuple[str, Union[str, HillFormula]]]]]
+        :return: New FormulaPool instance.
+        :rtype: FormulaPool
         """
         pool = cls()
 
@@ -119,3 +127,90 @@ class Pool(dict):
             )
 
         return pool
+    
+
+class StructurePool(dict):
+    """
+    Pool of named candidate structures.
+
+    Behaves like a ``dict[str, str]`` mapping **SMILES -> hill-string**.
+
+    :param mapping: Optional mapping from SMILES -> hill-string (or HillFormula).
+    :type mapping: Optional[Mapping[str, Union[str, HillFormula]]]
+    """
+
+    def __init__(
+        self,
+        mapping: Optional[Mapping[str, str]] = None,
+    ) -> None:
+        super().__init__()
+        if mapping:
+            for k, v in mapping.items():
+                smiles = str(k)
+                if isinstance(v, str):
+                    self[smiles] = v
+                else:
+                    raise TypeError(
+                        "StructurePool.__init__ expects values to be hill-strings."
+                    )
+
+    # def __repr__(self) -> str:
+    #     items = ", ".join(f"'{k}'='{v}'" for k, v in self.items())
+    #     return f"StructurePool({{{items}}})"
+
+    @classmethod
+    def s2h(cls, items: Iterable[str], strict: bool = False) -> "StructurePool":
+        """
+        Convert an iterable of SMILES to a :class:`StructurePool` mapping
+        ``SMILES -> hill-string`` using :meth:`HillFormula.s2h` (components summed).
+
+        :param items: Iterable of SMILES strings.
+        :type items: Iterable[str]
+        :param strict: If True, raise on invalid SMILES; otherwise skip and continue.
+        :type strict: bool
+        :return: New StructurePool instance.
+        :rtype: StructurePool
+        """
+        pool = cls()
+        for entry in items:
+            try:
+                pool[str(entry)] = HillFormula.s2h(str(entry), sum_comp=True)
+            except Exception:
+                if strict:
+                    raise
+                # skip invalid entries in non-strict mode
+                continue
+        return pool
+
+
+    def to_fpool(self, key: str = "hill") -> FormulaPool:
+        """
+        Convert this :class:`StructurePool` into a :class:`FormulaPool`.
+
+        Keys of the resulting :class:`FormulaPool` can be either the original
+        SMILES or the canonical Hill string.
+
+        :param key: Which key to use in the resulting FormulaPool. One of:
+                    ``'smiles'`` (default) or ``'hill'``.
+        :type key: str
+        :raises ValueError: If ``key`` is invalid or if duplicate keys would be
+                            produced when ``key='hill'``.
+        :return: New FormulaPool instance.
+        :rtype: FormulaPool
+        """
+        if key not in {"smiles", "hill"}:
+            raise ValueError("key must be one of {'smiles', 'hill'}")
+
+        mapping: dict[str, HillFormula] = {}
+        
+        for smiles, hill_str in self.items():
+            hf = hill_str if isinstance(hill_str, HillFormula) else parse_hill(str(hill_str))
+            out_key = smiles if key == "smiles" else hf.to_hill()
+            if out_key in mapping:
+                raise ValueError(
+                    f"Duplicate key '{out_key}' encountered while building FormulaPool "
+                    f"with key='{key}'. Ensure uniqueness or choose key='smiles'."
+                )
+            mapping[out_key] = hf
+
+        return FormulaPool(mapping)

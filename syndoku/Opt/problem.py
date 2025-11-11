@@ -4,7 +4,7 @@ from typing import Dict, Tuple, Iterable, Optional
 
 from ..Chem.formula import HillFormula
 from ..Chem.reaction import Reaction
-from ..Chem.pool import Pool
+from ..Chem.pool import FormulaPool
 
 
 @dataclass
@@ -14,19 +14,19 @@ class Problem:
 
     :param letters: Tuple of species labels (e.g., ('A','B',...)).
     :type letters: Tuple[str, ...]
-    :param pool: Mapping from pool-name to HillFormula.
-    :type pool: Dict[str, HillFormula]
+    :param fpool: Mapping from pool-name to HillFormula.
+    :type fpool: Dict[str, HillFormula]
     :param reactions: Tuple of Reaction objects (each must be satisfied).
     :type reactions: Tuple[Reaction, ...]
     """
 
     letters: Tuple[str, ...]
-    pool: Dict[str, HillFormula]
+    fpool: Dict[str, HillFormula]
     reactions: Tuple[Reaction, ...]
 
     @staticmethod
     def parse(
-        pool: Iterable[str],
+        fpool: Iterable[str],
         reactions: Iterable[str],
         letters: Optional[str] = None,
     ) -> "Problem":
@@ -36,7 +36,7 @@ class Problem:
         alphabetically. If `letters` is provided, only letters present in both
         `letters` and the reactions will be kept (and sorted).
 
-        :param pool: Iterable of formula strings parseable by Pool.parse().
+        :param fpool: Iterable of formula strings parseable by FormulaPool.parse().
         :param reactions: Iterable of reaction strings parseable by Reaction.parse().
         :param letters: Optional explicit letters string (for validation/filtering).
         :return: Problem instance with alphabetically sorted `letters`.
@@ -81,8 +81,8 @@ class Problem:
                 raise ValueError("No provided letters are referenced by the reactions.")
 
         # parse pool into Pool (expects Pool.parse to accept an iterable of strings)
-        pool_map = Pool.parse(list(pool))
+        fpool_map = FormulaPool.parse(list(fpool))
 
         return Problem(
-            letters=inferred_letters, pool=pool_map, reactions=parsed_reactions
+            letters=inferred_letters, fpool=fpool_map, reactions=parsed_reactions
         )

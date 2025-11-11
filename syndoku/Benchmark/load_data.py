@@ -37,14 +37,14 @@ def from_json(
     # Letters
     letters = example.get("letters")
 
-    # Pool: list of formula strings (e.g., ["C2H2", "C2H4", ...])
-    pool = example["pool"]
+    # FormulaPool: list of formula strings (e.g., ["C2H2", "C2H4", ...])
+    fpool = example["pool"]
 
     # Reactions
     reactions = example["reactions"]
 
     # Problem
-    problem = Problem.parse(pool=pool, reactions=reactions, letters=letters)
+    problem = Problem.parse(fpool=fpool, reactions=reactions, letters=letters)
 
     # Ground truth (optional)
     gt = example.get("ground_truth")

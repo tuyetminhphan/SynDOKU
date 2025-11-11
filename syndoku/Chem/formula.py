@@ -3,7 +3,10 @@ from dataclasses import dataclass
 import re
 from math import gcd
 from functools import reduce
-from typing import Dict, Tuple, Optional
+from typing import Dict, Tuple, Optional, List, Union
+from rdkit import Chem
+from rdkit.Chem import rdMolDescriptors
+
 from .elements import MONOISOTOPIC_MASSES, HALOGENS
 
 _TOKEN_RE = re.compile(r"([A-Z][a-z]?|\d+|\(|\)|\.)")
@@ -216,6 +219,62 @@ class HillFormula:
                 # print as +n or -n
                 s += ("+" + str(ch)) if ch > 0 else (str(ch))
         return s
+
+    @staticmethod
+    def from_smiles(smiles: str, sum_comp: bool = True) -> "HillFormula":
+        """
+        Build a HillFormula from a SMILES string.
+
+        :param smiles: SMILES (may contain '.' separators for salts/mixtures).
+        :param sum_comp: if True, sum all components into a single formula.
+                            if False, components are still summed into one
+                            HillFormula instance, but use `smiles_to_hill`
+                            if you need per-component strings.
+        :raises RuntimeError: if RDKit is not available.
+        :raises ValueError: if a component cannot be parsed.
+        """
+
+        comps = [c.strip() for c in (smiles or "").split(".") if c.strip()]
+        if not comps:
+            # empty -> return empty formula
+            return HillFormula(elements={}, charge=None) if sum_comp else []
+
+        per_component_hfs: List[HillFormula] = []
+        for comp in comps:
+            mol = Chem.MolFromSmiles(comp, sanitize=True)
+            if mol is None:
+                raise ValueError(f"Cannot parse SMILES component: '{comp}'")
+            rdkit_formula = rdMolDescriptors.CalcMolFormula(mol)  # RDKit returns Hill-order string
+            hf_comp = HillFormula.parse(rdkit_formula)
+            per_component_hfs.append(hf_comp)
+
+        if not sum_comp:
+            return per_component_hfs
+
+        # sum element counts across components
+        total: Dict[str, int] = {}
+        for hf in per_component_hfs:
+            for el, cnt in hf.to_dict().items():
+                total[el] = total.get(el, 0) + cnt
+
+        return HillFormula(elements=total, charge=None)
+
+    @staticmethod
+    def s2h(smiles: str, sum_comp: bool = True) -> Union[str, List[str]]:
+        """
+        Return Hill-format string(s) for the given SMILES.
+
+        :param smiles: SMILES string.
+        :param sum_comp: if True, return a single Hill string (summed across components).
+                               if False, return a list of per-component Hill strings.
+        :raises RuntimeError: if RDKit is not available.
+        """
+        result = HillFormula.from_smiles(smiles, sum_comp=sum_comp)
+        if isinstance(result, list):
+            # list[HillFormula] -> list[str]
+            return [hf.to_hill() for hf in result]
+        else:
+            return result.to_hill()
 
     # -------------------------
     # DBE, hydrocarbon checks

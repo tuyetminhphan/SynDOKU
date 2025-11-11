@@ -1,6 +1,6 @@
 from .formula import HillFormula, parse_hill, dbe
 from .reaction import ReactionTerm, Reaction
-from .pool import Pool
+from .pool import FormulaPool, StructurePool
 
-__all__ = ["HillFormula", "parse_hill", "dbe", "ReactionTerm", "Reaction", "Pool"]
+__all__ = ["HillFormula", "parse_hill", "dbe", "ReactionTerm", "Reaction", "FormulaPool", "StructurePool"]
 __version__ = "0.0.1"
