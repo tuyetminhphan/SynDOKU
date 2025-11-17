@@ -26,7 +26,7 @@ def make_solver(name: str = "exhaustive", **opts):
     """
     nm = name.lower()
     if nm in ("exhaustive", "enum"):
-        from .solver_enum import ExhaustiveSolver 
+        from .solver_enum import ExhaustiveSolver
 
         return ExhaustiveSolver(**opts)
     if nm in ("backtrack", "bt"):

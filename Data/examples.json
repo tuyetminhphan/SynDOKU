@@ -3,7 +3,7 @@
     "examples": [
         {
             "id": "ex_1",
-            "pool": [
+            "fpool": [
                 "H2",
                 "C2H6",
                 "C6H10",
@@ -45,7 +45,7 @@
         },
         {
             "id": "ex_2",
-            "pool": [
+            "fpool": [
                 "H3N",
                 "C5H8N6",
                 "C3H9N5",
@@ -88,7 +88,7 @@
         },
         {
             "id": "ex_3",
-            "pool": [
+            "fpool": [
                 "C10H20O10",
                 "C2H4O2",
                 "C3H6O3",
@@ -136,6 +136,73 @@
                 "H": "C8H16O8",
                 "I": "C9H18O9",
                 "J": "CH2O"
+            }
+        },
+        {
+            "id": "ex_4",
+            "spool": [
+                "C#C",
+                "[H][H]",
+                "C=C",
+                "O",
+                "CCO",
+                "Cl",
+                "CCCl"
+            ],
+            "reactions": [
+                "A+B>>C",
+                "C+D>>E",
+                "E+F>>G+D"
+            ],
+            "tpool": {
+                "r1": "[C:1]#[C:2].[H:3][H:4]>>[C:1]([H:3])=[C:2][H:4]",
+                "r2": "[C:1]=[C:2].[H:3][OH:4]>>[C:1]([H:3])[C:2][OH:4]",
+                "r3": "[C:1][OH:2].[H:3][Cl:4]>>[C:1][Cl:4].[H:3][OH:2]"
+            },
+            "ground_truth": {
+                "A": "C#C",
+                "B": "[H][H]",
+                "C": "C=C",
+                "D": "O",
+                "E": "CCO",
+                "F": "Cl",
+                "G": "CCCl"
+            }
+        },
+        {
+            "id": "ex_5",
+            "spool": [
+                "CCCCCl",
+                "O",
+                "CCCCO",
+                "Cl",
+                "CCC=C",
+                "CCC(O)C",
+                "CC=CC",
+                "CCC(Cl)C"
+            ],
+            "reactions": [
+                "A+B>>C+D",
+                "C>>E+B",
+                "E+B>>F",
+                "F>>G+B",
+                "G+D>>H"
+            ],
+            "tpool": {
+                "r1": "[C:1][Cl:2].[H:3][OH:4]>>[C:1][OH:4].[H:3][Cl:2]",
+                "r2": "[C:1]([H:3])[C:2][OH:4]>>[C:1]=[C:2].[H:3][OH:4]",
+                "r3": "[C:1]=[C:2].[H:3][OH:4]>>[C:1]([H:3])[C:2][OH:4]",
+                "r4": "[C:1]=[C:2].[H:3][Cl:4]>>[C:1]([H:3])[C:2][Cl:4]"
+            },
+            "ground_truth": {
+                "A": "CCCCCl",
+                "B": "O",
+                "C": "CCCCO",
+                "D": "Cl",
+                "E": "CCC=C",
+                "F": "CCC(O)C",
+                "G": "CC=CC",
+                "H": "CCC(Cl)C"
             }
         }
     ]

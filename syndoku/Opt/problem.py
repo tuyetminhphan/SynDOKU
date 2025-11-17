@@ -3,8 +3,8 @@ from dataclasses import dataclass
 from typing import Dict, Tuple, Iterable, Optional
 
 from ..Chem.formula import HillFormula
-from ..Chem.reaction import Reaction
-from ..Chem.pool import FormulaPool
+from ..Chem.reaction import Reaction, ReactionNetwork
+from ..Chem.pool import FormulaPool, StructurePool
 
 
 @dataclass
@@ -21,14 +21,18 @@ class Problem:
     """
 
     letters: Tuple[str, ...]
-    fpool: Dict[str, HillFormula]
     reactions: Tuple[Reaction, ...]
+    fpool: Dict[str, HillFormula]
+    spool: Dict[str, str]
+    tpool: Dict[str, str]
 
     @staticmethod
     def parse(
-        fpool: Iterable[str],
         reactions: Iterable[str],
-        letters: Optional[str] = None,
+        letters: Optional[Iterable[str]] = None,
+        spool: Optional[Iterable[str]] = None,
+        fpool: Optional[Iterable[str]] = None,
+        tpool: Optional[Dict[str, str]] = None
     ) -> "Problem":
         """
         Construct a Problem from pool (formula strings) and reactions (strings).
@@ -36,28 +40,32 @@ class Problem:
         alphabetically. If `letters` is provided, only letters present in both
         `letters` and the reactions will be kept (and sorted).
 
-        :param fpool: Iterable of formula strings parseable by FormulaPool.parse().
         :param reactions: Iterable of reaction strings parseable by Reaction.parse().
-        :param letters: Optional explicit letters string (for validation/filtering).
+        :type reactions: Iterable[str]
+        :param letters: Optional explicit tuple of species labels
+                        (for validation/filtering), e.g. ('A', 'B', 'C').
+        :type letters: Optional[Iterable[str]]
+        :param spool: Optional iterable of SMILES strings parsed by StructurePool.s2h().
+        :type spool: Optional[Iterable[str]]
+        :param fpool: Optional iterable of formula strings parseable by FormulaPool.parse().
+                     Ignored if `spool` is provided.
+        :type fpool: Optional[Iterable[str]]
+        :param tpool: Optional mapping of tag -> description (or other metadata).
+        :type tpool: Optional[Dict[str, str]]
         :return: Problem instance with alphabetically sorted `letters`.
+        :rtype: Problem
         :raises ValueError: if parsing yields no letters or if reactions reference
                             letters not present in the provided `letters`.
         """
         # parse reactions first
-        parsed_reactions = tuple(Reaction.parse(s) for s in reactions)
+        rxns = ReactionNetwork.from_str(reactions)
 
         # gather all referenced letters (set)
-        referenced: set[str] = set()
-        for r in parsed_reactions:
-            for term in (*r.lhs, *r.rhs):
-                referenced.add(term.letter)
-
-        if not referenced:
-            raise ValueError("No letters could be inferred from reactions.")
+        referenced = rxns.species
 
         if letters is None:
             # infer from referenced set and sort alphabetically
-            inferred_letters = tuple(sorted(referenced))
+            inferred_letters = referenced
         else:
             # validate provided letters (no duplicates)
             provided_seq = tuple(letters)
@@ -80,9 +88,84 @@ class Problem:
             if not inferred_letters:
                 raise ValueError("No provided letters are referenced by the reactions.")
 
-        # parse pool into Pool (expects Pool.parse to accept an iterable of strings)
-        fpool_map = FormulaPool.parse(list(fpool))
+        if spool:
+            spool_map = StructurePool.s2h(list(spool), strict=True)
+            fpool_map = spool_map.to_fpool(key="smiles")
+
+        else:
+            spool_map = {}
+            # parse pool into Pool (expects Pool.parse to accept an iterable of strings)
+            fpool_map = FormulaPool.parse(list(fpool))
 
         return Problem(
-            letters=inferred_letters, fpool=fpool_map, reactions=parsed_reactions
+            letters=inferred_letters, reactions=rxns, fpool=fpool_map, spool=spool_map, tpool=tpool or {}
         )
+
+    def domain(self) -> "Domain":
+        """
+        Construct a Domain where each letter can take any entry from fpool.
+
+        :return: New Domain instance with full domain per letter.
+        :rtype: Domain
+        """
+        from .domain import Domain
+
+        return Domain.from_problem(self)
+
+    def domain_from_mapping(self, mapping: Dict[str, Tuple[str, ...]]) -> "Domain":
+        """
+        Construct a Domain from a custom mapping letter -> pool IDs.
+
+        :param mapping: Mapping letter -> tuple/list of fpool keys.
+        :type mapping: Dict[str, Tuple[str, ...]]
+        :return: New Domain instance.
+        :rtype: Domain
+        """
+        from .domain import Domain
+
+        return Domain.from_mapping(mapping)
+
+    def letter_frequencies(self, weight_by_coeff: bool = True) -> Dict[str, int]:
+        """
+        Count how often each letter appears in the reaction network, based on the
+        stoichiometric matrix.
+
+        Uses `self.reactions.stoichiometric_matrix()` which is assumed to have
+        shape (n_letters, n_reactions), with rows ordered as `self.letters`.
+
+        :param weight_by_coeff: If True, sum absolute stoichiometric coefficients
+            per letter (e.g., reaction `2A + B >> C` contributes 2 for A, 1 for B,
+            1 for C). If False, only count in how many reactions a letter appears
+            (non-zero entry) regardless of coefficient.
+        :type weight_by_coeff: bool
+        :return: Mapping from letter -> frequency.
+        :rtype: Dict[str, int]
+        """
+        # Get stoichiometric matrix: rows = letters, cols = reactions
+        S = self.reactions.stoichiometric_matrix()
+
+        # Basic sanity check (optional, but useful)
+        if len(S) != len(self.letters):
+            raise ValueError(
+                "Stoichiometric matrix row count does not match number of letters."
+            )
+
+        freqs: Dict[str, int] = {}
+        for i, L in enumerate(self.letters):
+            row = S[i]
+            if weight_by_coeff:
+                # Sum absolute coefficients where the species participates
+                total = 0
+                for x in row:
+                    # cast to int in case N is numpy array with np.int_ / float
+                    v = int(x)
+                    total += abs(v)
+            else:
+                # Count in how many reactions this species appears at all
+                total = 0
+                for x in row:
+                    if int(x) != 0:
+                        total += 1
+            freqs[L] = total
+
+        return freqs

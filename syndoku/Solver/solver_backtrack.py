@@ -3,10 +3,15 @@ from time import perf_counter
 from typing import Dict, List, Sequence, Tuple, Optional
 from collections import Counter
 
-from ..Chem.reaction import Reaction, ReactionTerm
-from .problem import Problem
+from ..Opt.domain import Domain
+from ..Opt.domain_pruner import DomainPruner
+from ..Opt.letter_selector import LetterSelector
+from ..Opt.problem import Problem
 from .solver import SolveResult
+from ..Chem.reaction import Reaction, ReactionTerm
 from ..Constraint.base import Constraint
+
+
 
 
 class BacktrackSolver:
@@ -20,9 +25,9 @@ class BacktrackSolver:
     - Unary prefilter: constraints that are effectively unary (e.g., name
       contains "required", "chx") are applied to each letter independently
       to shrink initial domains.
-    - Variable ordering: selects the unassigned letter, prefer letters that appear
-      in singleton reactions (one term per side) with the smallest current domain
-      (Minimum Remaining Values heuristic).
+    - Variable ordering: selects the unassigned letter with the smallest
+      current domain (Minimum Remaining Values heuristic), breaking ties by
+      descending frequency in the reaction network and then alphabetically.
     - Value ordering: prefers values that appear least often in other domains
       first (approximate least-constraining value heuristic).
     - Forward-checking: once a letter is assigned, that value is removed from
@@ -50,11 +55,11 @@ class BacktrackSolver:
         self,
         constraints: Sequence[Constraint],
         use_range_pruning: bool = True,
-        prefer_singletons: bool = True,
+        use_frequency: bool = True
     ) -> None:
         self.constraints: Tuple[Constraint, ...] = tuple(constraints)
         self.use_range_pruning: bool = bool(use_range_pruning)
-        self.prefer_singletons: bool = bool(prefer_singletons)
+        self.use_frequency: bool = bool(use_frequency)
 
         # Consider constraints with names that suggest unary behaviour.
         self.unary_cons: List[Constraint] = [
@@ -65,43 +70,6 @@ class BacktrackSolver:
         self.global_cons: List[Constraint] = [
             c for c in self.constraints if c not in self.unary_cons
         ]
-
-    @staticmethod
-    def find_singleton_pairs(reactions: Sequence[Reaction]) -> List[Tuple[str, str]]:
-        """
-        Identify reactions that have exactly one term on each side (ignoring coefficients).
-
-        :param reactions: Iterable of Reaction objects.
-        :type reactions: Sequence[Reaction]
-        :returns: List of (lhs_letter, rhs_letter) pairs.
-        :rtype: List[Tuple[str, str]]
-        """
-        pairs: List[Tuple[str, str]] = []
-        for rx in reactions:
-            if len(rx.lhs) == 1 and len(rx.rhs) == 1:
-                lhs_L = rx.lhs[0].letter
-                rhs_L = rx.rhs[0].letter
-                pairs.append((lhs_L, rhs_L))
-        return pairs
-
-    @staticmethod
-    def compute_singleton_priority(reactions: Sequence[Reaction]) -> Dict[str, int]:
-        """
-        Compute per-letter priority based on singleton reactions.
-
-        Each letter appearing in a singleton reaction (one term per side)
-        receives +1 priority per occurrence (both sides contribute).
-
-        :param reactions: Iterable of Reaction objects.
-        :type reactions: Sequence[Reaction]
-        :returns: Mapping letter -> priority score (>=0).
-        :rtype: Dict[str, int]
-        """
-        cnt: Counter[str] = Counter()
-        for a, b in BacktrackSolver.find_singleton_pairs(reactions):
-            cnt[a] += 1
-            cnt[b] += 1
-        return dict(cnt)
 
     def solve(self, problem: Problem, stop_at_first: bool = False) -> SolveResult:
         """
@@ -120,17 +88,22 @@ class BacktrackSolver:
         """
         start = perf_counter()
 
-        pool_names: List[str] = list(problem.pool.keys())
+        pool_names: List[str] = list(problem.fpool.keys())
         letters: List[str] = list(problem.letters)
 
         # domains: letter -> list of candidate pool names
-        domains: Dict[str, List[str]] = {L: pool_names[:] for L in letters}
+        domains: Dict[str, List[str]] = problem.domain()
+
+        # DomainPruner
+        pruner = DomainPruner()
+        domain_pruned = pruner.iterative_prune(problem)
+        domains = domain_pruned.as_dict()
 
         # Unary prefilter: apply unary-like constraints to each letter separately
         for L in letters:
             new_domains: List[str] = []
             for cand in domains[L]:
-                formula = problem.pool[cand]
+                formula = problem.fpool[cand]
                 ok = True
                 # small synthetic reaction for unary check
                 from ..Chem.reaction import Reaction as _Reaction
@@ -152,19 +125,12 @@ class BacktrackSolver:
                     info={"reason": f"empty domain {L}"},
                 )
         # Precompute element counts per pool entry for cheap range pruning.
-        pool_C = {n: problem.pool[n].count("C") for n in pool_names}
-        pool_H = {n: problem.pool[n].count("H") for n in pool_names}
+        pool_C = {n: problem.fpool[n].count("C") for n in pool_names}
+        pool_H = {n: problem.fpool[n].count("H") for n in pool_names}
 
         assigned: Dict[str, str] = {}
         solutions: List[Dict[str, str]] = []
 
-        # compute priority from singleton reactions
-
-        singleton_priority: Dict[str, int] = (
-            self.compute_singleton_priority(problem.reactions)
-            if self.prefer_singletons
-            else {}
-        )
 
         def min_max_sum_C(letter_list: Sequence[str]) -> Tuple[int, int]:
             """
@@ -200,7 +166,7 @@ class BacktrackSolver:
                     mx += max(vals)
             return mn, mx
 
-        def partial_ranges_ok(lhs_letters: List[str], rhs_letters: List[str]) -> bool:
+        def partial_ranges(lhs_letters: List[str], rhs_letters: List[str]) -> bool:
             """
             Cheap necessary check using C/H min/max ranges for partially assigned reactions.
             """
@@ -227,40 +193,18 @@ class BacktrackSolver:
             (expand_side(r.lhs), expand_side(r.rhs), r) for r in problem.reactions
         ]
 
-        def select_unassigned() -> Optional[str]:
+        def select_unassigned(use_frequency: bool = True) -> Optional[str]:
             """
-            Select the next unassigned letter.
-
-            If `prefer_singletons=True`:
-              1) Prefer letters that appear in singleton reactions (one term per side).
-              2) Apply MRV; tie-break by higher singleton priority, then alphabetical.
-
-            If `prefer_singletons=False`:
-              * Pure MRV; tie-break alphabetical.
+            Select the next unassigned letter using MRV + frequency heuristic.
             """
             unassigned = [L for L in letters if L not in assigned]
+            if not unassigned:
+                return None
 
-            if self.prefer_singletons:
-                pri_cands = [L for L in unassigned if singleton_priority.get(L, 0) > 0]
-                cands = pri_cands if pri_cands else unassigned
-
-                best: Optional[str] = None
-                best_key: Optional[Tuple[int, int, str]] = None
-                for L in cands:
-                    size = len(domains[L])
-                    key = (size, -singleton_priority.get(L, 0), L)
-                    if best_key is None or key < best_key:
-                        best_key = key
-                        best = L
-                return best
-            else:
-                # pure MRV + alphabetical tie-break
-                best = (
-                    min(unassigned, key=lambda L: (len(domains[L]), L))
-                    if unassigned
-                    else None
-                )
-                return best
+            # Rebuild a Domain reflecting the current (possibly pruned) domains
+            dom_obj = Domain({L: tuple(domains[L]) for L in letters})
+            selector = LetterSelector(problem, dom_obj, use_frequency)
+            return selector.next_letter(unassigned)
 
         def order_values(L: str) -> List[str]:
             """
@@ -278,7 +222,7 @@ class BacktrackSolver:
             Evaluate all global constraints for a fully-instantiated reaction.
             """
             present = {t.letter for t in (rxn.lhs + rxn.rhs)}
-            mapping = {L: problem.pool[assigned[L]] for L in present}
+            mapping = {L: problem.fpool[assigned[L]] for L in present}
             for c in self.global_cons:
                 if not c.check(rxn, mapping):
                     return False
@@ -292,7 +236,7 @@ class BacktrackSolver:
                 solutions.append(dict(assigned))
                 return stop_at_first
 
-            L = select_unassigned()
+            L = select_unassigned(self.use_frequency)
             if L is None:
                 return False
 
@@ -336,7 +280,7 @@ class BacktrackSolver:
 
                     # Partially instantiated reaction → optionally run cheap range pruning
                     if self.use_range_pruning:
-                        if not partial_ranges_ok(lhs_list, rhs_list):
+                        if not partial_ranges(lhs_list, rhs_list):
                             ok = False
                             break
 

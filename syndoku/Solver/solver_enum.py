@@ -3,10 +3,10 @@ from itertools import permutations
 from time import perf_counter
 from typing import Dict, List, Mapping, Optional, Sequence
 
+from .solver import SolveResult
+from ..Opt.problem import Problem
 from ..Chem.formula import HillFormula
 from ..Chem.reaction import Reaction
-from .problem import Problem
-from .solver import SolveResult
 from ..Constraint.base import Constraint
 
 

@@ -15,9 +15,7 @@ class FormulaPool(dict):
     :type mapping: Optional[Mapping[str, HillFormula]]
     """
 
-    def __init__(
-        self, mapping: Optional[Mapping[str, HillFormula]] = None
-    ) -> None:
+    def __init__(self, mapping: Optional[Mapping[str, HillFormula]] = None) -> None:
         super().__init__()
         if mapping:
             for k, v in mapping.items():
@@ -127,7 +125,7 @@ class FormulaPool(dict):
             )
 
         return pool
-    
+
 
 class StructurePool(dict):
     """
@@ -182,7 +180,6 @@ class StructurePool(dict):
                 continue
         return pool
 
-
     def to_fpool(self, key: str = "hill") -> FormulaPool:
         """
         Convert this :class:`StructurePool` into a :class:`FormulaPool`.
@@ -202,9 +199,13 @@ class StructurePool(dict):
             raise ValueError("key must be one of {'smiles', 'hill'}")
 
         mapping: dict[str, HillFormula] = {}
-        
+
         for smiles, hill_str in self.items():
-            hf = hill_str if isinstance(hill_str, HillFormula) else parse_hill(str(hill_str))
+            hf = (
+                hill_str
+                if isinstance(hill_str, HillFormula)
+                else parse_hill(str(hill_str))
+            )
             out_key = smiles if key == "smiles" else hf.to_hill()
             if out_key in mapping:
                 raise ValueError(

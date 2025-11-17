@@ -2,7 +2,7 @@ from __future__ import annotations
 from time import perf_counter
 from typing import Sequence, Optional, List, Dict, Tuple
 
-from .problem import Problem
+from ..Opt.problem import Problem
 from .solver import SolveResult
 
 import pulp as pl

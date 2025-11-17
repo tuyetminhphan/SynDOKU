@@ -244,7 +244,9 @@ class HillFormula:
             mol = Chem.MolFromSmiles(comp, sanitize=True)
             if mol is None:
                 raise ValueError(f"Cannot parse SMILES component: '{comp}'")
-            rdkit_formula = rdMolDescriptors.CalcMolFormula(mol)  # RDKit returns Hill-order string
+            rdkit_formula = rdMolDescriptors.CalcMolFormula(
+                mol
+            )  # RDKit returns Hill-order string
             hf_comp = HillFormula.parse(rdkit_formula)
             per_component_hfs.append(hf_comp)
 
