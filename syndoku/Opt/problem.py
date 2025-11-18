@@ -32,7 +32,7 @@ class Problem:
         letters: Optional[Iterable[str]] = None,
         spool: Optional[Iterable[str]] = None,
         fpool: Optional[Iterable[str]] = None,
-        tpool: Optional[Dict[str, str]] = None
+        tpool: Optional[Dict[str, str]] = None,
     ) -> "Problem":
         """
         Construct a Problem from pool (formula strings) and reactions (strings).
@@ -98,7 +98,11 @@ class Problem:
             fpool_map = FormulaPool.parse(list(fpool))
 
         return Problem(
-            letters=inferred_letters, reactions=rxns, fpool=fpool_map, spool=spool_map, tpool=tpool or {}
+            letters=inferred_letters,
+            reactions=rxns,
+            fpool=fpool_map,
+            spool=spool_map,
+            tpool=tpool or {},
         )
 
     def domain(self) -> "Domain":

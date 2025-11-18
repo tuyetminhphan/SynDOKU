@@ -5,10 +5,11 @@ from typing import Dict, Iterable, List, Tuple, Mapping, Optional, Any, Set
 from collections import Counter, defaultdict
 
 # from .problem import Problem
-from .domain import Domain   # your Domain class
+from .domain import Domain  # your Domain class
 
 
 # --------------------------- Formula utilities ----------------------------
+
 
 class FormulaAdapter:
     """
@@ -37,7 +38,9 @@ class FormulaAdapter:
         raise TypeError("Unsupported formula object: expected HillFormula or mapping")
 
 
-def counts_to_key(counts: Mapping[str, int], element_order: List[str]) -> Tuple[int, ...]:
+def counts_to_key(
+    counts: Mapping[str, int], element_order: List[str]
+) -> Tuple[int, ...]:
     """Return a tuple key for hashing according to element_order."""
     return tuple(int(counts.get(el, 0)) for el in element_order)
 
@@ -47,6 +50,7 @@ def scale_counts(counts: Mapping[str, int], n: int) -> Dict[str, int]:
 
 
 # ---------------------------- Pattern detector ---------------------------
+
 
 @dataclass(frozen=True)
 class IsomerPattern:
@@ -152,7 +156,7 @@ class DomainPruner:
         element_order: List[str],
     ) -> Tuple[
         Dict[str, Dict[Tuple[int, ...], Set[str]]],  # letter_index
-        Dict[str, Tuple[int, ...]],                  # candidate_key
+        Dict[str, Tuple[int, ...]],  # candidate_key
     ]:
         """
         Build:
@@ -249,7 +253,7 @@ class DomainPruner:
 
     def iterative_prune(
         self,
-        problem: Any,   # Problem
+        problem: Any,  # Problem
         # domain: Domain,
         max_iters: int = 10,
     ) -> Domain:

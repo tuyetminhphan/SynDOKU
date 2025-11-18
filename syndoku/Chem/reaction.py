@@ -88,6 +88,40 @@ class Reaction:
         n_rhs = sum(term.coeff for term in self.rhs)
         return n_lhs, n_rhs
 
+    @staticmethod
+    def _expand_side(side: Sequence[ReactionTerm]) -> List[str]:
+        """
+        Expand a reaction side to a flat list of letters respecting stoichiometry.
+
+        Example:
+          side = (2A, B) -> ["A", "A", "B"]
+        """
+        out: List[str] = []
+        for t in side:
+            out.extend([t.letter] * t.coeff)
+        return out
+
+    @property
+    def lhs_expanded(self) -> List[str]:
+        """
+        Left-hand side as a flat list of letters, respecting stoichiometry.
+
+        Example:
+          lhs = (2A, B) -> ["A", "A", "B"]
+        """
+        return self._expand_side(self.lhs)
+
+    @property
+    def rhs_expanded(self) -> List[str]:
+        """
+        Right-hand side as a flat list of letters, respecting stoichiometry.
+
+        Example:
+          rhs = (C,) -> ["C"]
+        """
+        return self._expand_side(self.rhs)
+
+
 def _parse_side(side: str) -> Iterable[ReactionTerm]:
     if not side:
         return []

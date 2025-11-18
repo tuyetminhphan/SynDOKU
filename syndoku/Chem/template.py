@@ -1,7 +1,22 @@
 from dataclasses import dataclass
-from typing import Tuple, List, Dict
+from typing import Iterable, Tuple, List, Dict
 from collections import defaultdict
 from .reaction import Reaction
+
+
+@dataclass(frozen=True)
+class ReactionTerm:
+    """
+    Stoichiometric term: coefficient x letter (e.g., '2A').
+
+    :param coeff: Positive integer coefficient.
+    :type coeff: int
+    :param letter: Single uppercase species label, e.g., 'A'.
+    :type letter: str
+    """
+
+    coeff: int
+    letter: str
 
 
 @dataclass(frozen=True)
@@ -72,7 +87,7 @@ class Template:
 
 
 def rxn2temp(
-    reactions: List[Reaction],
+    reactions: Iterable[Reaction],
     tpool: Dict[str, str],
 ) -> Dict[Reaction, List[str]]:
     """
@@ -86,7 +101,7 @@ def rxn2temp(
     arity_index: Dict[Tuple[int, int], List[str]] = defaultdict(list)
     for tid, smirks in tpool.items():
         tmpl = Template.from_smirks(tid, smirks)
-        arity_index[tmpl.arity].append(tid)
+        arity_index[tmpl.arity].append(tmpl)
 
     mapping: Dict[Reaction, List[str]] = {}
     for rxn in reactions:

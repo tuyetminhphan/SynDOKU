@@ -1,7 +1,17 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, Iterable, Mapping, Tuple, List, Iterator, Optional, MutableMapping, Any
+from typing import (
+    Dict,
+    Iterable,
+    Mapping,
+    Tuple,
+    List,
+    Iterator,
+    Optional,
+    MutableMapping,
+    Any,
+)
 
 from .problem import Problem
 
@@ -39,11 +49,9 @@ class Domain:
         :rtype: Domain
         """
         normalized: Dict[str, Tuple[str, ...]] = {
-            str(letter): tuple(str(x) for x in ids)
-            for letter, ids in data.items()
+            str(letter): tuple(str(x) for x in ids) for letter, ids in data.items()
         }
         return cls(normalized)
-
 
     @classmethod
     def from_problem(cls, problem: Problem) -> Domain:

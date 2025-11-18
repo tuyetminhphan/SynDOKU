@@ -3,15 +3,14 @@ from time import perf_counter
 from typing import Dict, List, Sequence, Tuple, Optional
 from collections import Counter
 
+from .solver import SolveResult
 from ..Opt.domain import Domain
 from ..Opt.domain_pruner import DomainPruner
 from ..Opt.letter_selector import LetterSelector
 from ..Opt.problem import Problem
-from .solver import SolveResult
 from ..Chem.reaction import Reaction, ReactionTerm
+from ..Chem.template import Template, rxn2temp
 from ..Constraint.base import Constraint
-
-
 
 
 class BacktrackSolver:
@@ -55,7 +54,7 @@ class BacktrackSolver:
         self,
         constraints: Sequence[Constraint],
         use_range_pruning: bool = True,
-        use_frequency: bool = True
+        use_frequency: bool = True,
     ) -> None:
         self.constraints: Tuple[Constraint, ...] = tuple(constraints)
         self.use_range_pruning: bool = bool(use_range_pruning)
@@ -128,9 +127,10 @@ class BacktrackSolver:
         pool_C = {n: problem.fpool[n].count("C") for n in pool_names}
         pool_H = {n: problem.fpool[n].count("H") for n in pool_names}
 
+        expanded_rxs = [(r.lhs_expanded, r.rhs_expanded, r) for r in problem.reactions]
+
         assigned: Dict[str, str] = {}
         solutions: List[Dict[str, str]] = []
-
 
         def min_max_sum_C(letter_list: Sequence[str]) -> Tuple[int, int]:
             """
@@ -180,19 +180,6 @@ class BacktrackSolver:
                 return False
             return True
 
-        def expand_side(side: Sequence[ReactionTerm]) -> List[str]:
-            """
-            Expand a reaction side to a flat list of letters respecting stoichiometry.
-            """
-            out: List[str] = []
-            for t in side:
-                out.extend([t.letter] * t.coeff)
-            return out
-
-        expanded_rxs = [
-            (expand_side(r.lhs), expand_side(r.rhs), r) for r in problem.reactions
-        ]
-
         def select_unassigned(use_frequency: bool = True) -> Optional[str]:
             """
             Select the next unassigned letter using MRV + frequency heuristic.
@@ -221,11 +208,30 @@ class BacktrackSolver:
             """
             Evaluate all global constraints for a fully-instantiated reaction.
             """
-            present = {t.letter for t in (rxn.lhs + rxn.rhs)}
-            mapping = {L: problem.fpool[assigned[L]] for L in present}
+
+            present = {t.letter for t in (*rxn.lhs, *rxn.rhs)}
+            mapping = {
+                L: problem.fpool[assigned[L]] for L in present
+            }  # letter -> HillFormula
+            temp_mapping = {
+                L: assigned[L] for L in present
+            }  # letter -> SMILES (fpool keys)
+
+            map_rxn2temp = None
             for c in self.global_cons:
-                if not c.check(rxn, mapping):
-                    return False
+                is_temp = "temp" in getattr(c, "name", "").lower()
+
+                if is_temp:
+                    if not problem.tpool:
+                        continue
+                    if map_rxn2temp is None:
+                        map_rxn2temp = rxn2temp(problem.reactions, problem.tpool)
+                    if not c.check(rxn, temp_mapping, rxn2temp=map_rxn2temp):
+                        return False
+                else:
+                    if not c.check(rxn, mapping):
+                        return False
+
             return True
 
         def recurse() -> bool:

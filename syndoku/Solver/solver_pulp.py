@@ -47,7 +47,7 @@ class PulpSolver:
     def _collect_elements(self, problem: Problem) -> List[str]:
         """Collect sorted set of elements present in any pool entry."""
         els = set()
-        for pool_entry in problem.pool.values():
+        for pool_entry in problem.fpool.values():
             els.update(k for k, v in pool_entry.elements.items() if v > 0)
         return sorted(els)
 
@@ -72,12 +72,12 @@ class PulpSolver:
 
             for el in els:
                 lhs = pl.lpSum(
-                    coeff_L[L] * problem.pool[f].elements.get(el, 0) * x[(L, f)]
+                    coeff_L[L] * problem.fpool[f].elements.get(el, 0) * x[(L, f)]
                     for L in letters
                     for f in pool_names
                 )
                 rhs = pl.lpSum(
-                    coeff_R[L] * problem.pool[f].elements.get(el, 0) * x[(L, f)]
+                    coeff_R[L] * problem.fpool[f].elements.get(el, 0) * x[(L, f)]
                     for L in letters
                     for f in pool_names
                 )
@@ -108,7 +108,7 @@ class PulpSolver:
 
     def solve(self, problem: Problem, stop_at_first: bool = False) -> SolveResult:
         t0 = perf_counter()
-        pool_names = list(problem.pool.keys())
+        pool_names = list(problem.fpool.keys())
         letters = list(problem.letters)
 
         model = pl.LpProblem("chem_assign_mip", pl.LpMinimize)
