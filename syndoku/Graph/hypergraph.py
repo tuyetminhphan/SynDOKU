@@ -9,23 +9,15 @@ from typing import (
     List,
     Mapping,
     Optional,
-    Protocol,
     Set,
     Tuple,
 )
 
 import copy
-import os
 import re
-import time
 from collections import defaultdict, deque
 
-import matplotlib.pyplot as plt
-import matplotlib.patches as mpatches
 import networkx as nx
-import numpy as np
-import pandas as pd
-from networkx.algorithms.isomorphism import DiGraphMatcher
 
 
 @dataclass
@@ -76,7 +68,7 @@ class HyperEdge:
         return f"{self.id}: {r} >> {p}  (rule={self.rule})"
 
 
-class HyperGraph(CRN):
+class HyperGraph:
     """
     Directed hypergraph where edges map many reactants -> many products.
 
@@ -178,7 +170,7 @@ class HyperGraph(CRN):
     # ------------------------------------------------------------------
     # Parsing / adding / removing
     # ------------------------------------------------------------------
-    def add_reaction(
+    def add_rxn(
         self,
         reactant_side: Iterable[str] | Mapping[str, int],
         product_side: Iterable[str] | Mapping[str, int],
@@ -207,7 +199,7 @@ class HyperGraph(CRN):
         # register species and indices
         for s in e.species():
             self.species.add(s)
-            _ = self.species_to_in_edges[s]
+            _ = self.species_to_in_edges[s]   # create key
             _ = self.species_to_out_edges[s]
 
         for s in e.reactants.keys():
@@ -216,9 +208,9 @@ class HyperGraph(CRN):
             self.species_to_in_edges[s].add(edge_id)
         return e
 
-    def add_reaction_from_string(
+    def add_rxn_from_str(
         self,
-        line: str,
+        reaction: str,
         rule: Optional[str] = None,
         *,
         parse_rule_from_suffix: bool = True,
@@ -228,9 +220,9 @@ class HyperGraph(CRN):
         """
         rule_local = rule
 
-        core = line
-        if parse_rule_from_suffix and "|" in line:
-            core, meta = line.split("|", 1)
+        core = reaction
+        if parse_rule_from_suffix and "|" in reaction:
+            core, meta = reaction.split("|", 1)
             meta = meta.strip()
             m = re.search(r"rule\s*=\s*([^\s]+)", meta)
             if m and rule_local is None:
@@ -238,14 +230,14 @@ class HyperGraph(CRN):
 
         core = core.strip()
         if ">>" not in core:
-            raise ValueError(f"Invalid reaction format (missing '>>'): {line!r}")
+            raise ValueError(f"Invalid reaction format (missing '>>'): {reaction!r}")
         left, right = core.split(">>", 1)
         reactants = self._split_side_text(left)
         products = self._split_side_text(right)
-        return self.add_reaction(reactants, products, rule=rule_local)
+        return self.add_rxn(reactants, products, rule=rule_local)
 
     @classmethod
-    def from_strings(
+    def from_rxns(
         cls,
         reactions: Iterable[str],
         *,
@@ -256,10 +248,10 @@ class HyperGraph(CRN):
         """
         hg = cls()
         for line in reactions:
-            hg.add_reaction_from_string(line, rule=default_rule)
+            hg.add_rxn_from_str(line, rule=default_rule)
         return hg
 
-    def remove_reaction(self, edge_id: str) -> None:
+    def remove_rxn(self, edge_id: str) -> None:
         """Remove a hyperedge and update indices. Raises KeyError if missing."""
         if edge_id not in self.edges:
             raise KeyError(edge_id)
