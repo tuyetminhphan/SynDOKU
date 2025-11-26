@@ -11,6 +11,8 @@ from typing import (
     Optional,
     Set,
     Tuple,
+    Union,
+    Sequence
 )
 
 import copy
@@ -43,14 +45,32 @@ class HyperEdge:
         }
 
     def species(self) -> Set[str]:
-        """All species participating in this edge."""
+        """
+        Return all species participating in this edge.
+
+        :returns: Set of species labels occurring as reactants or products.
+        :rtype: Set[str]
+        """
         return set(self.reactants.keys()) | set(self.products.keys())
 
     def is_trivial(self) -> bool:
-        """True if reactants and products are the same multiset."""
+        """
+        Check if the reaction is stoichiometrically trivial.
+
+        A reaction is trivial if the reactant and product multisets are identical.
+
+        :returns: ``True`` if reactants equal products as multisets, else ``False``.
+        :rtype: bool
+        """
         return self.reactants == self.products
 
     def copy(self) -> HyperEdge:
+        """
+        Deep copy of the hyperedge.
+
+        :returns: A deep-copied ``HyperEdge``.
+        :rtype: HyperEdge
+        """
         return copy.deepcopy(self)
 
     def __repr__(self) -> str:
@@ -68,7 +88,7 @@ class HyperEdge:
         return f"{self.id}: {r} >> {p}  (rule={self.rule})"
 
 
-class HyperGraph:
+class DiHyperGraph:
     """
     Directed hypergraph where edges map many reactants -> many products.
 
@@ -98,7 +118,13 @@ class HyperGraph:
         -------
         - iterable of species strings: ["A","B","A"]  -> {"A":2,"B":1}
         - iterable/set of unique species -> {"A":1,"B":1}
-        - mapping species->count -> copy validated
+        - mapping species->count -> copy validated.
+
+        :param side: Either a mapping ``species -> count`` or an iterable of species
+                     (multiplicity counted).
+        :type side: Iterable[str] | Mapping[str, int]
+        :returns: Validated stoichiometric mapping with positive integer counts.
+        :rtype: Dict[str, int]
         """
         if isinstance(side, Mapping):
             return {str(k): int(v) for k, v in side.items() if int(v) > 0}
@@ -113,8 +139,15 @@ class HyperGraph:
     @staticmethod
     def _split_side_text(side: str) -> Dict[str, int]:
         """
-        Parse text like '2A+B', '2 A + B', '2*A+B', 'A+B', '10Fe+2Cl2'
-        into a stoichiometric dict.
+        Parse a textual side into a stoichiometric dict.
+
+        Supports forms like ``'2A+B'``, ``'2 A + B'``, ``'2*A+B'``, ``'10Fe+2Cl2'``.
+        Counts must be nonnegative integers.
+
+        :param side: Textual representation of one side of a reaction.
+        :type side: str
+        :returns: Stoichiometric mapping ``species -> count``.
+        :rtype: Dict[str, int]
         """
         side = side.strip()
         if side == "" or side == "∅":
@@ -162,7 +195,16 @@ class HyperGraph:
     # ID generation
     # ------------------------------------------------------------------
     def _next_edge_id_for_rule(self, rule: str) -> str:
-        """Produce a unique edge id using the rule as prefix (e.g. 'r_1')."""
+        """
+        Produce a unique edge id using the rule as prefix.
+
+        Example: rule ``'r'`` → ``'r_1'``, ``'r_2'``, ...
+
+        :param rule: Rule label/prefix used for id generation.
+        :type rule: str
+        :returns: Generated unique edge id.
+        :rtype: str
+        """
         cnt = self._rule_counters.get(rule, 0) + 1
         self._rule_counters[rule] = cnt
         return f"{rule}_{cnt}"
@@ -178,7 +220,20 @@ class HyperGraph:
         edge_id: Optional[str] = None,
     ) -> HyperEdge:
         """
-        Add a hyperedge from reactant_side -> product_side.
+        Add a hyperedge from ``reactant_side`` to ``product_side``.
+
+        :param reactant_side: Reactant side as mapping or iterable of species.
+        :type reactant_side: Iterable[str] | Mapping[str, int]
+        :param product_side: Product side as mapping or iterable of species.
+        :type product_side: Iterable[str] | Mapping[str, int]
+        :param rule: Rule label to attach; defaults to ``"r"`` if ``None``.
+        :type rule: Optional[str]
+        :param edge_id: Explicit edge id; if ``None``, an id is generated from ``rule``.
+        :type edge_id: Optional[str]
+        :returns: The created hyperedge.
+        :rtype: HyperEdge
+        :raises KeyError: If ``edge_id`` already exists.
+        :raises ValueError: If both sides are empty.
         """
         rule = rule if rule is not None else "r"
 
@@ -216,11 +271,34 @@ class HyperGraph:
         parse_rule_from_suffix: bool = True,
     ) -> HyperEdge:
         """
-        Parse a line like "2A+B>>C" or "A+B>>C | rule=R1" into an HyperEdge.
+        Parse a reaction string into a hyperedge and add it to the graph.
+
+        The function accepts strings like ``"A+B>>C"`` and optionally parses a
+        trailing meta section of the form ``" | rule=R1"`` when
+        ``parse_rule_from_suffix`` is enabled. If both an explicit ``rule`` is
+        provided and a suffix is present, the explicit rule is used (the suffix is
+        ignored). To allow the suffix to take precedence, call with
+        ``rule=None`` and leave ``parse_rule_from_suffix=True``.
+
+        :param reaction: Reaction string in ``LHS>>RHS`` format, optionally followed
+                        by a meta suffix like ``" | rule=Rk"``.
+        :type reaction: str
+        :param rule: Explicit rule label to attach to the created hyperedge. If
+                    ``None`` and ``parse_rule_from_suffix`` is ``True``, the rule
+                    is read from the suffix if present; otherwise the caller's
+                    default applies upstream.
+        :type rule: Optional[str]
+        :param parse_rule_from_suffix: If ``True``, parse a trailing
+                                    ``" | rule=..."`` suffix from ``reaction``
+                                    when ``rule`` is not provided.
+        :type parse_rule_from_suffix: bool, keyword-only
+        :returns: The newly created hyperedge.
+        :rtype: HyperEdge
+        :raises ValueError: If the reaction string does not contain the ``">>"`` separator.
         """
         rule_local = rule
-
         core = reaction
+
         if parse_rule_from_suffix and "|" in reaction:
             core, meta = reaction.split("|", 1)
             meta = meta.strip()
@@ -236,20 +314,104 @@ class HyperGraph:
         products = self._split_side_text(right)
         return self.add_rxn(reactants, products, rule=rule_local)
 
-    @classmethod
     def from_rxns(
-        cls,
-        reactions: Iterable[str],
+        self,
+        reactions: Union[
+            Iterable[str],
+            Iterable[Tuple[str, Optional[str]]],
+            Mapping[str, Optional[str]],
+        ],
         *,
         default_rule: str = "r",
-    ) -> HyperGraph:
+        parse_rule_from_suffix: bool = True,
+        rules: Optional[Sequence[Optional[str]]] = None,
+        prefer_suffix: bool = False,
+    ) -> "DiHyperGraph":
         """
-        Construct a HyperGraph from a list of reaction strings.
+        Build a graph from reaction strings with flexible rule sources.
+
+        Supports two complementary ways to supply reaction rules:
+        (1) inline suffix in the reaction string (e.g., ``"A+B>>C | rule=R1"``),
+        (2) external rule specification via tuples, a mapping, or a parallel
+        ``rules`` list. If both an external rule and a suffix rule are present
+        for the same reaction, precedence is controlled by ``prefer_suffix``.
+
+        :param reactions: Input reactions. Accepted forms:
+                        - ``Iterable[str]`` (e.g., ``["A+B>>C", "C>>D | rule=R2"]``).
+                            If ``rules`` is provided, it is zipped with the strings
+                            as explicit per-line rules.
+                        - ``Iterable[Tuple[str, Optional[str]]]`` (e.g.,
+                            ``[("A+B>>C","R1"), ("C>>D", None)]``).
+                        - ``Mapping[str, Optional[str]]`` (e.g.,
+                            ``{"A+B>>C": "R1", "C>>D": None}``).
+        :type reactions: Union[Iterable[str], Iterable[Tuple[str, Optional[str]]], Mapping[str, Optional[str]]]
+        :param default_rule: Rule used when neither an explicit rule nor a suffix
+                            rule is provided.
+        :type default_rule: str, keyword-only
+        :param parse_rule_from_suffix: If ``True``, parse ``" | rule=..."`` suffixes
+                                    from reaction strings (effective when a per-line
+                                    explicit rule is not taking precedence).
+        :type parse_rule_from_suffix: bool, keyword-only
+        :param rules: Parallel rules for ``Iterable[str]`` input. Length must match
+                    the number of reaction strings.
+        :type rules: Optional[Sequence[Optional[str]]], keyword-only
+        :param prefer_suffix: Conflict policy when both explicit and suffix rules are
+                            present. If ``False`` (default), the explicit rule takes
+                            precedence; if ``True``, the suffix rule takes precedence.
+        :type prefer_suffix: bool, keyword-only
+        :returns: A new graph instance populated with the given reactions.
+        :rtype: DiHyperGraph
+        :raises ValueError: If a reaction string lacks the ``">>"`` separator, or if a
+                            parallel ``rules`` sequence length does not match the number
+                            of reactions.
+        :notes: When explicit rule wins (``prefer_suffix=False``), the call to
+                :meth:`add_rxn_from_str` disables suffix parsing to avoid accidental
+                override. When suffix is preferred (``prefer_suffix=True``), the method
+                first attempts to parse the suffix; if none is found, it falls back to
+                the explicit rule (or ``default_rule`` when no explicit rule is provided).
         """
-        hg = cls()
-        for line in reactions:
-            hg.add_rxn_from_str(line, rule=default_rule)
-        return hg
+
+        # Normalize 'reactions' into iterable of (line, explicit_rule)
+        if isinstance(reactions, Mapping):
+            items: Iterable[Tuple[str, Optional[str]]] = reactions.items()
+        else:
+            if rules is not None:
+                rxn_list = list(reactions)
+                if len(rxn_list) != len(rules):
+                    raise ValueError(
+                        f"'rules' length ({len(rules)}) does not match number of "
+                        f"reactions ({len(rxn_list)})."
+                    )
+                items = ((line, rules[i]) for i, line in enumerate(rxn_list))
+            else:
+                def _iter_items() -> Iterable[Tuple[str, Optional[str]]]:
+                    for rec in reactions:
+                        if isinstance(rec, tuple) and len(rec) >= 2:
+                            yield (str(rec[0]), rec[1])
+                        else:
+                            yield (str(rec), None)
+                items = _iter_items()
+
+        for line, explicit_rule in items:
+            if explicit_rule is not None:
+                if prefer_suffix and parse_rule_from_suffix:
+                    # Prefer suffix if present; else use explicit
+                    if re.search(r"\|\s*rule\s*=\s*[^\s]+", line):
+                        self.add_rxn_from_str(line, rule=None, parse_rule_from_suffix=True)
+                    else:
+                        self.add_rxn_from_str(line, rule=explicit_rule, parse_rule_from_suffix=False)
+                else:
+                    # Explicit wins; avoid suffix override
+                    self.add_rxn_from_str(line, rule=explicit_rule, parse_rule_from_suffix=False)
+            else:
+                # No explicit rule: allow suffix, else default_rule
+                self.add_rxn_from_str(
+                    line,
+                    rule=default_rule,
+                    parse_rule_from_suffix=parse_rule_from_suffix,
+                )
+
+        return self
 
     def remove_rxn(self, edge_id: str) -> None:
         """Remove a hyperedge and update indices. Raises KeyError if missing."""
@@ -271,7 +433,9 @@ class HyperGraph:
 
     def remove_species(self, species: str, prune_orphans: bool = True) -> None:
         """
-        Remove a species from the hypergraph, optionally pruning orphan species.
+        Remove a species from the hypergraph. This removes the species from all
+        reactions (reducing stoichiometry). If a reaction becomes empty on both sides,
+        it will be removed. If prune_orphans True, also removes species that become orphaned.
         """
         if species not in self.species:
             raise KeyError(species)
@@ -320,7 +484,7 @@ class HyperGraph:
     def __iter__(self) -> Iterator[HyperEdge]:
         return iter(self.edge_list())
 
-    def copy(self) -> HyperGraph:
+    def copy(self) -> DiHyperGraph:
         return copy.deepcopy(self)
 
     def merge(self, other: Any, prefix_edges: bool = True) -> None:
@@ -358,6 +522,20 @@ class HyperGraph:
     ) -> nx.DiGraph:
         """
         Export as bipartite NetworkX directed graph.
+
+        Node-ID modes
+        -------------
+        - integer_ids = True (default):
+            species nodes:  1..N
+            reaction nodes: N+1..N+M
+            species nodes have 'label' (display name); include 'species' attribute only
+                if include_species_attr=True.
+            reaction nodes have 'label' (rule) and 'rule'; include 'edge_id'
+                only if include_edge_id_attr=True.
+        - integer_ids = False:
+            species nodes:  f"{species_prefix}{name}"
+            reaction nodes: f"{reaction_prefix}{edge_id}"
+            (same attr behavior controlled by include_species_attr/include_edge_id_attr)
         """
         G = nx.DiGraph()
         species_val, reaction_val = bipartite_values
@@ -374,123 +552,71 @@ class HyperGraph:
                 }
             )
 
-        if integer_ids:
-            species_map: Dict[str, int] = {}
-            node_counter = 1
+        def make_sp_attrs(s: str) -> Dict[str, Any]:
+            attrs: Dict[str, Any] = {"bipartite": species_val, "label": s, "kind": "species"}
+            if include_species_attr:
+                attrs["species"] = s
+            return attrs
 
-            # species nodes
-            for s in species_iter:
-                nid = node_counter
-                node_counter += 1
-                species_map[s] = nid
-                attrs: Dict[str, Any] = {
-                    "bipartite": species_val,
-                    "label": s,
-                    "kind": "species",
-                }
-                if include_species_attr:
-                    attrs["species"] = s
-                G.add_node(nid, **attrs)
+        def make_rxn_attrs(eid: str, rule: str) -> Dict[str, Any]:
+            attrs: Dict[str, Any] = {"bipartite": reaction_val, "label": rule, "kind": "reaction"}
+            if include_edge_id_attr:
+                attrs["edge_id"] = eid
+            return attrs
 
-            # reaction nodes
-            for eid, e in sorted(self.edges.items()):
-                rnode = node_counter
-                node_counter += 1
-                rule = e.rule
-                attrs = {
-                    "bipartite": reaction_val,
-                    "label": rule,
-                    "rule": rule,
-                    "kind": "reaction",
-                }
-                if include_edge_id_attr:
-                    attrs["edge_id"] = eid
-                G.add_node(rnode, **attrs)
+        def make_e_attrs(role: Optional[str], stoich: Optional[int]) -> Dict[str, Any]:
+            attrs: Dict[str, Any] = {}
+            if include_stoich and stoich is not None:
+                attrs["stoich"] = int(stoich)
+            if include_role and role is not None:
+                attrs["role"] = role
+            return attrs
 
-                # reactants: species -> reaction
-                for s, c in e.reactants.items():
-                    if s not in species_map:
-                        nid = node_counter
-                        node_counter += 1
-                        species_map[s] = nid
-                        s_attrs: Dict[str, Any] = {
-                            "bipartite": species_val,
-                            "label": s,
-                            "kind": "species",
-                        }
-                        if include_species_attr:
-                            s_attrs["species"] = s
-                        G.add_node(nid, **s_attrs)
-                    edge_attrs: Dict[str, Any] = {}
-                    if include_stoich:
-                        edge_attrs["stoich"] = int(c)
-                    if include_role:
-                        edge_attrs["role"] = "reactant"
-                    G.add_edge(species_map[s], rnode, **edge_attrs)
 
-                # products: reaction -> species
-                for s, c in e.products.items():
-                    if s not in species_map:
-                        nid = node_counter
-                        node_counter += 1
-                        species_map[s] = nid
-                        s_attrs = {
-                            "bipartite": species_val,
-                            "label": s,
-                            "kind": "species",
-                        }
-                        if include_species_attr:
-                            s_attrs["species"] = s
-                        G.add_node(nid, **s_attrs)
-                    edge_attrs = {}
-                    if include_stoich:
-                        edge_attrs["stoich"] = int(c)
-                    if include_role:
-                        edge_attrs["role"] = "product"
-                    G.add_edge(rnode, species_map[s], **edge_attrs)
+        species_map: Dict[str, Any] = {}
+        next_id = 1
 
-        else:
-            # string-based IDs
-            for s in species_iter:
-                attrs = {
-                    "bipartite": species_val,
-                    "label": s,
-                    "kind": "species",
-                }
-                if include_species_attr:
-                    attrs["species"] = s
-                G.add_node(f"{species_prefix}{s}", **attrs)
+        def add_sp_node(s: str) -> Any:
+            nonlocal next_id
+            if s in species_map:
+                return species_map[s]
+            if integer_ids:
+                nid = next_id
+                next_id += 1
+            else:
+                nid = f"{species_prefix}{s}"
+            species_map[s] = nid
+            if not G.has_node(nid):
+                G.add_node(nid, **make_sp_attrs(s))
+            return nid
 
-            for eid, e in self.edges.items():
-                rnode = f"{reaction_prefix}{eid}"
-                rule = e.rule
-                attrs = {
-                    "bipartite": reaction_val,
-                    "label": rule,
-                    "rule": rule,
-                    "kind": "reaction",
-                }
-                if include_edge_id_attr:
-                    attrs["edge_id"] = eid
-                G.add_node(rnode, **attrs)
+        def add_rxn_node(eid: str, rule: str) -> Any:
+            nonlocal next_id
+            if integer_ids:
+                nid = next_id
+                next_id += 1
+            else:
+                nid = f"{reaction_prefix}{eid}"
+            G.add_node(nid, **make_rxn_attrs(eid, rule))
+            return nid
 
-                # reactants: species -> reaction
-                for s, c in e.reactants.items():
-                    edge_attrs: Dict[str, Any] = {}
-                    if include_stoich:
-                        edge_attrs["stoich"] = int(c)
-                    if include_role:
-                        edge_attrs["role"] = "reactant"
-                    G.add_edge(f"{species_prefix}{s}", rnode, **edge_attrs)
+        # --- create initial species nodes --------------------------------------
+        for s in species_iter:
+            add_sp_node(s)
 
-                # products: reaction -> species
-                for s, c in e.products.items():
-                    edge_attrs = {}
-                    if include_stoich:
-                        edge_attrs["stoich"] = int(c)
-                    if include_role:
-                        edge_attrs["role"] = "product"
-                    G.add_edge(rnode, f"{species_prefix}{s}", **edge_attrs)
+        # --- reactions + incidence edges ---------------------------------------
+        for eid, e in sorted(self.edges.items()):
+            rnode = add_rxn_node(eid, e.rule)
+
+            # reactant arcs: species -> reaction
+            for s, c in e.reactants.items():
+                u = add_sp_node(s)
+                G.add_edge(u, rnode, **make_e_attrs("reactant", c))
+
+            # product arcs: reaction -> species
+            for s, c in e.products.items():
+                v = add_sp_node(s)
+                G.add_edge(rnode, v, **make_e_attrs("product", c))
 
         return G
 
@@ -596,7 +722,7 @@ class HyperGraph:
     # Pretty-print helpers
     # ------------------------------------------------------------------
     @staticmethod
-    def _formatt_side(side: Dict[str, int]) -> str:
+    def _format_side(side: Dict[str, int]) -> str:
         if not side:
             return "∅"
         parts = []
@@ -626,7 +752,7 @@ class HyperGraph:
             print("No species.")
             return
         longest = max((len(s) for s, _, _ in rows), default=7)
-        header = f"{'Species'.ljust(longest)}   In-edges        Out-edges"
+        header = f"{'Species'.ljust(longest)}   In-edges          Out-edges"
         print(header)
         print("-" * len(header))
         for s, ins, outs in rows:
@@ -636,12 +762,12 @@ class HyperGraph:
                 ic = len(ins)
                 oc = len(outs)
                 print(
-                    f"{s.ljust(longest)}   "
-                    f"[{ic:2d}] {ins_str:<30}   "
+                    f"{s.ljust(longest)}        "
+                    f"[{ic:2d}] {ins_str:<10}   "
                     f"[{oc:2d}] {outs_str}"
                 )
             else:
-                print(f"{s.ljust(longest)}   {ins_str:<30}   {outs_str}")
+                print(f"{s.ljust(longest)}        {ins_str:<10}   {outs_str}")
 
     def edge_summary(
         self, edge_ids: Optional[Iterable[str]] = None
@@ -673,7 +799,7 @@ class HyperGraph:
                 right = ", ".join(sorted(products.keys()) or ["∅"])
             print(f"{eid:<8}  {rule:<6}  {left}  ->  {right}")
 
-    def print_nx(
+    def print_attrs(
         self,
         *,
         species_prefix: str = "S:",
@@ -688,7 +814,7 @@ class HyperGraph:
         """
         Print NetworkX bipartite nodes/edges with attributes.
         """
-        G = self.to_networkx_bipartite(
+        G = self.to_bipartite(
             species_prefix=species_prefix,
             reaction_prefix=reaction_prefix,
             integer_ids=integer_ids,
@@ -715,7 +841,7 @@ class HyperGraph:
             print()
 
     def __repr__(self) -> str:
-        lines = ["HyperGraph:"]
+        lines = ["DiHyperGraph:"]
         for e in self.edge_list():
             lines.append("  " + repr(e))
         lines.append("Species: " + ", ".join(sorted(self.species)))
@@ -725,7 +851,7 @@ class HyperGraph:
 # -------------------------------------------------------------------------
 # Helpers to build NetworkX graphs from CRN
 # -------------------------------------------------------------------------
-def _species_graph(hg: CRN) -> nx.DiGraph:
+def _species_graph(hg: DiHyperGraph) -> nx.DiGraph:
     """
     Species-collapsed graph with 'label'/'kind' attributes.
     """
@@ -737,7 +863,7 @@ def _species_graph(hg: CRN) -> nx.DiGraph:
 
 
 def _bip_graph(
-    hg: CRN,
+    hg: DiHyperGraph,
     integer_ids: bool = True,
     include_stoich: bool = True,
 ) -> nx.DiGraph:

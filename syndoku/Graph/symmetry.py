@@ -324,7 +324,9 @@ class Canon(_AutBase):
                 self._freeze(G.nodes[v].get(a, None)) for a in self.node_attr_keys
             )
             buckets.setdefault(key, []).append(v)
-        return [sorted(nodes) for _, nodes in sorted(buckets.items(), key=lambda kv: kv[0])]
+        return [
+            sorted(nodes) for _, nodes in sorted(buckets.items(), key=lambda kv: kv[0])
+        ]
 
     def _sig(
         self,
@@ -391,8 +393,7 @@ class Canon(_AutBase):
     def _label(self, G: nx.DiGraph, perm: List[Any]) -> str:
         node_seg = "|".join(
             ":".join(
-                str(self._freeze(G.nodes[v].get(a, "")))
-                for a in self.node_attr_keys
+                str(self._freeze(G.nodes[v].get(a, ""))) for a in self.node_attr_keys
             )
             for v in perm
         )
@@ -418,8 +419,7 @@ class Canon(_AutBase):
     def _partial_label(self, G: nx.DiGraph, prefix: List[Any]) -> str:
         node_seg = "|".join(
             ":".join(
-                str(self._freeze(G.nodes[v].get(a, "")))
-                for a in self.node_attr_keys
+                str(self._freeze(G.nodes[v].get(a, ""))) for a in self.node_attr_keys
             )
             for v in prefix
         )
@@ -463,10 +463,7 @@ class Canon(_AutBase):
         for v in cell_sorted:
             rest = [w for w in cell if w != v]
             new_part = (
-                part[:idx]
-                + [[v]]
-                + ([sorted(rest)] if rest else [])
-                + part[idx + 1 :]
+                part[:idx] + [[v]] + ([sorted(rest)] if rest else []) + part[idx + 1 :]
             )
             pref = prefix + [v]
             p_lab = self._partial_label(G, pref)
@@ -518,7 +515,9 @@ class Canon(_AutBase):
         return [o for o in orbits if o]
 
     @staticmethod
-    def _maps_from_perms(ref: List[Any], perms: List[List[Any]]) -> List[Dict[Any, Any]]:
+    def _maps_from_perms(
+        ref: List[Any], perms: List[List[Any]]
+    ) -> List[Dict[Any, Any]]:
         maps: List[Dict[Any, Any]] = []
         n = len(ref)
         for p in perms:
@@ -533,7 +532,14 @@ class Canon(_AutBase):
         *,
         max_depth: Optional[int],
         timeout_sec: Optional[float],
-    ) -> Tuple[nx.DiGraph, List[Any], List[List[Any]], List[Set[Any]], List[Dict[Any, Any]], bool]:
+    ) -> Tuple[
+        nx.DiGraph,
+        List[Any],
+        List[List[Any]],
+        List[Set[Any]],
+        List[Dict[Any, Any]],
+        bool,
+    ]:
         G = self.G
         best: Dict[str, Optional[str]] = {"label": None, "perm": None}
         perms: List[List[Any]] = []
@@ -623,7 +629,6 @@ class Canon(_AutBase):
 # -------------------------------------------------------------------------
 # Functional convenience API (short names)
 # -------------------------------------------------------------------------
-
 
 
 def aut_info(
