@@ -17,9 +17,260 @@ from typing import (
 
 import copy
 import re
+import numpy as np
 from collections import defaultdict, deque
 
 import networkx as nx
+
+@dataclass
+class RXNSide:
+    """
+    Stoichiometric multiset for one reaction side (LHS or RHS).
+
+    Normalization:
+      - species stored as ``str``
+      - counts coerced to ``int``, entries with ``count <= 0`` are dropped.
+
+    Exposes a mapping-like API so it can replace ``Dict[str, int]`` seamlessly.
+
+    :param data: Initial content (optional). May be:
+                 * a mapping ``species -> count``,
+                 * an iterable of species labels (each counts as +1),
+                 * an iterable of ``(species, count)`` pairs.
+    :type data: Union[Mapping[str, int], Iterable[str], Iterable[Tuple[str, int]], None]
+    """
+
+    data: Dict[str, int] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if self.data:
+            self.data = RXNSide._normalize_any(self.data)
+
+    # ---- normalization helpers ----
+    @staticmethod
+    def _normalize_any(
+        obj: Union[Mapping[str, int], Iterable[str], Iterable[Tuple[str, int]]]
+    ) -> Dict[str, int]:
+        out: Dict[str, int] = {}
+        if isinstance(obj, Mapping):
+            for k, v in obj.items():
+                s = str(k)
+                c = int(v)
+                if c > 0:
+                    out[s] = out.get(s, 0) + c
+            return out
+        for item in obj:
+            if isinstance(item, tuple) and len(item) == 2:
+                s, c = item
+                s = str(s)
+                c = int(c)
+                if c > 0:
+                    out[s] = out.get(s, 0) + c
+            else:
+                s = str(item)
+                if s:
+                    out[s] = out.get(s, 0) + 1
+        return out
+
+    # ---- constructors ----
+    @classmethod
+    def from_any(
+        cls,
+        obj: Union[Mapping[str, int], Iterable[str], Iterable[Tuple[str, int]]]
+    ) -> RXNSide:
+        """
+        Build from mapping/iterable with normalization.
+
+        :param obj: Mapping or iterable (labels or ``(label, count)`` pairs).
+        :type obj: Union[Mapping[str, int], Iterable[str], Iterable[Tuple[str, int]]]
+        :returns: Normalized side.
+        :rtype: RXNSide
+        """
+        return cls(cls._normalize_any(obj))
+
+    @classmethod
+    def from_str(cls, side: str) -> RXNSide:
+        """
+        Parse a side like ``"2A + B"`` or ``"10Fe+2Cl2"``.
+
+        Supported patterns include ``'2A+B'``, ``'2 A + B'``, ``'2*A+B'``, ``'A+B'``.
+        ``'∅'`` or empty string returns an empty side.
+
+        :param side: String for one reaction side (LHS or RHS).
+        :type side: str
+        :returns: Parsed and normalized side.
+        :rtype: RXNSide
+        """
+        side = side.strip()
+        if side == "" or side == "∅":
+            return cls()
+
+        parts = [p.strip() for p in side.split("+") if p.strip()]
+        out: Dict[str, int] = {}
+
+        for part in parts:
+            part = part.strip()
+            if not part:
+                continue
+
+            # Normalize "2*A" -> "2 A"
+            part = part.replace("*", " ").strip()
+            toks = part.split()
+
+            if len(toks) == 1:
+                token = toks[0]
+
+                # Case 1: pattern like "2A", "10Fe", "3Cl2"
+                m = re.match(r"^(\d+)([A-Za-z].*)$", token)
+                if m:
+                    c = int(m.group(1))
+                    sp = m.group(2)
+                    if c > 0:
+                        out[sp] = out.get(sp, 0) + c
+                
+                # Case 2: bare species "A"
+                else:
+                    out[token] = out.get(token, 0) + 1
+            else:
+                # Case 3: tokens like ["2","A"], ["3","Fe"], etc.
+                try:
+                    c = int(toks[0])
+                    sp = " ".join(toks[1:])
+                    if c > 0:
+                        out[sp] = out.get(sp, 0) + c
+                except ValueError:
+                    # Fallback: treat the whole chunk as one species label
+                    sp = " ".join(toks)
+                    out[sp] = out.get(sp, 0) + 1
+        return cls(out)
+
+    # ---- mapping-like API ----
+    def __getitem__(self, key: str) -> int:
+        return self.data[key]
+
+    def __setitem__(self, key: str, value: int) -> None:
+        c = int(value)
+        if c <= 0:
+            self.data.pop(str(key), None)
+        else:
+            self.data[str(key)] = c
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self.data)
+
+    def __len__(self) -> int:
+        return len(self.data)
+
+    def __contains__(self, key: object) -> bool:
+        return key in self.data
+
+    def items(self):
+        return self.data.items()
+
+    def keys(self):
+        return self.data.keys()
+
+    def values(self):
+        return self.data.values()
+
+    def get(self, key: str, default: Optional[int] = None) -> Optional[int]:
+        return self.data.get(key, default)
+
+    def pop(self, key: str, default: Optional[int] = None) -> Optional[int]:
+        return self.data.pop(key, default)  # type: ignore[return-value]
+
+    def update(self, other: Union[Mapping[str, int], Iterable[Tuple[str, int]]]) -> None:
+        for k, v in RXNSide._normalize_any(other).items():
+            self.data[k] = self.data.get(k, 0) + v
+
+    # ---- utilities ----
+    def to_dict(self) -> Dict[str, int]:
+        """
+        Export as a plain dict.
+
+        :returns: ``{species: count}`` with counts >= 0.
+        :rtype: Dict[str, int]
+        """
+        return dict(self.data)
+
+    def copy(self) -> RXNSide:
+        """
+        Deep copy.
+
+        :returns: A deep-copied side.
+        :rtype: RXNSide
+        """
+        return RXNSide(copy.deepcopy(self.data))
+
+    def species(self) -> Set[str]:
+        """
+        Species present on this side.
+
+        :returns: Set of species labels.
+        :rtype: Set[str]
+        """
+        return set(self.data.keys())
+
+    def incr(self, species: str, by: int = 1) -> None:
+        """
+        Increment a species count (removes entry when it reaches 0).
+
+        :param species: Species label.
+        :type species: str
+        :param by: Increment amount (can be negative).
+        :type by: int
+        """
+        s = str(species)
+        c = int(self.data.get(s, 0)) + int(by)
+        if c <= 0:
+            self.data.pop(s, None)
+        else:
+            self.data[s] = c
+
+    def arity(self, include_coeff: bool = False) -> int:
+        """
+        Count the number of molecules on this side under two conventions.
+
+        If ``include_coeff`` is ``False`` (default), each ‘+’-separated term
+        counts as 1 regardless of its coefficient (e.g. ``2A`` and ``A`` both
+        contribute 1). If ``include_coeff`` is ``True``, the integer
+        coefficients are summed (e.g. ``2A+B`` contributes 3).
+
+        :param include_coeff: Whether to sum coefficients (``True``) or count
+                              unique terms (``False``).
+        :type include_coeff: bool
+        :returns: Arity of this side under the chosen convention.
+        :rtype: int
+        """
+        if not self.data:
+            return 0
+        if include_coeff:
+            return sum(int(c) for c in self.data.values() if int(c) > 0)
+        # each distinct species present counts as 1 if its coefficient > 0
+        return sum(1 for c in self.data.values() if int(c) > 0)
+
+    def expand(self) -> List[str]:
+        """
+        Expand this side to a flat list of species labels respecting stoichiometry.
+        
+        Example: ``{A:2, B:1} -> ["A", "A", "B"]``
+
+        :returns: Expanded list of species labels with repetitions per coefficient.
+        :rtype: List[str]
+        """
+        out: List[str] = []
+        for sp, c in self.data.items():
+            out.extend([sp] * int(c))
+        return out
+        
+    def __repr__(self) -> str:
+        if not self.data:
+            return "∅"
+        parts = []
+        for s in sorted(self.data.keys()):
+            c = self.data[s]
+            parts.append(f"{s}" if c == 1 else f"{c}{s}")
+        return " + ".join(parts)
 
 
 @dataclass
@@ -27,46 +278,64 @@ class HyperEdge:
     """
     One hyperedge representing a (possibly stoichiometric) reaction:
 
-        reactants (species -> count)  ->  products (species -> count)
+        reactants (species → count)  ->  products (species → count)
+
+    :param id: Unique edge identifier.
+    :type id: str
+    :param reactants: Reactant side (species → count).
+    :type reactants: Union[RXNSide, Mapping[str, int], Iterable[str], Iterable[Tuple[str, int]]]
+    :param products: Product side (species → count).
+    :type products: Union[RXNSide, Mapping[str, int], Iterable[str], Iterable[Tuple[str, int]]]
+    :param rule: Rule/label associated with the reaction (e.g., template id).
+    :type rule: str
     """
 
     id: str
-    reactants: Dict[str, int] = field(default_factory=dict)
-    products: Dict[str, int] = field(default_factory=dict)
+    reactants: RXNSide
+    products: RXNSide
     rule: str = "r"
 
     def __post_init__(self) -> None:
-        # purge zero counts and ensure ints >= 1, species as str
-        self.reactants = {
-            str(s): int(c) for s, c in self.reactants.items() if int(c) > 0
-        }
-        self.products = {
-            str(s): int(c) for s, c in self.products.items() if int(c) > 0
-        }
+        if not isinstance(self.reactants, RXNSide):
+            self.reactants = RXNSide.from_any(self.reactants)
+        if not isinstance(self.products, RXNSide):
+            self.products = RXNSide.from_any(self.products)
 
     def species(self) -> Set[str]:
         """
-        Return all species participating in this edge.
+        All species participating in this edge.
 
-        :returns: Set of species labels occurring as reactants or products.
+        :returns: Species present in reactants or products.
         :rtype: Set[str]
         """
-        return set(self.reactants.keys()) | set(self.products.keys())
+        return self.reactants.species() | self.products.species()
 
     def is_trivial(self) -> bool:
         """
         Check if the reaction is stoichiometrically trivial.
 
-        A reaction is trivial if the reactant and product multisets are identical.
-
-        :returns: ``True`` if reactants equal products as multisets, else ``False``.
+        :returns: ``True`` if reactants and products are identical multisets.
         :rtype: bool
         """
-        return self.reactants == self.products
+        return self.reactants.to_dict() == self.products.to_dict()
+
+    def arity(self, include_coeff: bool = False) -> Tuple[int, int]:
+        """
+        Total number of molecules on each side under the chosen convention.
+
+        If ``include_coeff`` is ``False`` (default), each term counts as 1
+        (``2A`` ≡ ``A``). If ``include_coeff`` is ``True``, coefficients are summed.
+
+        :param include_coeff: Whether to sum coefficients for each side.
+        :type include_coeff: bool
+        :returns: ``(n_reactants, n_products)`` under the chosen convention.
+        :rtype: Tuple[int, int]
+        """
+        return self.reactants.arity(include_coeff), self.products.arity(include_coeff)
 
     def copy(self) -> HyperEdge:
         """
-        Deep copy of the hyperedge.
+        Deep copy.
 
         :returns: A deep-copied ``HyperEdge``.
         :rtype: HyperEdge
@@ -74,21 +343,10 @@ class HyperEdge:
         return copy.deepcopy(self)
 
     def __repr__(self) -> str:
-        def fmt(side: Dict[str, int]) -> str:
-            if not side:
-                return "∅"
-            parts = []
-            for s in sorted(side.keys()):
-                c = side[s]
-                parts.append(f"{s}" if c == 1 else f"{c} {s}")
-            return " + ".join(parts)
-
-        r = fmt(self.reactants)
-        p = fmt(self.products)
-        return f"{self.id}: {r} >> {p}  (rule={self.rule})"
+        return f"{self.id}: {self.reactants} >> {self.products}  (rule={self.rule})"
 
 
-class DiHyperGraph:
+class CRNHyperGraph:
     """
     Directed hypergraph where edges map many reactants -> many products.
 
@@ -107,102 +365,15 @@ class DiHyperGraph:
         self.species_to_out_edges: Dict[str, Set[str]] = defaultdict(set)
 
     # ------------------------------------------------------------------
-    # Utilities / normalization
-    # ------------------------------------------------------------------
-    @staticmethod
-    def _normalize_side(side: Iterable[str] | Mapping[str, int]) -> Dict[str, int]:
-        """
-        Normalize a reactant/product side to a stoichiometric dict.
-
-        Accepts
-        -------
-        - iterable of species strings: ["A","B","A"]  -> {"A":2,"B":1}
-        - iterable/set of unique species -> {"A":1,"B":1}
-        - mapping species->count -> copy validated.
-
-        :param side: Either a mapping ``species -> count`` or an iterable of species
-                     (multiplicity counted).
-        :type side: Iterable[str] | Mapping[str, int]
-        :returns: Validated stoichiometric mapping with positive integer counts.
-        :rtype: Dict[str, int]
-        """
-        if isinstance(side, Mapping):
-            return {str(k): int(v) for k, v in side.items() if int(v) > 0}
-        out: Dict[str, int] = {}
-        for item in side:
-            s = str(item).strip()
-            if not s:
-                continue
-            out[s] = out.get(s, 0) + 1
-        return out
-
-    @staticmethod
-    def _split_side_text(side: str) -> Dict[str, int]:
-        """
-        Parse a textual side into a stoichiometric dict.
-
-        Supports forms like ``'2A+B'``, ``'2 A + B'``, ``'2*A+B'``, ``'10Fe+2Cl2'``.
-        Counts must be nonnegative integers.
-
-        :param side: Textual representation of one side of a reaction.
-        :type side: str
-        :returns: Stoichiometric mapping ``species -> count``.
-        :rtype: Dict[str, int]
-        """
-        side = side.strip()
-        if side == "" or side == "∅":
-            return {}
-
-        parts = [p.strip() for p in side.split("+") if p.strip()]
-        out: Dict[str, int] = {}
-
-        for part in parts:
-            part = part.strip()
-            if not part:
-                continue
-
-            # Normalize "2*A" -> "2 A"
-            part_norm = part.replace("*", " ")
-            tokens = part_norm.split()
-
-            if len(tokens) == 1:
-                token = tokens[0]
-
-                # Case 1: pattern like "2A", "10Fe", "3Cl2"
-                m = re.match(r"^(\d+)([A-Za-z].*)$", token)
-                if m:
-                    count = int(m.group(1))
-                    sp = m.group(2)
-                    out[sp] = out.get(sp, 0) + max(1, count)
-                    continue
-
-                # Case 2: bare species "A"
-                out[token] = out.get(token, 0) + 1
-            else:
-                # Case 3: tokens like ["2","A"], ["3","Fe"], etc.
-                try:
-                    count = int(tokens[0])
-                    sp = " ".join(tokens[1:])
-                    out[sp] = out.get(sp, 0) + max(1, count)
-                except ValueError:
-                    # Fallback: treat the whole chunk as one species label
-                    sp = " ".join(tokens)
-                    out[sp] = out.get(sp, 0) + 1
-
-        return out
-
-    # ------------------------------------------------------------------
     # ID generation
     # ------------------------------------------------------------------
     def _next_edge_id_for_rule(self, rule: str) -> str:
         """
-        Produce a unique edge id using the rule as prefix.
+        Produce a unique edge id using the rule as prefix (e.g. 'r_1').
 
-        Example: rule ``'r'`` → ``'r_1'``, ``'r_2'``, ...
-
-        :param rule: Rule label/prefix used for id generation.
+        :param rule: Rule prefix.
         :type rule: str
-        :returns: Generated unique edge id.
+        :returns: New unique edge identifier.
         :rtype: str
         """
         cnt = self._rule_counters.get(rule, 0) + 1
@@ -214,27 +385,30 @@ class DiHyperGraph:
     # ------------------------------------------------------------------
     def add_rxn(
         self,
-        reactant_side: Iterable[str] | Mapping[str, int],
-        product_side: Iterable[str] | Mapping[str, int],
+        reactant_side: Union[RXNSide, Mapping[str, int], Iterable[str], Iterable[Tuple[str, int]]],
+        product_side: Union[RXNSide, Mapping[str, int], Iterable[str], Iterable[Tuple[str, int]]],
         rule: Optional[str] = None,
         edge_id: Optional[str] = None,
     ) -> HyperEdge:
         """
-        Add a hyperedge from ``reactant_side`` to ``product_side``.
+        Add a hyperedge from ``reactant_side`` -> ``product_side``.
 
-        :param reactant_side: Reactant side as mapping or iterable of species.
-        :type reactant_side: Iterable[str] | Mapping[str, int]
-        :param product_side: Product side as mapping or iterable of species.
-        :type product_side: Iterable[str] | Mapping[str, int]
-        :param rule: Rule label to attach; defaults to ``"r"`` if ``None``.
+        :param reactant_side: Reactant multiset (species → count).
+        :type reactant_side: Union[RXNSide, Mapping[str, int], Iterable[str], Iterable[Tuple[str, int]]]
+        :param product_side: Product multiset (species → count).
+        :type product_side: Union[RXNSide, Mapping[str, int], Iterable[str], Iterable[Tuple[str, int]]]
+        :param rule: Rule/label; defaults to ``"r"``.
         :type rule: Optional[str]
-        :param edge_id: Explicit edge id; if ``None``, an id is generated from ``rule``.
+        :param edge_id: Custom edge id. If ``None``, a new id is generated.
         :type edge_id: Optional[str]
-        :returns: The created hyperedge.
+        :returns: Created hyperedge.
         :rtype: HyperEdge
-        :raises KeyError: If ``edge_id`` already exists.
         :raises ValueError: If both sides are empty.
+        :raises KeyError: If ``edge_id`` already exists.
         """
+        r_side = reactant_side if isinstance(reactant_side, RXNSide) else RXNSide.from_any(reactant_side)
+        p_side = product_side if isinstance(product_side, RXNSide) else RXNSide.from_any(product_side)
+
         rule = rule if rule is not None else "r"
 
         if edge_id is None:
@@ -243,18 +417,16 @@ class DiHyperGraph:
             if edge_id in self.edges:
                 raise KeyError(f"Edge id {edge_id!r} already exists")
 
-        r_dict = self._normalize_side(reactant_side)
-        p_dict = self._normalize_side(product_side)
-        if not r_dict and not p_dict:
+        if not r_side.data and not p_side.data:
             raise ValueError("Reaction must have at least one reactant or product")
 
-        e = HyperEdge(id=edge_id, reactants=r_dict, products=p_dict, rule=rule)
+        e = HyperEdge(id=edge_id, reactants=r_side, products=p_side, rule=rule)
         self.edges[edge_id] = e
 
         # register species and indices
         for s in e.species():
             self.species.add(s)
-            _ = self.species_to_in_edges[s]   # create key
+            _ = self.species_to_in_edges[s]    # ensure keys exist
             _ = self.species_to_out_edges[s]
 
         for s in e.reactants.keys():
@@ -310,11 +482,11 @@ class DiHyperGraph:
         if ">>" not in core:
             raise ValueError(f"Invalid reaction format (missing '>>'): {reaction!r}")
         left, right = core.split(">>", 1)
-        reactants = self._split_side_text(left)
-        products = self._split_side_text(right)
+        reactants = RXNSide.from_str(left)
+        products = RXNSide.from_str(right)
         return self.add_rxn(reactants, products, rule=rule_local)
 
-    def from_rxns(
+    def parse_rxns(
         self,
         reactions: Union[
             Iterable[str],
@@ -326,7 +498,7 @@ class DiHyperGraph:
         parse_rule_from_suffix: bool = True,
         rules: Optional[Sequence[Optional[str]]] = None,
         prefer_suffix: bool = False,
-    ) -> "DiHyperGraph":
+    ) -> "CRNHyperGraph":
         """
         Build a graph from reaction strings with flexible rule sources.
 
@@ -360,7 +532,7 @@ class DiHyperGraph:
                             precedence; if ``True``, the suffix rule takes precedence.
         :type prefer_suffix: bool, keyword-only
         :returns: A new graph instance populated with the given reactions.
-        :rtype: DiHyperGraph
+        :rtype: CRNHyperGraph
         :raises ValueError: If a reaction string lacks the ``">>"`` separator, or if a
                             parallel ``rules`` sequence length does not match the number
                             of reactions.
@@ -410,11 +582,16 @@ class DiHyperGraph:
                     rule=default_rule,
                     parse_rule_from_suffix=parse_rule_from_suffix,
                 )
-
         return self
 
     def remove_rxn(self, edge_id: str) -> None:
-        """Remove a hyperedge and update indices. Raises KeyError if missing."""
+        """
+        Remove a hyperedge by id and update indices.
+
+        :param edge_id: Identifier of the edge to remove.
+        :type edge_id: str
+        :raises KeyError: If ``edge_id`` is not present.
+        """
         if edge_id not in self.edges:
             raise KeyError(edge_id)
         e = self.edges.pop(edge_id)
@@ -433,9 +610,16 @@ class DiHyperGraph:
 
     def remove_species(self, species: str, prune_orphans: bool = True) -> None:
         """
-        Remove a species from the hypergraph. This removes the species from all
-        reactions (reducing stoichiometry). If a reaction becomes empty on both sides,
-        it will be removed. If prune_orphans True, also removes species that become orphaned.
+        Remove a species from all reactions (adjusting stoichiometry).
+
+        Reactions that become empty on both sides are removed. When
+        ``prune_orphans`` is ``True``, species left with no incidence are dropped.
+
+        :param species: Species label to remove.
+        :type species: str
+        :param prune_orphans: If ``True``, drop species nodes with no incident edges.
+        :type prune_orphans: bool
+        :raises KeyError: If the species is not present.
         """
         if species not in self.species:
             raise KeyError(species)
@@ -444,16 +628,16 @@ class DiHyperGraph:
             e = self.edges[eid]
             e.products.pop(species, None)
             self.species_to_in_edges[species].discard(eid)
-            if not e.reactants and not e.products:
+            if not e.reactants.data and not e.products.data:
                 to_remove_edges.add(eid)
         for eid in list(self.species_to_out_edges.get(species, [])):
             e = self.edges[eid]
             e.reactants.pop(species, None)
             self.species_to_out_edges[species].discard(eid)
-            if not e.reactants and not e.products:
+            if not e.reactants.data and not e.products.data:
                 to_remove_edges.add(eid)
         for eid in to_remove_edges:
-            self.remove_reaction(eid)
+            self.remove_rxn(eid)
         if prune_orphans:
             if (
                 not self.species_to_in_edges.get(species)
@@ -467,32 +651,85 @@ class DiHyperGraph:
     # Query / utility
     # ------------------------------------------------------------------
     def get_edge(self, edge_id: str) -> HyperEdge:
+        """
+        Get a hyperedge by id.
+
+        :param edge_id: Identifier of the edge.
+        :type edge_id: str
+        :returns: The corresponding hyperedge.
+        :rtype: HyperEdge
+        :raises KeyError: If the edge does not exist.
+        """
         return self.edges[edge_id]
 
     def species_list(self) -> List[str]:
+        """
+        List all species in sorted order.
+
+        :returns: Sorted list of species labels.
+        :rtype: List[str]
+        """
         return sorted(self.species)
 
     def edge_list(self) -> List[HyperEdge]:
+        """
+        List all hyperedges.
+
+        :returns: List of hyperedges (unspecified order).
+        :rtype: List[HyperEdge]
+        """
         return list(self.edges.values())
 
     def __len__(self) -> int:
+        """
+        Number of hyperedges.
+
+        :returns: Edge count.
+        :rtype: int
+        """
         return len(self.edges)
 
     def __contains__(self, item: str) -> bool:
+        """
+        Membership test for species or edges.
+
+        :param item: Species label or edge id.
+        :type item: str
+        :returns: ``True`` if present as species or edge id, else ``False``.
+        :rtype: bool
+        """
         return item in self.species or item in self.edges
 
     def __iter__(self) -> Iterator[HyperEdge]:
+        """
+        Iterate over hyperedges.
+
+        :returns: Iterator over hyperedges.
+        :rtype: Iterator[HyperEdge]
+        """
         return iter(self.edge_list())
 
-    def copy(self) -> DiHyperGraph:
+    def copy(self) -> CRNHyperGraph:
+        """
+        Deep copy of the hypergraph.
+
+        :returns: A deep-copied graph.
+        :rtype: CRNHyperGraph
+        """
         return copy.deepcopy(self)
 
     def merge(self, other: Any, prefix_edges: bool = True) -> None:
         """
         Merge another hypergraph-like object into this one.
 
-        Requires that `other` exposes edge_list() and its edges have
-        `id`, `rule`, `reactants`, `products`.
+        Requires that ``other`` exposes ``edge_list()`` and its edges have
+        fields ``id``, ``rule``, ``reactants``, ``products``.
+
+        :param other: Other hypergraph-like object.
+        :type other: Any
+        :param prefix_edges: If ``True``, regenerate edge ids to avoid collisions.
+        :type prefix_edges: bool
+        :raises TypeError: If ``other`` lacks ``edge_list()``.
         """
         if not hasattr(other, "edge_list"):
             raise TypeError("other must expose edge_list() for merge")
@@ -502,7 +739,12 @@ class DiHyperGraph:
             rule = getattr(e, "rule", "r")
             if prefix_edges or new_id is None or new_id in self.edges:
                 new_id = self._next_edge_id_for_rule(rule)
-            self.add_reaction(e.reactants, e.products, rule=rule, edge_id=new_id)
+            self.add_rxn(
+                e.reactants if isinstance(e.reactants, RXNSide) else RXNSide.from_any(e.reactants),
+                e.products if isinstance(e.products, RXNSide) else RXNSide.from_any(e.products),
+                rule=rule,
+                edge_id=new_id,
+            )
 
     # ------------------------------------------------------------------
     # Graph exports
@@ -521,21 +763,37 @@ class DiHyperGraph:
         include_edge_id_attr: bool = False,
     ) -> nx.DiGraph:
         """
-        Export as bipartite NetworkX directed graph.
+        Export as a bipartite NetworkX directed graph.
 
-        Node-ID modes
-        -------------
-        - integer_ids = True (default):
-            species nodes:  1..N
-            reaction nodes: N+1..N+M
-            species nodes have 'label' (display name); include 'species' attribute only
-                if include_species_attr=True.
-            reaction nodes have 'label' (rule) and 'rule'; include 'edge_id'
-                only if include_edge_id_attr=True.
-        - integer_ids = False:
-            species nodes:  f"{species_prefix}{name}"
-            reaction nodes: f"{reaction_prefix}{edge_id}"
-            (same attr behavior controlled by include_species_attr/include_edge_id_attr)
+        Node-ID modes:
+
+        * ``integer_ids=True``:
+          species nodes are ``1..N``, reaction nodes are ``N+1..N+M``.
+          Nodes carry ``label`` and ``kind``. Optional attributes may be added.
+        * ``integer_ids=False``:
+          species node ids are ``f"{species_prefix}{name}"``, reaction node ids
+          are ``f"{reaction_prefix}{edge_id}"``.
+
+        :param species_prefix: Prefix for species node ids when ``integer_ids=False``.
+        :type species_prefix: str, keyword-only
+        :param reaction_prefix: Prefix for reaction node ids when ``integer_ids=False``.
+        :type reaction_prefix: str, keyword-only
+        :param bipartite_values: Bipartite attribute values for (species, reaction).
+        :type bipartite_values: Tuple[int, int], keyword-only
+        :param include_stoich: If ``True``, add ``stoich`` edge attribute.
+        :type include_stoich: bool, keyword-only
+        :param include_role: If ``True``, add ``role`` edge attribute (``"reactant"``/``"product"``).
+        :type include_role: bool, keyword-only
+        :param include_isolated_species: If ``True``, include species with no incident edges.
+        :type include_isolated_species: bool, keyword-only
+        :param integer_ids: If ``True``, use consecutive integer node ids.
+        :type integer_ids: bool, keyword-only
+        :param include_species_attr: If ``True``, add ``species`` attribute to species nodes.
+        :type include_species_attr: bool, keyword-only
+        :param include_edge_id_attr: If ``True``, add ``edge_id`` attribute to reaction nodes.
+        :type include_edge_id_attr: bool, keyword-only
+        :returns: Bipartite directed graph with species and reaction nodes.
+        :rtype: nx.DiGraph
         """
         G = nx.DiGraph()
         species_val, reaction_val = bipartite_values
@@ -600,11 +858,11 @@ class DiHyperGraph:
             G.add_node(nid, **make_rxn_attrs(eid, rule))
             return nid
 
-        # --- create initial species nodes --------------------------------------
+         # initial species nodes
         for s in species_iter:
             add_sp_node(s)
 
-        # --- reactions + incidence edges ---------------------------------------
+        # reactions + incidence arcs
         for eid, e in sorted(self.edges.items()):
             rnode = add_rxn_node(eid, e.rule)
 
@@ -622,12 +880,18 @@ class DiHyperGraph:
 
     def to_species_graph(self) -> nx.DiGraph:
         """
-        Collapse hyperedges to a directed species->species graph:
+        Collapse hyperedges to a directed species→species graph.
 
-        For each hyperedge, create edges from each reactant to each product with attrs:
-        - via:   set of edge ids
-        - rules: set of rule names
-        - min_stoich: min stoichiometric multiplicity
+        For each hyperedge, create edges from each reactant to each product and
+        aggregate attributes across multiple reactions.
+
+        Edge attributes:
+          * ``via``: set of edge ids contributing to the species→species arc
+          * ``rules``: set of rule names contributing to the arc
+          * ``min_stoich``: minimum ``min(reactant_count, product_count)`` observed
+
+        :returns: Directed species-to-species graph with aggregated attributes.
+        :rtype: nx.DiGraph
         """
         G = nx.DiGraph()
         for s in self.species:
@@ -655,30 +919,101 @@ class DiHyperGraph:
     # ------------------------------------------------------------------
     # Incidence / stoichiometry
     # ------------------------------------------------------------------
-    def incidence_matrix(self) -> Tuple[List[str], List[str], Dict[Tuple[str, str], int]]:
+    def incidence_matrix(
+        self,
+        *,
+        sparse: bool = True,
+    ) -> Union[
+        Tuple[List[str], List[str], Dict[Tuple[str, str], int]],
+        Tuple[List[str], List[str], np.ndarray],
+    ]:
         """
-        Sparse stoichiometric matrix as (species, edges, mapping).
+        Construct the stoichiometric incidence matrix (sparse or dense).
 
-        mapping[(s, eid)] = signed count (negative for reactants, positive for products).
+        If ``sparse=True`` (default), returns a sparse dict:
+        ``mapping[(species, edge_id)] = signed_count`` with reactants negative,
+        products positive. If ``sparse=False``, returns a dense integer array of
+        shape ``(n_species, n_edges)`` in the third position.
+
+        :param sparse: If ``True``, return sparse mapping; else return dense matrix.
+        :type sparse: bool, keyword-only
+        :returns: Either
+                  * ``(species_order, edge_order, mapping)`` (sparse), or
+                  * ``(species_order, edge_order, matrix)`` (dense).
+        :rtype: Union[Tuple[List[str], List[str], Dict[Tuple[str, str], int]],
+                      Tuple[List[str], List[str], np.ndarray]]
         """
         species_order = self.species_list()
         edge_order = sorted(self.edges.keys())
-        mapping: Dict[Tuple[str, str], int] = {}
-        for eid in edge_order:
-            e = self.edges[eid]
-            for s, c in e.reactants.items():
-                mapping[(s, eid)] = mapping.get((s, eid), 0) - int(c)
-            for s, c in e.products.items():
-                mapping[(s, eid)] = mapping.get((s, eid), 0) + int(c)
-        return species_order, edge_order, mapping
+
+        if sparse:
+            mapping: Dict[Tuple[str, str], int] = {}
+            for eid in edge_order:
+                e = self.edges[eid]
+                for s, c in e.reactants.items():
+                    mapping[(s, eid)] = mapping.get((s, eid), 0) - int(c)
+                for s, c in e.products.items():
+                    mapping[(s, eid)] = mapping.get((s, eid), 0) + int(c)
+            return species_order, edge_order, mapping
+        else:
+            mat = np.zeros((len(species_order), len(edge_order)), dtype=int)
+            s_idx = {s: i for i, s in enumerate(species_order)}
+            for j, eid in enumerate(edge_order):
+                e = self.edges[eid]
+                for s, c in e.reactants.items():
+                    mat[s_idx[s], j] -= int(c)
+                for s, c in e.products.items():
+                    mat[s_idx[s], j] += int(c)
+            return species_order, edge_order, mat
+
+    def stoichiometric_matrix(
+        self,
+        *,
+        sparse: bool = True,
+    ) -> Union[
+        Tuple[List[str], List[str], Dict[Tuple[str, str], int]],
+        Tuple[List[str], List[str], np.ndarray],
+    ]:
+        """
+        Construct the stoichiometric (incidence) matrix.
+
+        This is an alias of :meth:`incidence_matrix` for convenience. See that
+        method for details on construction and sign conventions.
+
+        :param sparse: Whether to return a sparse mapping (``True``) or a dense
+                    matrix (``False``). Passed through to
+                    :meth:`incidence_matrix`.
+        :type sparse: bool
+        :returns: If ``sparse`` is ``True``, returns
+                ``(species_order, edge_order, mapping)`` where
+                ``mapping[(species, edge_id)] = signed_count``.
+                If ``sparse`` is ``False``, returns
+                ``(species_order, edge_order, matrix)``, where
+                ``matrix[i][j]`` is the signed count for
+                ``species_order[i]`` and ``edge_order[j]``.
+        :rtype: Union[
+            Tuple[List[str], List[str], Dict[Tuple[str, str], int]],
+            Tuple[List[str], List[str], List[List[int]]]
+        ]
+        :see also: :meth:`incidence_matrix`
+        """
+        return self.incidence_matrix(sparse=sparse)
 
     # ------------------------------------------------------------------
     # Traversal / path finding
     # ------------------------------------------------------------------
     def neighbors(self, species: str) -> Set[str]:
         """
-        Species reachable from `species` via one reaction step
-        (reactant -> product).
+        One-step product neighbors from a species.
+
+        Returns all products reachable via any reaction where the species
+        appears as a reactant.
+
+        :param species: Species label serving as the source.
+        :type species: str
+        :returns: Set of product species reachable in one reaction step.
+        :rtype: Set[str]
+        :raises KeyError: If the species is not present.
         """
         if species not in self.species:
             raise KeyError(species)
@@ -696,7 +1031,19 @@ class DiHyperGraph:
         max_paths: Optional[int] = None,
     ) -> List[List[str]]:
         """
-        Simple species-to-species paths up to `max_hops`.
+        Enumerate simple species→species paths up to a hop limit.
+
+        :param source: Start species.
+        :type source: str
+        :param target: Target species.
+        :type target: str
+        :param max_hops: Maximum number of edges (species steps) allowed.
+        :type max_hops: int
+        :param max_paths: If provided, stop after returning this many paths.
+        :type max_paths: Optional[int]
+        :returns: List of paths, each a list of species labels.
+        :rtype: List[List[str]]
+        :raises KeyError: If ``source`` or ``target`` is not present.
         """
         if source not in self.species or target not in self.species:
             raise KeyError("source/target not in hypergraph")
@@ -723,17 +1070,33 @@ class DiHyperGraph:
     # ------------------------------------------------------------------
     @staticmethod
     def _format_side(side: Dict[str, int]) -> str:
+        """
+        Pretty-format a stoichiometric mapping.
+
+        :param side: Mapping ``species -> count``.
+        :type side: Dict[str, int]
+        :returns: Human-readable text like ``"2A + B"`` or ``"∅"``.
+        :rtype: str
+        """
         if not side:
             return "∅"
         parts = []
         for s in sorted(side.keys()):
             c = side[s]
-            parts.append(f"{c} {s}" if c != 1 else s)
+            parts.append(f"{c}{s}" if c != 1 else s)
         return " + ".join(parts)
 
     def species_summary(
         self, species: Optional[Iterable[str]] = None
     ) -> List[Tuple[str, List[str], List[str]]]:
+        """
+        Summarize species incidence (incoming/outgoing edge ids).
+
+        :param species: Optional iterable to restrict the report to selected species.
+        :type species: Optional[Iterable[str]]
+        :returns: List of tuples ``(species, in_edge_ids, out_edge_ids)``.
+        :rtype: List[Tuple[str, List[str], List[str]]]
+        """
         species_iter = species if species is not None else sorted(self.species)
         out = []
         for s in species_iter:
@@ -747,6 +1110,16 @@ class DiHyperGraph:
         species: Optional[Iterable[str]] = None,
         show_counts: bool = True,
     ) -> None:
+        """
+        Pretty-print species incidence summary.
+
+        :param species: Optional iterable of species to print; defaults to all.
+        :type species: Optional[Iterable[str]]
+        :param show_counts: If ``True``, include counts alongside edge lists.
+        :type show_counts: bool
+        :returns: ``None``.
+        :rtype: None
+        """
         rows = self.species_summary(species=species)
         if not rows:
             print("No species.")
@@ -762,21 +1135,29 @@ class DiHyperGraph:
                 ic = len(ins)
                 oc = len(outs)
                 print(
-                    f"{s.ljust(longest)}        "
+                    f"{s.ljust(longest)}         "
                     f"[{ic:2d}] {ins_str:<10}   "
                     f"[{oc:2d}] {outs_str}"
                 )
             else:
-                print(f"{s.ljust(longest)}        {ins_str:<10}   {outs_str}")
+                print(f"{s.ljust(longest)}          {ins_str:<10}        {outs_str}")
 
     def edge_summary(
         self, edge_ids: Optional[Iterable[str]] = None
     ) -> List[Tuple[str, str, Dict[str, int], Dict[str, int]]]:
+        """
+        Summarize edges with rule and stoichiometry.
+
+        :param edge_ids: Optional iterable of edge ids to restrict the report.
+        :type edge_ids: Optional[Iterable[str]]
+        :returns: List of tuples ``(edge_id, rule, reactants_dict, products_dict)``.
+        :rtype: List[Tuple[str, str, Dict[str, int], Dict[str, int]]]
+        """
         ids = list(edge_ids) if edge_ids is not None else sorted(self.edges.keys())
         out = []
         for eid in ids:
             e = self.edges[eid]
-            out.append((eid, e.rule, dict(e.reactants), dict(e.products)))
+            out.append((eid, e.rule, e.reactants.to_dict(), e.products.to_dict()))
         return out
 
     def print_edges(
@@ -784,11 +1165,21 @@ class DiHyperGraph:
         edge_ids: Optional[Iterable[str]] = None,
         show_stoich: bool = True,
     ) -> None:
+        """
+        Pretty-print edge list with reactant/product sides.
+
+        :param edge_ids: Optional iterable of edge ids to print; defaults to all.
+        :type edge_ids: Optional[Iterable[str]]
+        :param show_stoich: If ``True``, include stoichiometric counts; else names only.
+        :type show_stoich: bool
+        :returns: ``None``.
+        :rtype: None
+        """
         rows = self.edge_summary(edge_ids)
         if not rows:
             print("No edges.")
             return
-        print("Edge id   Rule   Reactants -> Products")
+        print("Edge id   Rule   Reactants >> Products")
         print("-" * 60)
         for eid, rule, reactants, products in rows:
             if show_stoich:
@@ -797,7 +1188,7 @@ class DiHyperGraph:
             else:
                 left = ", ".join(sorted(reactants.keys()) or ["∅"])
                 right = ", ".join(sorted(products.keys()) or ["∅"])
-            print(f"{eid:<8}  {rule:<6}  {left}  ->  {right}")
+            print(f"{eid:<8}  {rule:<6} {left}  >>  {right}")
 
     def print_attrs(
         self,
@@ -812,7 +1203,26 @@ class DiHyperGraph:
         include_edge_id_attr: bool = False,
     ) -> None:
         """
-        Print NetworkX bipartite nodes/edges with attributes.
+        Print node/edge attributes of the bipartite NetworkX graph.
+
+        :param species_prefix: Prefix for species node ids when ``integer_ids=False``.
+        :type species_prefix: str, keyword-only
+        :param reaction_prefix: Prefix for reaction node ids when ``integer_ids=False``.
+        :type reaction_prefix: str, keyword-only
+        :param include_nodes: If ``True``, print nodes with attributes.
+        :type include_nodes: bool, keyword-only
+        :param include_edges: If ``True``, print edges with attributes.
+        :type include_edges: bool, keyword-only
+        :param max_rows: Maximum rows to print for nodes/edges (``None`` for unlimited).
+        :type max_rows: Optional[int], keyword-only
+        :param integer_ids: If ``True``, use integer ids in the temporary graph.
+        :type integer_ids: bool, keyword-only
+        :param include_species_attr: If ``True``, add ``species`` attribute to species nodes.
+        :type include_species_attr: bool, keyword-only
+        :param include_edge_id_attr: If ``True``, add ``edge_id`` attribute to reaction nodes.
+        :type include_edge_id_attr: bool, keyword-only
+        :returns: ``None``.
+        :rtype: None
         """
         G = self.to_bipartite(
             species_prefix=species_prefix,
@@ -837,49 +1247,13 @@ class DiHyperGraph:
                 if max_rows is not None and i >= max_rows:
                     print(f"... ({len(G.edges()) - max_rows} more)")
                     break
-                print(f"{u} -> {v}: {attrs}")
+                print(f"{u} >> {v}: {attrs}")
             print()
 
     def __repr__(self) -> str:
-        lines = ["DiHyperGraph:"]
+        """Human-readable multi-line summary of the hypergraph."""
+        lines = ["CRNHyperGraph:"]
         for e in self.edge_list():
             lines.append("  " + repr(e))
         lines.append("Species: " + ", ".join(sorted(self.species)))
         return "\n".join(lines)
-
-
-# -------------------------------------------------------------------------
-# Helpers to build NetworkX graphs from CRN
-# -------------------------------------------------------------------------
-def _species_graph(hg: DiHyperGraph) -> nx.DiGraph:
-    """
-    Species-collapsed graph with 'label'/'kind' attributes.
-    """
-    Gs = hg.to_species_reaction_graph()
-    for n in list(Gs.nodes()):
-        Gs.nodes[n]["label"] = str(n)
-        Gs.nodes[n]["kind"] = Gs.nodes[n].get("kind", "species")
-    return Gs
-
-
-def _bip_graph(
-    hg: DiHyperGraph,
-    integer_ids: bool = True,
-    include_stoich: bool = True,
-) -> nx.DiGraph:
-    """
-    Bipartite graph with 'label'/'kind' attributes.
-    """
-    G = hg.to_networkx_bipartite(
-        integer_ids=integer_ids,
-        include_stoich=include_stoich,
-    )
-    for n, d in G.nodes(data=True):
-        if "label" not in d:
-            G.nodes[n]["label"] = str(n)
-        if "kind" not in d:
-            if "bipartite" in d:
-                G.nodes[n]["kind"] = "reaction" if d.get("bipartite") == 1 else "species"
-            else:
-                G.nodes[n]["kind"] = d.get("kind", "unknown")
-    return G
