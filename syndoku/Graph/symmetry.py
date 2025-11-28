@@ -9,7 +9,6 @@ from typing import (
     List,
     Mapping,
     Optional,
-    Protocol,
     Set,
     Tuple,
 )
@@ -26,16 +25,17 @@ import networkx as nx
 import numpy as np
 import pandas as pd
 from networkx.algorithms.isomorphism import DiGraphMatcher
+from .hypergraph import CRNHyperGraph
 
 
-class _AutBase:
+class _CRNBase:
     """
     Base class providing graph construction from a CRN-like object.
     """
 
     def __init__(
         self,
-        hg: CRN,
+        hg: CRNHyperGraph,
         *,
         include_rule: bool = False,
         integer_ids: bool = True,
@@ -53,14 +53,13 @@ class _AutBase:
         if self._G is not None:
             return
         if self.include_rule:
-            self._G = _bip_graph(
-                self.hg,
+            self._G = self.hg.to_bipartite(
                 integer_ids=self.integer_ids,
                 include_stoich=self.include_stoich,
             )
             self._graph_type = "bipartite"
         else:
-            self._G = _species_graph(self.hg)
+            self._G = self.hg.to_species_graph()
             self._graph_type = "species"
 
     @property
@@ -91,14 +90,11 @@ def _node_match(keys: Iterable[str]):
     return match
 
 
-class Aut(_AutBase):
-    """
-    Lightweight automorphism analysis for CRN-like objects (VF2).
-    """
+class CRNAutomorphism(_CRNBase):
 
     def __init__(
         self,
-        hg: CRN,
+        hg: CRNHyperGraph,
         *,
         include_rule: bool = False,
         node_attr_keys: Iterable[str] = ("kind", "label"),
@@ -116,7 +112,7 @@ class Aut(_AutBase):
 
     def __repr__(self) -> str:
         return (
-            f"Aut(include_rule={self.include_rule}, "
+            f"CRNAutomorphism(include_rule={self.include_rule}, "
             f"node_attr_keys={self.node_attr_keys}, "
             f"graph_type={getattr(self, '_graph_type', None)})"
         )
@@ -275,14 +271,14 @@ class Aut(_AutBase):
 # -------------------------------------------------------------------------
 # Canon: Nauty-style canonicalization
 # -------------------------------------------------------------------------
-class Canon(_AutBase):
+class CRNCanonicaliser(_CRNBase):
     """
     Nauty-style canonicalization + exact automorphisms.
     """
 
     def __init__(
         self,
-        hg: CRN,
+        hg: CRNHyperGraph,
         *,
         include_rule: bool = False,
         node_attr_keys: Iterable[str] = ("kind", "label"),
@@ -632,7 +628,7 @@ class Canon(_AutBase):
 
 
 def aut_info(
-    hg: CRN,
+    hg: CRNHyperGraph,
     *,
     include_rule: bool = False,
     node_attr_keys: Iterable[str] = ("kind", "label"),
@@ -667,7 +663,7 @@ def aut_info(
 
 
 def canon(
-    hg: CRN,
+    hg: CRNHyperGraph,
     *,
     include_rule: bool = False,
     node_attr_keys: Iterable[str] = ("kind", "label"),
