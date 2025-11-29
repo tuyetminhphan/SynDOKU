@@ -28,6 +28,33 @@ from networkx.algorithms.isomorphism import DiGraphMatcher
 from .hypergraph import CRNHyperGraph
 
 
+def _node_match(keys: Iterable[str]):
+    keys = tuple(keys)
+
+    def match(a1: Dict[str, Any], a2: Dict[str, Any]) -> bool:
+        for k in keys:
+            if a1.get(k) != a2.get(k):
+                return False
+        return True
+
+    return match
+
+
+def _should_stop(
+    start: float,
+    timeout_sec: Optional[float],
+    *,
+    count: Optional[int] = None,
+    max_count: Optional[int] = None,
+) -> bool:
+
+    if timeout_sec is not None and (time.time() - start) > timeout_sec:
+        return True
+    if max_count is not None and count is not None and count >= max_count:
+        return True
+    return False
+
+
 class _CRNBase:
     """
     Base class providing graph construction from a CRN-like object.
@@ -75,21 +102,6 @@ class _CRNBase:
         return self._graph_type
 
 
-# -------------------------------------------------------------------------
-# Aut: VF2-based automorphism analysis
-# -------------------------------------------------------------------------
-def _node_match(keys: Iterable[str]):
-    keys = tuple(keys)
-
-    def match(a1: Dict[str, Any], a2: Dict[str, Any]) -> bool:
-        for k in keys:
-            if a1.get(k) != a2.get(k):
-                return False
-        return True
-
-    return match
-
-
 class CRNAutomorphism(_CRNBase):
 
     def __init__(
@@ -117,7 +129,7 @@ class CRNAutomorphism(_CRNBase):
             f"graph_type={getattr(self, '_graph_type', None)})"
         )
 
-    def _gm(self) -> DiGraphMatcher:
+    def _graph_matcher(self) -> DiGraphMatcher:
         G = self.G
         return DiGraphMatcher(G, G, node_match=self._matcher)
 
@@ -128,42 +140,37 @@ class CRNAutomorphism(_CRNBase):
         timeout_sec: Optional[float] = None,
     ):
         """Lazy generator of automorphism mappings."""
-        GM = self._gm()
+        GM = self._graph_matcher()
         start = time.time()
         yielded = 0
+
         for m in GM.isomorphisms_iter():
             yield dict(m)
             yielded += 1
-            if max_count is not None and yielded >= max_count:
-                break
-            if timeout_sec is not None and (time.time() - start) > timeout_sec:
+            if _should_stop(start, timeout_sec, count=yielded, max_count=max_count):
                 break
 
-    def nontrivial(
+    def has_nontrivial_automorphism(
         self,
         *,
         timeout_sec: Optional[float] = 5.0,
     ) -> bool:
         """
-        True if there exists a non-identity automorphism.
-        """
-        G = self.G
-        nodes = list(G.nodes())
-        node_set = set(nodes)
+        Quickly test if there exists a non-identity automorphism.
 
-        GM = self._gm()
+        Returns True as soon as a mapping != identity is found (or
+        False if timeout is reached without such a mapping).
+        """
+        GM = self._graph_matcher()
         start = time.time()
 
         for m in GM.isomorphisms_iter():
-            if timeout_sec is not None and (time.time() - start) > timeout_sec:
+            if _should_stop(start, timeout_sec):
                 return False
-            is_id = True
-            for n in node_set:
-                if m.get(n, None) != n:
-                    is_id = False
-                    break
-            if not is_id:
+
+            if any(node != mapped for node, mapped in m.items()):
                 return True
+
         return False
 
     def summary(
@@ -175,7 +182,7 @@ class CRNAutomorphism(_CRNBase):
         """
         Count and sample automorphisms (VF2).
         """
-        GM = self._gm()
+        GM = self._graph_matcher()
         start = time.time()
         count = 0
         samples: List[Dict[Any, Any]] = []
@@ -188,12 +195,10 @@ class CRNAutomorphism(_CRNBase):
                     samples.append(dict(m))
 
                 elapsed = time.time() - start
-                if elapsed > timeout_sec:
+                if _should_stop(start, timeout_sec, count=count, max_count=max_count):
                     stopped = True
                     break
-                if count >= max_count:
-                    stopped = True
-                    break
+
         except Exception:
             stopped = True
 
@@ -216,10 +221,11 @@ class CRNAutomorphism(_CRNBase):
         """
         Approximate node orbits from sampled automorphisms.
         """
-        GM = self._gm()
+        GM = self._graph_matcher()
         G = self.G
         nodes = list(G.nodes())
 
+        # Union–find structure
         parent: Dict[Any, Any] = {n: n for n in nodes}
 
         def find(x):
@@ -243,10 +249,11 @@ class CRNAutomorphism(_CRNBase):
                 used += 1
                 for src, dst in m.items():
                     union(src, dst)
-                elapsed = time.time() - start
-                if elapsed > timeout_sec or used >= max_count:
+
+                if _should_stop(start, timeout_sec, count=used, max_count=max_count):
                     stopped = True
                     break
+
         except Exception:
             stopped = True
 
