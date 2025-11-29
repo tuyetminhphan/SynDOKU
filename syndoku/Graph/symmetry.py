@@ -65,7 +65,7 @@ class _CRNBase:
         hg: CRNHyperGraph,
         *,
         include_rule: bool = False,
-        integer_ids: bool = True,
+        integer_ids: bool = False,
         include_stoich: bool = True,
     ) -> None:
         self.hg = hg
@@ -110,7 +110,7 @@ class CRNAutomorphism(_CRNBase):
         *,
         include_rule: bool = False,
         node_attr_keys: Iterable[str] = ("kind", "label"),
-        integer_ids: bool = True,
+        integer_ids: bool = False,
         include_stoich: bool = True,
     ) -> None:
         super().__init__(
@@ -194,7 +194,6 @@ class CRNAutomorphism(_CRNBase):
                 if len(samples) < max_count:
                     samples.append(dict(m))
 
-                elapsed = time.time() - start
                 if _should_stop(start, timeout_sec, count=count, max_count=max_count):
                     stopped = True
                     break
@@ -257,10 +256,10 @@ class CRNAutomorphism(_CRNBase):
         except Exception:
             stopped = True
 
-        buckets: Dict[Any, Set[Any]] = {}
+        buckets: Dict[Any, Set[Any]] = defaultdict(set)
         for n in nodes:
             r = find(n)
-            buckets.setdefault(r, set()).add(n)
+            buckets[r].add(n)
 
         orbits = list(buckets.values())
         elapsed = time.time() - start
@@ -290,7 +289,7 @@ class CRNCanonicaliser(_CRNBase):
         include_rule: bool = False,
         node_attr_keys: Iterable[str] = ("kind", "label"),
         edge_attr_keys: Iterable[str] = ("role", "stoich"),
-        integer_ids: bool = True,
+        integer_ids: bool = False,
         include_stoich: bool = True,
     ) -> None:
         super().__init__(
@@ -313,9 +312,9 @@ class CRNCanonicaliser(_CRNBase):
     @staticmethod
     def _freeze(x: Any) -> Any:
         if isinstance(x, list):
-            return tuple(Canon._freeze(v) for v in x)
+            return tuple(CRNCanonicaliser._freeze(v) for v in x)
         if isinstance(x, dict):
-            return frozenset((k, Canon._freeze(v)) for k, v in sorted(x.items()))
+            return frozenset((k, CRNCanonicaliser._freeze(v)) for k, v in sorted(x.items()))
         return x
 
     def _init_part(self, G: nx.Graph) -> List[List[Any]]:
