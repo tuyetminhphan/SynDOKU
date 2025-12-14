@@ -55,10 +55,12 @@ class BacktrackSolver:
         constraints: Sequence[Constraint],
         use_range_pruning: bool = True,
         use_frequency: bool = True,
+        use_mass_pruning: bool = True,
     ) -> None:
         self.constraints: Tuple[Constraint, ...] = tuple(constraints)
         self.use_range_pruning: bool = bool(use_range_pruning)
         self.use_frequency: bool = bool(use_frequency)
+        self.use_mass_pruning: bool = bool(use_mass_pruning)
 
         # Consider constraints with names that suggest unary behaviour.
         self.unary_cons: List[Constraint] = [
@@ -94,7 +96,7 @@ class BacktrackSolver:
         domains: Dict[str, List[str]] = problem.domain()
 
         # DomainPruner
-        pruner = DomainPruner()
+        pruner = DomainPruner(mass_pruning=self.use_mass_pruning)
         domain_pruned = pruner.iterative_prune(problem)
         domains = domain_pruned.as_dict()
 

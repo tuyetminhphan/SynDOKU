@@ -130,7 +130,7 @@ class PatternDetector:
 # ---------------------------- Domain pruner -----------------------------
 
 
-class DomainPruner:
+class DomainPrunerOld:
     """
     Domain pruner that detects simple patterns (isomer, oligomer)
     and shrinks domains accordingly.

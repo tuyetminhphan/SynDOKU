@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, List, Tuple, Mapping, Any, Set, Optional, Iterable
-from collections import defaultdict, Counter
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Set, Tuple
+from collections import Counter, defaultdict
+from bisect import bisect_left, bisect_right
 
-# from .isomer_oligomer import IsomerPattern, OligomerPattern, PatternDetector
-from .domain import Domain 
+from .domain import Domain
 
 
 # --------------------------- Formula utilities ----------------------------
@@ -13,31 +13,38 @@ from .domain import Domain
 
 class FormulaAdapter:
     """
-    Helpers to work with HillFormula-like objects.
+    Small adapter for HillFormula-like objects.
 
-    The adapter converts an input formula object into a mapping
-    ``element -> count``.
+    Assumptions
+    -----------
+    The formula objects stored in ``problem.fpool`` implement:
 
-    Accepted formula inputs
-    -----------------------
-    - Objects exposing ``.to_dict()`` returning ``Mapping[element, count]``
-    - Plain ``Mapping[str, int]``
+    - ``to_dict() -> Mapping[str, int]``: element counts
+    - ``monoisotopic_mass() -> float``: monoisotopic mass
+
+    These assumptions match your existing HillFormula API.
 
     Notes
     -----
-    Zeros are removed.
+    This adapter exists only to normalize access and handle a mapping-based
+    fallback for element counts.
     """
 
     @staticmethod
     def to_counts(obj: Any) -> Dict[str, int]:
         """
-        Convert a formula object into ``Dict[str, int]`` of element counts.
+        Convert a HillFormula-like object to element counts.
 
-        :param obj: Formula-like object.
+        Accepted inputs
+        ---------------
+        - HillFormula-like objects with ``.to_dict()``
+        - Plain mappings ``Mapping[str, int]``
+
+        :param obj: Formula object or mapping.
         :type obj: Any
-        :returns: Element counts (zeros removed).
+        :returns: Element counts with zeros removed.
         :rtype: Dict[str, int]
-        :raises TypeError: If the object cannot be interpreted as a formula.
+        :raises TypeError: If the input type is unsupported.
         """
         if obj is None:
             return {}
@@ -51,13 +58,13 @@ class FormulaAdapter:
     @staticmethod
     def monoisotopic_mass(obj: Any) -> float:
         """
-        Return monoisotopic mass for obj via HillFormula.monoisotopic_mass().
+        Return monoisotopic mass via ``HillFormula.monoisotopic_mass()``.
 
-        :param obj: HillFormula-like object
+        :param obj: HillFormula-like object.
         :type obj: Any
-        :return: Monoisotopic mass
+        :returns: Monoisotopic mass.
         :rtype: float
-        :raises TypeError: If obj does not provide monoisotopic_mass()
+        :raises TypeError: If ``obj`` does not implement ``.monoisotopic_mass()``.
         """
         if obj is None:
             return 0.0
@@ -139,19 +146,32 @@ class OtherPattern:
 
 class PatternDetector:
     """
-    Detect simple reaction patterns from Reaction instances.
+    Detect simple reaction patterns from a Reaction instance.
 
-    Expected Reaction API:
-      - reaction.lhs, reaction.rhs: iterable of ReactionTerm with .letter, .coeff
+    Expected Reaction API
+    ---------------------
+    - ``reaction.lhs`` and ``reaction.rhs`` are iterables of terms, each term provides:
+      - ``term.letter``: variable name (e.g. "A")
+      - ``term.coeff``: integer stoichiometric coefficient
 
-    Detection rules:
-      - Isomer: single-letter left and single-letter right with equal coeff
-      - Oligomer: n*X -> Y (or reverse) where letters differ and n > 1 (and Y coeff == 1)
-      - SingleSidePattern: either side has exactly one collapsed term
+    Returned patterns
+    -----------------
+    - :class:`IsomerPattern`
+    - :class:`OligomerPattern`
+    - :class:`SingleSidePattern`
+    - :class:`OtherPattern`
     """
 
     @staticmethod
     def detect(reaction: Any) -> Any:
+        """
+        Detect a pruning pattern from a reaction.
+
+        :param reaction: Reaction-like object (see class docstring).
+        :type reaction: Any
+        :returns: A pattern instance.
+        :rtype: Any
+        """
         lhs = [(t.letter, int(t.coeff)) for t in reaction.lhs]
         rhs = [(t.letter, int(t.coeff)) for t in reaction.rhs]
 
@@ -213,19 +233,28 @@ class PatternDetector:
 
 class DomainPruner:
     """
-    Domain pruner that detects simple patterns (isomer, oligomer, single-side)
-    and shrinks domains accordingly.
+    Domain pruning engine for formula-assignment CSPs.
 
-    - Isomer: keep only formulas that appear on both sides (by element-count key).
-    - Oligomer: require exact element-wise multiplicity.
-    - SingleSidePattern: mass-based necessary constraints.
+    Implements:
+      - element-vector pruning (isomer + oligomer)
+      - fast mass pruning for :class:`SingleSidePattern`
+
+    Mass pruning acceleration
+    -------------------------
+    - Precompute candidate masses once.
+    - Quantize masses to ``mass_decimals`` digits and store as integers ``mass * scale``.
+    - Per-letter sorted mass lists + ``bisect`` for fast bound cuts.
     """
 
-    def __init__(self, enumeration_threshold: int = 10000, mass_pruning: bool = True) -> None:
-        self.enumeration_threshold = int(enumeration_threshold)
+    def __init__(self, mass_pruning: bool = True, mass_decimals: int = 1) -> None:
+        """
+        :param mass_pruning: Enable mass pruning.
+        :type mass_pruning: bool
+        :param mass_decimals: Number of decimal digits kept for mass pruning.
+        :type mass_decimals: int
+        """
         self.mass_pruning = bool(mass_pruning)
-
-    # --- internal index builder -------------------
+        self.mass_scale = int(10 ** int(mass_decimals))
 
     @staticmethod
     def _build_indexes(
@@ -233,14 +262,20 @@ class DomainPruner:
         candidate_formula: Mapping[str, Any],
         element_order: List[str],
     ) -> Tuple[
-        Dict[str, Dict[Tuple[int, ...], Set[str]]],  # letter_index
-        Dict[str, Tuple[int, ...]],  # candidate_key
+        Dict[str, Dict[Tuple[int, ...], Set[str]]],
+        Dict[str, Tuple[int, ...]],
     ]:
         """
-        Build:
-          - letter_index[letter][key] -> set(candidate_ids)
-          - candidate_key[cid] -> key
-        where key is the element-vector tuple in `element_order`.
+        Build element-vector indexes for the current working domain.
+
+        :param working: Current domain mapping letter -> candidate id list.
+        :type working: Mapping[str, List[str]]
+        :param candidate_formula: Candidate id -> HillFormula-like object.
+        :type candidate_formula: Mapping[str, Any]
+        :param element_order: Fixed element order used for keys.
+        :type element_order: List[str]
+        :returns: (letter_index, candidate_key)
+        :rtype: Tuple[Dict[str, Dict[Tuple[int, ...], Set[str]]], Dict[str, Tuple[int, ...]]]
         """
         letter_index: Dict[str, Dict[Tuple[int, ...], Set[str]]] = {}
         candidate_key: Dict[str, Tuple[int, ...]] = {}
@@ -258,62 +293,152 @@ class DomainPruner:
 
         return letter_index, candidate_key
 
-
-    # --- mass pruning -----------------------------------------------
-
-    @staticmethod
-    def _compute_candidate_masses(candidate_formula: Mapping[str, Any]) -> Dict[str, Optional[float]]:
+    def _compute_candidate_masses(self, candidate_formula: Mapping[str, Any]) -> Dict[str, Optional[int]]:
         """
-        Precompute monoisotopic masses for candidates using HillFormula.monoisotopic_mass().
+        Precompute quantized monoisotopic masses for all candidates.
 
-        If mass cannot be computed, store None and keep candidate during mass pruning.
+        :param candidate_formula: Candidate id -> HillFormula-like object.
+        :type candidate_formula: Mapping[str, Any]
+        :returns: Candidate id -> mass integer (or None if unknown).
+        :rtype: Dict[str, Optional[int]]
         """
-        out: Dict[str, Optional[float]] = {}
+        out: Dict[str, Optional[int]] = {}
+        scale = float(self.mass_scale)
         for cid, form in candidate_formula.items():
             try:
-                out[cid] = float(FormulaAdapter.monoisotopic_mass(form))
+                m = float(FormulaAdapter.monoisotopic_mass(form))
+                out[cid] = int(round(m * scale))
             except Exception:
                 out[cid] = None
         return out
 
     @staticmethod
-    def _mass_stats_for_letter(
+    def _build_mass_index_for_letter(
         cids: List[str],
-        candidate_mass: Mapping[str, Optional[float]],
-    ) -> Tuple[Optional[float], Optional[float]]:
-        vals = [candidate_mass.get(cid) for cid in cids]
-        vals = [v for v in vals if v is not None]
-        if not vals:
+        candidate_mass: Mapping[str, Optional[int]],
+    ) -> Tuple[List[int], List[str], List[str]]:
+        """
+        Build per-letter sorted mass index.
+
+        :param cids: Candidate ids.
+        :type cids: List[str]
+        :param candidate_mass: Candidate id -> mass integer (or None).
+        :type candidate_mass: Mapping[str, Optional[int]]
+        :returns: (sorted_masses, sorted_ids, unknown_ids)
+        :rtype: Tuple[List[int], List[str], List[str]]
+        """
+        pairs: List[Tuple[int, str]] = []
+        unknown: List[str] = []
+        for cid in cids:
+            m = candidate_mass.get(cid)
+            if m is None:
+                unknown.append(cid)
+            else:
+                pairs.append((int(m), cid))
+        pairs.sort(key=lambda x: x[0])
+        masses = [p[0] for p in pairs]
+        ids = [p[1] for p in pairs]
+        return masses, ids, unknown
+
+    def _build_mass_index(
+        self,
+        working: Mapping[str, List[str]],
+        candidate_mass: Mapping[str, Optional[int]],
+    ) -> Dict[str, Tuple[List[int], List[str], List[str]]]:
+        """
+        Build mass indices for all letters.
+
+        :param working: Current domain mapping.
+        :type working: Mapping[str, List[str]]
+        :param candidate_mass: Candidate id -> mass integer (or None).
+        :type candidate_mass: Mapping[str, Optional[int]]
+        :returns: Mass index dict.
+        :rtype: Dict[str, Tuple[List[int], List[str], List[str]]]
+        """
+        return {
+            letter: self._build_mass_index_for_letter(cids, candidate_mass)
+            for letter, cids in working.items()
+        }
+
+    @staticmethod
+    def _mass_min_max(masses: List[int]) -> Tuple[Optional[int], Optional[int]]:
+        """
+        :param masses: Sorted masses.
+        :type masses: List[int]
+        :returns: (min_mass, max_mass) or (None, None).
+        :rtype: Tuple[Optional[int], Optional[int]]
+        """
+        if not masses:
             return None, None
-        return float(min(vals)), float(max(vals))
+        return masses[0], masses[-1]
 
     @staticmethod
-    def _filter_by_mass_upper_bound(
-        cids: List[str],
-        candidate_mass: Mapping[str, Optional[float]],
-        ub: float,
-    ) -> List[str]:
-        kept: List[str] = []
-        for cid in cids:
-            m = candidate_mass.get(cid)
-            if m is None or m <= ub:
-                kept.append(cid)
-        return kept
+    def _keep_leq(masses: List[int], ids: List[str], unknown: List[str], ub: int) -> List[str]:
+        """
+        Keep candidates with mass <= ub.
+
+        :param masses: Sorted known masses.
+        :type masses: List[int]
+        :param ids: Candidate ids aligned with masses.
+        :type ids: List[str]
+        :param unknown: Candidate ids with unknown mass (always kept).
+        :type unknown: List[str]
+        :param ub: Upper bound mass.
+        :type ub: int
+        :returns: Kept candidate ids.
+        :rtype: List[str]
+        """
+        j = bisect_right(masses, ub)
+        return ids[:j] + unknown
 
     @staticmethod
-    def _filter_by_mass_lower_bound(
-        cids: List[str],
-        candidate_mass: Mapping[str, Optional[float]],
-        lb: float,
-    ) -> List[str]:
-        kept: List[str] = []
-        for cid in cids:
-            m = candidate_mass.get(cid)
-            if m is None or m >= lb:
-                kept.append(cid)
-        return kept
+    def _keep_geq(masses: List[int], ids: List[str], unknown: List[str], lb: int) -> List[str]:
+        """
+        Keep candidates with mass >= lb.
 
-    # --- pruning primitives ---------------------------------------
+        :param masses: Sorted known masses.
+        :type masses: List[int]
+        :param ids: Candidate ids aligned with masses.
+        :type ids: List[str]
+        :param unknown: Candidate ids with unknown mass (always kept).
+        :type unknown: List[str]
+        :param lb: Lower bound mass.
+        :type lb: int
+        :returns: Kept candidate ids.
+        :rtype: List[str]
+        """
+        j = bisect_left(masses, lb)
+        return ids[j:] + unknown
+
+    @staticmethod
+    def _keep_between(
+        masses: List[int],
+        ids: List[str],
+        unknown: List[str],
+        lo: int,
+        hi: int,
+    ) -> List[str]:
+        """
+        Keep candidates with lo <= mass <= hi.
+
+        :param masses: Sorted known masses.
+        :type masses: List[int]
+        :param ids: Candidate ids aligned with masses.
+        :type ids: List[str]
+        :param unknown: Candidate ids with unknown mass (always kept).
+        :type unknown: List[str]
+        :param lo: Lower bound.
+        :type lo: int
+        :param hi: Upper bound.
+        :type hi: int
+        :returns: Kept candidate ids.
+        :rtype: List[str]
+        """
+        if lo > hi:
+            return unknown[:]
+        left = bisect_left(masses, lo)
+        right = bisect_right(masses, hi)
+        return ids[left:right] + unknown
 
     def _prune_isomer(
         self,
@@ -323,18 +448,24 @@ class DomainPruner:
         candidate_key: Mapping[str, Tuple[int, ...]],
     ) -> Tuple[List[str], List[str]]:
         """
-        Filter candidates for an isomer pattern A >> B (or A << B).
+        Apply isomer pruning.
 
-        Keeps only candidates whose element-count key exists on BOTH sides.
+        :param pattern: Isomer pattern.
+        :type pattern: IsomerPattern
+        :param working: Working domain mapping.
+        :type working: Dict[str, List[str]]
+        :param letter_index: Per-letter element-vector index.
+        :type letter_index: Mapping[str, Mapping[Tuple[int, ...], Set[str]]]
+        :param candidate_key: Candidate id -> element-vector key.
+        :type candidate_key: Mapping[str, Tuple[int, ...]]
+        :returns: (new_a_candidates, new_b_candidates)
+        :rtype: Tuple[List[str], List[str]]
         """
         a, b = pattern.a, pattern.b
         a_cands = working.get(a, [])
         b_cands = working.get(b, [])
 
-        a_keys = set(letter_index.get(a, {}).keys())
-        b_keys = set(letter_index.get(b, {}).keys())
-        common_keys = a_keys & b_keys
-
+        common_keys = set(letter_index.get(a, {}).keys()) & set(letter_index.get(b, {}).keys())
         new_a = [cid for cid in a_cands if candidate_key.get(cid) in common_keys]
         new_b = [cid for cid in b_cands if candidate_key.get(cid) in common_keys]
         return new_a, new_b
@@ -348,11 +479,20 @@ class DomainPruner:
         element_order: List[str],
     ) -> Tuple[List[str], List[str]]:
         """
-        Filter candidates for an oligomer pattern n*B >> C (or reverse).
+        Apply oligomer pruning (exact element-wise multiplicity).
 
-        Assumes exact element-wise multiplicity, i.e.
-            counts(C) == n * counts(B)
-        with NO mass loss.
+        :param pattern: Oligomer pattern.
+        :type pattern: OligomerPattern
+        :param working: Working domain mapping.
+        :type working: Dict[str, List[str]]
+        :param candidate_formula: Candidate id -> HillFormula-like object.
+        :type candidate_formula: Mapping[str, Any]
+        :param letter_index: Per-letter element-vector index.
+        :type letter_index: Mapping[str, Mapping[Tuple[int, ...], Set[str]]]
+        :param element_order: Fixed element order.
+        :type element_order: List[str]
+        :returns: (new_monomer_candidates, new_product_candidates)
+        :rtype: Tuple[List[str], List[str]]
         """
         mono = pattern.monomer
         prod = pattern.product
@@ -378,130 +518,110 @@ class DomainPruner:
         for key in kept_prod_keys:
             kept_prod_ids.extend(list(prod_index[key]))
 
-        # deduplicate product ids
         kept_prod_ids = list(dict.fromkeys(kept_prod_ids))
         return kept_mono, kept_prod_ids
 
-    # --- mass pruning primitives ---------------------------------------
-
-    def _prune_mass_single_side(
+    def _prune_mass_single_side_fast(
         self,
         pattern: SingleSidePattern,
         working: Dict[str, List[str]],
-        candidate_mass: Mapping[str, Optional[float]],
+        mass_index: Dict[str, Tuple[List[int], List[str], List[str]]],
     ) -> Dict[str, List[str]]:
         """
-        Mass pruning for any reaction where one side is a single term.
+        Apply fast mass pruning for a :class:`SingleSidePattern`.
 
-        Let the single term be a*S and the other side be sum_i b_i*X_i.
-        We apply necessary constraints:
-
-        1) For each X_i:
-             mass(X_i) <= (a * max_mass(S)) / b_i
-
-        2) For S:
-             mass(S) >= max_i (b_i * min_mass(X_i)) / a
-
-        3) Range overlap:
-             mass(S) in [ (sum_i b_i*min_mass(X_i))/a , (sum_i b_i*max_mass(X_i))/a ]
-           if all those minima/maxima exist.
-
-        NOTE: We treat the "single side" species S as the *anchor*.
-        This works for both directions (1->k and k->1) because the mass
-        inequalities are direction-independent for the purpose of pruning:
-        all other terms must fit under the single-side maximum, and the
-        single-side must be heavy enough to cover the other-side minima
-        given stoichiometry.
+        :param pattern: Single-side pattern.
+        :type pattern: SingleSidePattern
+        :param working: Working domain mapping.
+        :type working: Dict[str, List[str]]
+        :param mass_index: Per-letter sorted mass index.
+        :type mass_index: Dict[str, Tuple[List[int], List[str], List[str]]]
+        :returns: Letter -> pruned candidate id list (only for affected letters).
+        :rtype: Dict[str, List[str]]
         """
         (S, a) = pattern.single
         a = int(a)
         if a <= 0:
             return {}
 
-        out: Dict[str, List[str]] = {}
-
-        s_cids = working.get(S, [])
-        _, s_max = self._mass_stats_for_letter(s_cids, candidate_mass)
+        s_masses, s_ids, s_unknown = mass_index.get(S, ([], [], []))
+        _, s_max = self._mass_min_max(s_masses)
         if s_max is None:
             return {}
 
-        # (1) Upper-bound each other letter using max mass of the single side
+        out: Dict[str, List[str]] = {}
+
+        # (1) prune each other letter by upper bound from max(S)
+        a_smax = a * int(s_max)
         for (X, b) in pattern.other:
             b = int(b)
             if b <= 0:
                 continue
-            x_cids = working.get(X, [])
-            ub = (a * float(s_max)) / float(b)
-            new_x = self._filter_by_mass_upper_bound(x_cids, candidate_mass, ub)
-            if len(new_x) < len(x_cids):
+            x_masses, x_ids, x_unknown = mass_index.get(X, ([], [], []))
+            ub = a_smax // b  # floor
+            new_x = self._keep_leq(x_masses, x_ids, x_unknown, ub)
+            if len(new_x) < len(working.get(X, [])):
                 out[X] = new_x
 
-        # (2) Lower-bound the single side using minima of other side
-        lbs: List[float] = []
-        min_total: Optional[float] = 0.0
-        max_total: Optional[float] = 0.0
+        # (2) prune S by lower bound from mins on other side
+        lbs: List[int] = []
+        min_total: Optional[int] = 0
+        max_total: Optional[int] = 0
 
         for (X, b) in pattern.other:
             b = int(b)
             if b <= 0:
                 continue
-            x_cids = working.get(X, [])
-            x_min, x_max = self._mass_stats_for_letter(x_cids, candidate_mass)
+            x_masses, _, _ = mass_index.get(X, ([], [], []))
+            x_min, x_max = self._mass_min_max(x_masses)
 
             if x_min is not None:
-                lbs.append((b * float(x_min)) / float(a))
-                min_total = None if min_total is None else (min_total + b * float(x_min))
+                lbs.append((b * int(x_min) + a - 1) // a)  # ceil
+                min_total = None if min_total is None else (min_total + b * int(x_min))
             else:
                 min_total = None
 
             if x_max is not None:
-                max_total = None if max_total is None else (max_total + b * float(x_max))
+                max_total = None if max_total is None else (max_total + b * int(x_max))
             else:
                 max_total = None
 
-        new_s = s_cids
+        new_s = working.get(S, [])
+
         if lbs:
             lb = max(lbs)
-            new_s = self._filter_by_mass_lower_bound(new_s, candidate_mass, lb)
+            new_s = self._keep_geq(s_masses, s_ids, s_unknown, lb)
 
-        # (3) Range overlap if possible
+        # (3) range overlap for S if possible
         if min_total is not None and max_total is not None:
-            lo = float(min_total) / float(a)
-            hi = float(max_total) / float(a)
-            kept: List[str] = []
-            for cid in new_s:
-                m = candidate_mass.get(cid)
-                if m is None or (lo <= m <= hi):
-                    kept.append(cid)
-            new_s = kept
+            lo = (min_total + a - 1) // a  # ceil
+            hi = max_total // a            # floor
+            new_s = self._keep_between(s_masses, s_ids, s_unknown, lo, hi)
 
-        if len(new_s) < len(s_cids):
+        if len(new_s) < len(working.get(S, [])):
             out[S] = new_s
 
         return out
 
-    # --- public API --------------------------------------------------
-
     def iterative_prune(self, problem: Any, max_iters: int = 10) -> Domain:
         """
-        Run iterative pruning over all reactions in `problem`
-        until no change or `max_iters` is reached.
+        Iteratively prune the domain until convergence or ``max_iters``.
 
-        Expected Problem API:
-          - problem.reactions : iterable of reactions
-          - problem.fpool     : mapping candidate_id -> HillFormula-like object
-          - problem.domain()  : returns Domain (letter -> list[candidate_id])
+        :param problem: Problem-like object with ``.reactions``, ``.fpool``, ``.domain()``.
+        :type problem: Any
+        :param max_iters: Maximum number of pruning iterations.
+        :type max_iters: int
+        :returns: Pruned domain.
+        :rtype: Domain
         """
         working: Dict[str, List[str]] = problem.domain().as_dict()
         candidate_formula: Mapping[str, Any] = problem.fpool
 
-        # fix element order once (union of all elements in fpool)
         elem_set: Set[str] = set()
         for form in candidate_formula.values():
             elem_set |= set(FormulaAdapter.to_counts(form).keys())
         element_order: List[str] = sorted(elem_set)
 
-        # precompute masses once
         candidate_mass = self._compute_candidate_masses(candidate_formula)
 
         changed = True
@@ -511,10 +631,20 @@ class DomainPruner:
             it += 1
             changed = False
 
-            # rebuild indexes for this iteration (for element-wise pruning)
             letter_index, candidate_key = self._build_indexes(
                 working, candidate_formula, element_order
             )
+
+            mass_index: Dict[str, Tuple[List[int], List[str], List[str]]]
+            mass_index = self._build_mass_index(working, candidate_mass) if self.mass_pruning else {}
+
+            def _refresh_mass_letter(letter: str) -> None:
+                if not self.mass_pruning:
+                    return
+                mass_index[letter] = self._build_mass_index_for_letter(
+                    working.get(letter, []),
+                    candidate_mass,
+                )
 
             for rx in problem.reactions:
                 pat = PatternDetector.detect(rx)
@@ -523,11 +653,15 @@ class DomainPruner:
                     before_a = len(working.get(pat.a, []))
                     before_b = len(working.get(pat.b, []))
                     new_a, new_b = self._prune_isomer(pat, working, letter_index, candidate_key)
+
                     if len(new_a) < before_a:
                         working[pat.a] = new_a
+                        _refresh_mass_letter(pat.a)
                         changed = True
+
                     if len(new_b) < before_b:
                         working[pat.b] = new_b
+                        _refresh_mass_letter(pat.b)
                         changed = True
 
                 elif isinstance(pat, OligomerPattern):
@@ -536,20 +670,23 @@ class DomainPruner:
                     new_m, new_p = self._prune_oligomer(
                         pat, working, candidate_formula, letter_index, element_order
                     )
+
                     if len(new_m) < before_m:
                         working[pat.monomer] = new_m
+                        _refresh_mass_letter(pat.monomer)
                         changed = True
+
                     if len(new_p) < before_p:
                         working[pat.product] = new_p
+                        _refresh_mass_letter(pat.product)
                         changed = True
 
                 elif self.mass_pruning and isinstance(pat, SingleSidePattern):
-                    updates = self._prune_mass_single_side(pat, working, candidate_mass)
+                    updates = self._prune_mass_single_side_fast(pat, working, mass_index)
                     for letter, new_list in updates.items():
                         if len(new_list) < len(working.get(letter, [])):
                             working[letter] = new_list
+                            _refresh_mass_letter(letter)
                             changed = True
-
-                # OtherPattern: no aggressive pruning for now
 
         return Domain.from_mapping(working)
