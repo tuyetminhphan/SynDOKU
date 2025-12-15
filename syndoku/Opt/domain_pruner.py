@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Set, Tuple
 from collections import Counter, defaultdict
@@ -7,6 +8,8 @@ from bisect import bisect_left, bisect_right
 
 from .domain import Domain
 
+
+logger = logging.getLogger("syndoku.domain_pruner")
 
 # --------------------------- Formula utilities ----------------------------
 
@@ -189,7 +192,9 @@ class PatternDetector:
             la, ca = lhs[0]
             lb, cb = rhs[0]
             if ca == cb:
-                return IsomerPattern(a=la, b=lb, coeff=ca)
+                p = IsomerPattern(a=la, b=lb, coeff=ca)
+                # logger.debug("Detected IsomerPattern: %s", p)
+                return p
 
         # oligomer detection: two distinct letters overall
         letters = set([l for l, _ in lhs] + [l for l, _ in rhs])
@@ -209,22 +214,27 @@ class PatternDetector:
 
             p = match(lhs, rhs) or match(rhs, lhs)
             if p:
+                # logger.debug("Detected OligomerPattern: %s", p)
                 return p
 
         # single side pattern detection: either side has exactly one collapsed term
-        if len(lhs) == 1 and len(rhs) >= 1:
-            return SingleSidePattern(
+        if len(lhs) == 1:
+            p = SingleSidePattern(
                 single_is_lhs=True,
                 single=(lhs[0][0], int(lhs[0][1])),
                 other=tuple((l, int(c)) for l, c in rhs),
             )
+            # logger.debug("Detected SingleSidePattern: %s", p)
+            return p
 
-        if len(rhs) == 1 and len(lhs) >= 1:
-            return SingleSidePattern(
+        if len(rhs) == 1:
+            p = SingleSidePattern(
                 single_is_lhs=False,
                 single=(rhs[0][0], int(rhs[0][1])),
                 other=tuple((l, int(c)) for l, c in lhs),
             )
+            # logger.debug("Detected SingleSidePattern: %s", p)
+            return p
 
         return OtherPattern()
 
@@ -255,6 +265,12 @@ class DomainPruner:
         """
         self.mass_pruning = bool(mass_pruning)
         self.mass_scale = int(10 ** int(mass_decimals))
+
+        logger.debug(
+            "Initialized DomainPruner(mass_pruning=%s, mass_decimals=%d)",
+            self.mass_pruning,
+            mass_decimals,
+        )
 
     @staticmethod
     def _build_indexes(
@@ -521,7 +537,7 @@ class DomainPruner:
         kept_prod_ids = list(dict.fromkeys(kept_prod_ids))
         return kept_mono, kept_prod_ids
 
-    def _prune_mass_single_side_fast(
+    def _prune_mass_single_side(
         self,
         pattern: SingleSidePattern,
         working: Dict[str, List[str]],
@@ -617,6 +633,12 @@ class DomainPruner:
         working: Dict[str, List[str]] = problem.domain().as_dict()
         candidate_formula: Mapping[str, Any] = problem.fpool
 
+        logger.info(
+            "Starting iterative domain pruning (max_iters=%d)",
+            max_iters,
+        )
+
+
         elem_set: Set[str] = set()
         for form in candidate_formula.values():
             elem_set |= set(FormulaAdapter.to_counts(form).keys())
@@ -630,6 +652,7 @@ class DomainPruner:
         while changed and it < max_iters:
             it += 1
             changed = False
+            logger.debug("Pruning iteration %d", it)
 
             letter_index, candidate_key = self._build_indexes(
                 working, candidate_formula, element_order
@@ -655,11 +678,17 @@ class DomainPruner:
                     new_a, new_b = self._prune_isomer(pat, working, letter_index, candidate_key)
 
                     if len(new_a) < before_a:
+                        logger.debug("Isomer prune %s: %d → %d",
+                                     pat.a, len(working[pat.a]), len(new_a))
+
                         working[pat.a] = new_a
                         _refresh_mass_letter(pat.a)
                         changed = True
 
                     if len(new_b) < before_b:
+                        logger.debug("Isomer prune %s: %d → %d",
+                                     pat.b, len(working[pat.b]), len(new_b))
+
                         working[pat.b] = new_b
                         _refresh_mass_letter(pat.b)
                         changed = True
@@ -672,21 +701,94 @@ class DomainPruner:
                     )
 
                     if len(new_m) < before_m:
+                        logger.debug("Oligomer prune %s: %d → %d",
+                                     pat.monomer, len(working[pat.monomer]), len(new_m))
                         working[pat.monomer] = new_m
                         _refresh_mass_letter(pat.monomer)
                         changed = True
 
                     if len(new_p) < before_p:
+                        logger.debug("Oligomer prune %s: %d → %d",
+                                     pat.product, len(working[pat.product]), len(new_p))
                         working[pat.product] = new_p
                         _refresh_mass_letter(pat.product)
                         changed = True
 
                 elif self.mass_pruning and isinstance(pat, SingleSidePattern):
-                    updates = self._prune_mass_single_side_fast(pat, working, mass_index)
+                    updates = self._prune_mass_single_side(pat, working, mass_index)
                     for letter, new_list in updates.items():
                         if len(new_list) < len(working.get(letter, [])):
+                            logger.debug(
+                                "Mass prune %s: %d → %d",
+                                letter,
+                                len(working[letter]),
+                                len(new_list),
+                            )
                             working[letter] = new_list
                             _refresh_mass_letter(letter)
                             changed = True
+        logger.info(
+            "Finished iterative pruning in %d iteration(s)", it
+        )
 
         return Domain.from_mapping(working)
+
+    def prune_mass_locally(
+        self,
+        problem: Any,
+        working: Dict[str, List[str]],
+        assigned: Dict[str, str],
+        changed_letter: str,
+    ) -> set[str]:
+        if not self.mass_pruning:
+            return set()
+
+        logger.debug(
+            "Local mass pruning triggered by assignment %s",
+            changed_letter,
+        )
+        candidate_formula = problem.fpool
+        candidate_mass = self._compute_candidate_masses(candidate_formula)
+
+        # build mass index only for unassigned letters
+        mass_index = {
+            L: self._build_mass_index_for_letter(
+                working[L], candidate_mass
+            )
+            for L in working
+            if L not in assigned
+        }
+
+        changed_letters: set[str] = set()
+
+        for rx in problem.reactions:
+            letters = {t.letter for t in rx.lhs} | {t.letter for t in rx.rhs}
+            if changed_letter not in letters:
+                continue
+
+            pat = PatternDetector.detect(rx)
+            if not isinstance(pat, SingleSidePattern):
+                continue
+
+            updates = self._prune_mass_single_side(
+                pat, working, mass_index
+            )
+
+            for L, new_list in updates.items():
+                if L in assigned:
+                    continue  # freeze assigned letters
+
+                if len(new_list) < len(working.get(L, [])):
+                    logger.debug(
+                        "Local mass prune %s: %d → %d",
+                        L,
+                        len(working[L]),
+                        len(new_list),
+                    )
+                    working[L] = new_list
+                    mass_index[L] = self._build_mass_index_for_letter(
+                        new_list, candidate_mass
+                    )
+                    changed_letters.add(L)
+
+        return changed_letters
