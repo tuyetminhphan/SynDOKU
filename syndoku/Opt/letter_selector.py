@@ -29,7 +29,7 @@ class LetterSelector:
         self._domain = domain
         self._use_frequency = bool(use_frequency)
 
-        # reaction frequency (existing)
+        # reaction frequency
         self._freq = problem.letter_frequencies(weight_by_coeff=False)
 
         # convergence score
@@ -87,7 +87,7 @@ class LetterSelector:
             freq = self._freq.get(letter, 0) if self._use_frequency else 0
 
             # key = (dom_size, -conv, -freq, letter)
-            key = (dom_size, -freq, letter)
+            key = (-freq, dom_size, letter)
             scored.append((key, letter))
 
             logger.debug(
