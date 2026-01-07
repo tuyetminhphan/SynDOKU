@@ -14,6 +14,12 @@ class SolveResult:
     backend: str
     info: Optional[Mapping] = None
 
+    def __post_init__(self) -> None:
+        # Canonicalize each solution: sort by letter alphabetically
+        self.solutions = [
+            {k: sol[k] for k in sorted(sol)}
+            for sol in self.solutions
+        ]
 
 def make_solver(name: str = "exhaustive", **opts):
     """

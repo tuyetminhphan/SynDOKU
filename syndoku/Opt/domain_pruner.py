@@ -256,7 +256,7 @@ class DomainPruner:
     - Per-letter sorted mass lists + ``bisect`` for fast bound cuts.
     """
 
-    def __init__(self, mass_pruning: bool = True, mass_decimals: int = 1) -> None:
+    def __init__(self, mass_pruning: bool = True, mass_decimals: int = 2) -> None:
         """
         :param mass_pruning: Enable mass pruning.
         :type mass_pruning: bool
@@ -619,54 +619,78 @@ class DomainPruner:
 
         return out
 
-    def iterative_prune(self, problem: Any, max_iters: int = 10) -> Domain:
+    def iterative_prune(
+        self,
+        problem: Any,
+        domains: Optional[Dict[str, List[str]]] = None,
+        assigned: Optional[Mapping[str, str]] = None,
+        max_iters: int = 5,
+    ) -> Dict[str, List[str]]:
         """
-        Iteratively prune the domain until convergence or ``max_iters``.
+        Iteratively prune domains using detected reaction patterns.
 
-        :param problem: Problem-like object with ``.reactions``, ``.fpool``, ``.domain()``.
-        :type problem: Any
-        :param max_iters: Maximum number of pruning iterations.
-        :type max_iters: int
-        :returns: Pruned domain.
-        :rtype: Domain
+        This method supports two modes:
+        - Root mode: if `domains` is None, start from `problem.domain()`.
+        - Recursive mode: if `domains` is provided, prune that working mapping
+        and (optionally) force `assigned` letters to singleton domains.
+
+        :param problem:
+            Problem-like object providing `.domain()`, `.reactions`, `.fpool`.
+        :param domains:
+            Optional working domains (letter -> candidate list).
+        :param assigned:
+            Optional current assignments (letter -> chosen candidate).
+            Any assigned letter will be forced to a singleton domain.
+        :param max_iters:
+            Maximum number of pruning iterations.
+        :return:
+            A new pruned domain mapping.
         """
-        working: Dict[str, List[str]] = problem.domain().as_dict()
-        candidate_formula: Mapping[str, Any] = problem.fpool
+        # seed working domains
+        if domains is None:
+            working: Dict[str, List[str]] = {k: list(v) for k, v in problem.domain().as_dict().items()}
+        else:
+            working = {k: list(v) for k, v in domains.items()}
 
-        logger.info(
-            "Starting iterative domain pruning (max_iters=%d)",
-            max_iters,
-        )
+        # force assignments (important for recursion)
+        if assigned:
+            for L, v in assigned.items():
+                working[L] = [v]
 
+        candidate_formula = problem.fpool  # candidate_id -> formula-like object
 
+        # Build element order (stable)
         elem_set: Set[str] = set()
         for form in candidate_formula.values():
             elem_set |= set(FormulaAdapter.to_counts(form).keys())
-        element_order: List[str] = sorted(elem_set)
+        element_order = sorted(elem_set)
 
+        # Mass cache (optional)
         candidate_mass = self._compute_candidate_masses(candidate_formula)
 
         changed = True
         it = 0
-
         while changed and it < max_iters:
             it += 1
             changed = False
-            logger.debug("Pruning iteration %d", it)
 
+            # indexes based on current working
             letter_index, candidate_key = self._build_indexes(
                 working, candidate_formula, element_order
             )
 
-            mass_index: Dict[str, Tuple[List[int], List[str], List[str]]]
-            mass_index = self._build_mass_index(working, candidate_mass) if self.mass_pruning else {}
+            # mass index (optional)
+            mass_index = (
+                self._build_mass_index(working, candidate_mass)
+                if self.mass_pruning
+                else {}
+            )
 
             def _refresh_mass_letter(letter: str) -> None:
                 if not self.mass_pruning:
                     return
                 mass_index[letter] = self._build_mass_index_for_letter(
-                    working.get(letter, []),
-                    candidate_mass,
+                    working.get(letter, []), candidate_mass
                 )
 
             for rx in problem.reactions:
@@ -675,20 +699,16 @@ class DomainPruner:
                 if isinstance(pat, IsomerPattern):
                     before_a = len(working.get(pat.a, []))
                     before_b = len(working.get(pat.b, []))
-                    new_a, new_b = self._prune_isomer(pat, working, letter_index, candidate_key)
+
+                    new_a, new_b = self._prune_isomer(
+                        pat, working, letter_index, candidate_key
+                    )
 
                     if len(new_a) < before_a:
-                        logger.debug("Isomer prune %s: %d → %d",
-                                     pat.a, len(working[pat.a]), len(new_a))
-
                         working[pat.a] = new_a
                         _refresh_mass_letter(pat.a)
                         changed = True
-
                     if len(new_b) < before_b:
-                        logger.debug("Isomer prune %s: %d → %d",
-                                     pat.b, len(working[pat.b]), len(new_b))
-
                         working[pat.b] = new_b
                         _refresh_mass_letter(pat.b)
                         changed = True
@@ -696,20 +716,16 @@ class DomainPruner:
                 elif isinstance(pat, OligomerPattern):
                     before_m = len(working.get(pat.monomer, []))
                     before_p = len(working.get(pat.product, []))
+
                     new_m, new_p = self._prune_oligomer(
                         pat, working, candidate_formula, letter_index, element_order
                     )
 
                     if len(new_m) < before_m:
-                        logger.debug("Oligomer prune %s: %d → %d",
-                                     pat.monomer, len(working[pat.monomer]), len(new_m))
                         working[pat.monomer] = new_m
                         _refresh_mass_letter(pat.monomer)
                         changed = True
-
                     if len(new_p) < before_p:
-                        logger.debug("Oligomer prune %s: %d → %d",
-                                     pat.product, len(working[pat.product]), len(new_p))
                         working[pat.product] = new_p
                         _refresh_mass_letter(pat.product)
                         changed = True
@@ -718,77 +734,13 @@ class DomainPruner:
                     updates = self._prune_mass_single_side(pat, working, mass_index)
                     for letter, new_list in updates.items():
                         if len(new_list) < len(working.get(letter, [])):
-                            logger.debug(
-                                "Mass prune %s: %d → %d",
-                                letter,
-                                len(working[letter]),
-                                len(new_list),
-                            )
                             working[letter] = new_list
                             _refresh_mass_letter(letter)
                             changed = True
-        logger.info(
-            "Finished iterative pruning in %d iteration(s)", it
-        )
 
-        return Domain.from_mapping(working)
+            # re-force assignments each iteration (keeps singleton invariant)
+            if assigned:
+                for L, v in assigned.items():
+                    working[L] = [v]
 
-    def prune_mass_locally(
-        self,
-        problem: Any,
-        working: Dict[str, List[str]],
-        assigned: Dict[str, str],
-        changed_letter: str,
-    ) -> set[str]:
-        if not self.mass_pruning:
-            return set()
-
-        logger.debug(
-            "Local mass pruning triggered by assignment %s",
-            changed_letter,
-        )
-        candidate_formula = problem.fpool
-        candidate_mass = self._compute_candidate_masses(candidate_formula)
-
-        # build mass index only for unassigned letters
-        mass_index = {
-            L: self._build_mass_index_for_letter(
-                working[L], candidate_mass
-            )
-            for L in working
-            if L not in assigned
-        }
-
-        changed_letters: set[str] = set()
-
-        for rx in problem.reactions:
-            letters = {t.letter for t in rx.lhs} | {t.letter for t in rx.rhs}
-            if changed_letter not in letters:
-                continue
-
-            pat = PatternDetector.detect(rx)
-            if not isinstance(pat, SingleSidePattern):
-                continue
-
-            updates = self._prune_mass_single_side(
-                pat, working, mass_index
-            )
-
-            for L, new_list in updates.items():
-                if L in assigned:
-                    continue  # freeze assigned letters
-
-                if len(new_list) < len(working.get(L, [])):
-                    logger.debug(
-                        "Local mass prune %s: %d → %d",
-                        L,
-                        len(working[L]),
-                        len(new_list),
-                    )
-                    working[L] = new_list
-                    mass_index[L] = self._build_mass_index_for_letter(
-                        new_list, candidate_mass
-                    )
-                    changed_letters.add(L)
-
-        return changed_letters
+        return working

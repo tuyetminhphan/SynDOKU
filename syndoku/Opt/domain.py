@@ -8,9 +8,6 @@ from typing import (
     Tuple,
     List,
     Iterator,
-    Optional,
-    MutableMapping,
-    Any,
 )
 
 from .problem import Problem

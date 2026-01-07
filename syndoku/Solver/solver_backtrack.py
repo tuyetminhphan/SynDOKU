@@ -57,11 +57,13 @@ class BacktrackSolver:
         use_range_pruning: bool = True,
         use_frequency: bool = True,
         use_mass_pruning: bool = True,
+        mass_decimals: int = 2,
     ) -> None:
         self.constraints: Tuple[Constraint, ...] = tuple(constraints)
         self.use_range_pruning: bool = bool(use_range_pruning)
         self.use_frequency: bool = bool(use_frequency)
         self.use_mass_pruning: bool = bool(use_mass_pruning)
+        self.mass_decimals: int = int(mass_decimals)
 
         # Consider constraints with names that suggest unary behaviour.
         self.unary_cons: List[Constraint] = [
@@ -98,9 +100,8 @@ class BacktrackSolver:
         domains: Dict[str, List[str]] = problem.domain()
 
         # Global domain pruning
-        pruner = DomainPruner(mass_pruning=self.use_mass_pruning)
-        domain_pruned = pruner.iterative_prune(problem)
-        domains = domain_pruned.as_dict()
+        pruner = DomainPruner(mass_pruning=self.use_mass_pruning, mass_decimals=self.mass_decimals)
+        domains = pruner.iterative_prune(problem)
 
         logger.info(
             "Initial domain sizes: %s",
@@ -248,6 +249,7 @@ class BacktrackSolver:
             """
             Inner recursive backtracking routine.
             """
+            nonlocal domains 
             nonlocal depth
             depth += 1
 
@@ -265,10 +267,11 @@ class BacktrackSolver:
                 len(domains[L]),
             )
             if L is None:
+                depth -= 1
                 return False
 
             # orig_domains stores original domains modified during forward-check
-            # orig_domains: Dict[str, List[str]] = {}
+
             for val in order_values(L):
                 logger.debug(
                     "%sTry %s = %s",
@@ -279,48 +282,15 @@ class BacktrackSolver:
 
                 assigned[L] = val
 
-                mass_orig_domains: Dict[str, List[str]] = {}
-
-                # incremental mass pruning after assignment
-                if self.use_mass_pruning:
-                    changed_letters = pruner.prune_mass_locally(
-                        problem=problem,
-                        working=domains,
-                        assigned=assigned,
-                        changed_letter=L,
-                    )
-                    if changed_letters:
-                        logger.debug(
-                            "%sMass pruning affected %s",
-                            "  " * (depth - 1),
-                            sorted(changed_letters),
-                        )
-                    # snapshot only affected letters
-                    for M in changed_letters:
-                        mass_orig_domains[M] = domains[M][:]
-
-                    if any(M not in assigned and not domains[M] for M in domains):
-                        logger.info(
-                            "%sWipe-out after mass pruning at %s = %s",
-                            "  " * (depth - 1),
-                            L,
-                            val,
-                        )
-                        for k, v in mass_orig_domains.items():
-                            domains[k] = v
-                        assigned.pop(L, None)
-                        continue
+                # snapshot domains
+                orig_domains = {M: domains[M][:] for M in letters}
 
                 # forward check: remove chosen value from other domains
-                orig_domains: Dict[str, List[str]] = {}
                 failed = False
-
                 for M in letters:
                     if M == L:
                         continue
                     if val in domains[M]:
-                        if M not in orig_domains:
-                            orig_domains[M] = domains[M][:]
                         domains[M] = [x for x in domains[M] if x != val]
                         if not domains[M]:
                             failed = True
@@ -334,14 +304,32 @@ class BacktrackSolver:
                         val,
                     )
                     # restore forward-check domains
-                    for k, v in orig_domains.items():
-                        domains[k] = v
-                    # restore mass-pruned domains
-                    for k, v in mass_orig_domains.items():
-                        domains[k] = v
+                    for M in letters:
+                        domains[M] = orig_domains[M]
                     assigned.pop(L, None)
                     continue
                 
+                # unified pattern + mass pruning
+                domains = pruner.iterative_prune(
+                    problem,
+                    domains=domains,
+                    assigned=assigned,
+                    max_iters=5,
+                )
+
+                # wipe-out check
+                if any(M not in assigned and not domains[M] for M in letters):
+                    logger.debug(
+                        "%sWipe-out after pruning at %s = %s",
+                        "  " * (depth - 1),
+                        L,
+                        val,
+                    )
+                    for M in letters:
+                        domains[M] = orig_domains[M]
+                    assigned.pop(L, None)
+                    continue
+
                 # Constraint checks + recursion
                 ok = True
                 for lhs_list, rhs_list, rx in expanded_rxs:
@@ -353,15 +341,8 @@ class BacktrackSolver:
                     # Fully instantiated reaction → run full global checks
                     if all(letter in assigned for letter in letters_in_rx):
                         if not check_full_reaction(rx):
-                            ok = False
-                            break
-                        continue  # nothing else to do for fully assigned reactions
-
-                    # Partially instantiated reaction → optionally run cheap range pruning
-                    if self.use_range_pruning:
-                        if not partial_ranges(lhs_list, rhs_list):
                             logger.debug(
-                                "%sRange prune failed in %s at %s = %s",
+                                "%sFull check failed in %s at %s = %s",
                                 "  " * (depth - 1),
                                 rx,
                                 L,
@@ -369,6 +350,19 @@ class BacktrackSolver:
                             )
                             ok = False
                             break
+                    else:
+                        # Partially instantiated reaction → optionally run cheap range pruning
+                        if self.use_range_pruning:
+                            if not partial_ranges(lhs_list, rhs_list):
+                                logger.debug(
+                                    "%sRange prune failed in %s at %s = %s",
+                                    "  " * (depth - 1),
+                                    rx,
+                                    L,
+                                    val,
+                                )
+                                ok = False
+                                break
 
                 if ok:
                     stop = recurse()
@@ -384,12 +378,8 @@ class BacktrackSolver:
                 )
 
                 # restore domains and unassign L for next candidate
-                for k, v in orig_domains.items():
-                    domains[k] = v
-
-                for k, v in mass_orig_domains.items():
-                    domains[k] = v
-
+                for M in letters:
+                    domains[M] = orig_domains[M]
                 assigned.pop(L, None)
 
             depth -= 1
@@ -398,9 +388,10 @@ class BacktrackSolver:
         recurse()
         elapsed = perf_counter() - start
         logger.info(
-            "Finished BacktrackSolver: %d solution(s) in %.3f s",
+            "Finished BacktrackSolver: %d solution(s) in %.3f s | Solutions: %s",
             len(solutions),
             elapsed,
+            solutions,
         )
         
         return SolveResult(
