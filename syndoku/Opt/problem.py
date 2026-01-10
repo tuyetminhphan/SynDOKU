@@ -1,10 +1,14 @@
 from __future__ import annotations
-from dataclasses import dataclass
-from typing import Dict, Tuple, Iterable, Optional
+
+import logging
+from dataclasses import dataclass, field
+from typing import Dict, Tuple, Iterable, Optional, FrozenSet, Any, List
 
 from ..Chem.formula import HillFormula
 from ..Chem.reaction import Reaction, ReactionNetwork
 from ..Chem.pool import FormulaPool, StructurePool
+
+logger = logging.getLogger("syndoku.problem")
 
 
 @dataclass
@@ -25,14 +29,78 @@ class Problem:
     fpool: Dict[str, HillFormula]
     spool: Dict[str, str]
     tpool: Dict[str, str]
+    symmetry_orbits: Tuple[FrozenSet[str], ...] = field(default_factory=tuple)
+
+    # Symmetry detection helpers
+    # ----------------------------
+    @staticmethod
+    def _detect_symmetry_orbits(
+        rxn_strings: Iterable[str],
+        *,
+        letters: Iterable[str],
+        include_rule: bool = False,
+        node_attr_keys: Tuple[str, ...] = ("kind",),
+        integer_ids: bool = False,
+        include_stoich: bool = True,
+        max_count: int = 5000,
+        timeout_sec: float = 10.0,
+    ) -> Tuple[FrozenSet[str], ...]:
+        """
+        Detect letter-orbits using SynKit CRN automorphism analysis.
+        Returns only orbits over `letters` (reaction-nodes are discarded).
+        """
+        letters_set = set(letters)
+
+        try:
+            # SynKit imports (based on your provided code)
+            from synkit.CRN.Hypergraph.conversion import rxns_to_hypergraph
+            from synkit.CRN.Topo.automorphism import detect_automorphisms
+        except Exception as e:
+            logger.warning("Symmetry detection disabled (cannot import synkit): %r", e)
+            return tuple()
+
+        try:
+            H = rxns_to_hypergraph(rxn_strings, parse_rule_from_suffix=False)
+            info: Dict[str, Any] = detect_automorphisms(
+                H,
+                include_rule=include_rule,
+                node_attr_keys=node_attr_keys,
+                integer_ids=integer_ids,
+                include_stoich=include_stoich,
+                max_count=max_count,
+                timeout_sec=timeout_sec,
+            )
+            raw_orbits = info.get("orbits", []) or []
+        except Exception as e:
+            logger.warning("Symmetry detection failed; returning no orbits: %r", e)
+            return tuple()
+
+        # Keep only letter-nodes and only non-trivial orbits (size>=2)
+        orbits_set = set()
+        for orb in raw_orbits:
+            try:
+                orb_letters = {x for x in orb if x in letters_set}
+            except Exception:
+                continue
+            if len(orb_letters) >= 2:
+                orbits_set.add(frozenset(orb_letters))
+
+        # Deterministic ordering: by smallest letter then size then lex tuple
+        def _key(o: FrozenSet[str]):
+            s = tuple(sorted(o))
+            return (s[0], len(s), s)
+
+        return tuple(sorted(orbits_set, key=_key))
 
     @staticmethod
     def parse(
+        *,
         reactions: Iterable[str],
         letters: Optional[Iterable[str]] = None,
         spool: Optional[Iterable[str]] = None,
         fpool: Optional[Iterable[str]] = None,
         tpool: Optional[Dict[str, str]] = None,
+        detect_symmetry: bool = True,
     ) -> "Problem":
         """
         Construct a Problem from pool (formula strings) and reactions (strings).
@@ -97,12 +165,26 @@ class Problem:
             # parse pool into Pool (expects Pool.parse to accept an iterable of strings)
             fpool_map = FormulaPool.parse(list(fpool))
 
+        symmetry_orbits: Tuple[FrozenSet[str], ...] = tuple()
+        if detect_symmetry:
+            symmetry_orbits = Problem._detect_symmetry_orbits(
+                reactions,
+                letters=inferred_letters,
+                include_rule=False,
+                node_attr_keys=("kind",),
+                integer_ids=False,
+                include_stoich=True,
+                max_count=5000,
+                timeout_sec=10.0,
+            )
+
         return Problem(
             letters=inferred_letters,
             reactions=rxns,
             fpool=fpool_map,
             spool=spool_map,
             tpool=tpool or {},
+            symmetry_orbits=symmetry_orbits,
         )
 
     def domain(self) -> "Domain":

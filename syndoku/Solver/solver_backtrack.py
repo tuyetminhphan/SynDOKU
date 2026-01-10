@@ -100,7 +100,9 @@ class BacktrackSolver:
         domains: Dict[str, List[str]] = problem.domain()
 
         # Global domain pruning
-        pruner = DomainPruner(mass_pruning=self.use_mass_pruning, mass_decimals=self.mass_decimals)
+        pruner = DomainPruner(
+            mass_pruning=self.use_mass_pruning, mass_decimals=self.mass_decimals
+        )
         domains = pruner.iterative_prune(problem)
 
         logger.info(
@@ -249,7 +251,7 @@ class BacktrackSolver:
             """
             Inner recursive backtracking routine.
             """
-            nonlocal domains 
+            nonlocal domains
             nonlocal depth
             depth += 1
 
@@ -308,7 +310,7 @@ class BacktrackSolver:
                         domains[M] = orig_domains[M]
                     assigned.pop(L, None)
                     continue
-                
+
                 # unified pattern + mass pruning
                 domains = pruner.iterative_prune(
                     problem,
@@ -393,7 +395,7 @@ class BacktrackSolver:
             elapsed,
             solutions,
         )
-        
+
         return SolveResult(
             solutions=solutions,
             elapsed_sec=elapsed,

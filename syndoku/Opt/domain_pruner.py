@@ -71,7 +71,9 @@ class FormulaAdapter:
         """
         if obj is None:
             return 0.0
-        if hasattr(obj, "monoisotopic_mass") and callable(getattr(obj, "monoisotopic_mass")):
+        if hasattr(obj, "monoisotopic_mass") and callable(
+            getattr(obj, "monoisotopic_mass")
+        ):
             return float(obj.monoisotopic_mass())
         raise TypeError("Formula object does not implement .monoisotopic_mass()")
 
@@ -108,9 +110,11 @@ def scale_counts(counts: Mapping[str, int], n: int) -> Dict[str, int]:
 
 # ---------------------------- Pattern detector -----------------------------
 
+
 @dataclass(frozen=True)
 class IsomerPattern:
     """Single-to-single with equal coefficients: ``a*A -> a*B``."""
+
     a: str
     b: str
     coeff: int = 1
@@ -119,6 +123,7 @@ class IsomerPattern:
 @dataclass(frozen=True)
 class OligomerPattern:
     """Oligomerization: ``n*X -> Y`` (or reverse), where ``n>1`` and ``X!=Y``."""
+
     monomer: str
     product: str
     multiplicity: int
@@ -136,6 +141,7 @@ class SingleSidePattern:
       - G -> 2H + I        => single_is_lhs=True,  single=('G',1), other=(('H',2),('I',1))
       - 2A -> 3B           => single_is_lhs=True,  single=('A',2), other=(('B',3),)
     """
+
     single_is_lhs: bool
     single: Tuple[str, int]
     other: Tuple[Tuple[str, int], ...]
@@ -144,6 +150,7 @@ class SingleSidePattern:
 @dataclass(frozen=True)
 class OtherPattern:
     """Fallback marker."""
+
     pass
 
 
@@ -238,6 +245,7 @@ class PatternDetector:
 
         return OtherPattern()
 
+
 # ---------------------------- Domain pruner -----------------------------
 
 
@@ -309,7 +317,9 @@ class DomainPruner:
 
         return letter_index, candidate_key
 
-    def _compute_candidate_masses(self, candidate_formula: Mapping[str, Any]) -> Dict[str, Optional[int]]:
+    def _compute_candidate_masses(
+        self, candidate_formula: Mapping[str, Any]
+    ) -> Dict[str, Optional[int]]:
         """
         Precompute quantized monoisotopic masses for all candidates.
 
@@ -389,7 +399,9 @@ class DomainPruner:
         return masses[0], masses[-1]
 
     @staticmethod
-    def _keep_leq(masses: List[int], ids: List[str], unknown: List[str], ub: int) -> List[str]:
+    def _keep_leq(
+        masses: List[int], ids: List[str], unknown: List[str], ub: int
+    ) -> List[str]:
         """
         Keep candidates with mass <= ub.
 
@@ -408,7 +420,9 @@ class DomainPruner:
         return ids[:j] + unknown
 
     @staticmethod
-    def _keep_geq(masses: List[int], ids: List[str], unknown: List[str], lb: int) -> List[str]:
+    def _keep_geq(
+        masses: List[int], ids: List[str], unknown: List[str], lb: int
+    ) -> List[str]:
         """
         Keep candidates with mass >= lb.
 
@@ -481,7 +495,9 @@ class DomainPruner:
         a_cands = working.get(a, [])
         b_cands = working.get(b, [])
 
-        common_keys = set(letter_index.get(a, {}).keys()) & set(letter_index.get(b, {}).keys())
+        common_keys = set(letter_index.get(a, {}).keys()) & set(
+            letter_index.get(b, {}).keys()
+        )
         new_a = [cid for cid in a_cands if candidate_key.get(cid) in common_keys]
         new_b = [cid for cid in b_cands if candidate_key.get(cid) in common_keys]
         return new_a, new_b
@@ -569,7 +585,7 @@ class DomainPruner:
 
         # (1) prune each other letter by upper bound from max(S)
         a_smax = a * int(s_max)
-        for (X, b) in pattern.other:
+        for X, b in pattern.other:
             b = int(b)
             if b <= 0:
                 continue
@@ -584,7 +600,7 @@ class DomainPruner:
         min_total: Optional[int] = 0
         max_total: Optional[int] = 0
 
-        for (X, b) in pattern.other:
+        for X, b in pattern.other:
             b = int(b)
             if b <= 0:
                 continue
@@ -611,7 +627,7 @@ class DomainPruner:
         # (3) range overlap for S if possible
         if min_total is not None and max_total is not None:
             lo = (min_total + a - 1) // a  # ceil
-            hi = max_total // a            # floor
+            hi = max_total // a  # floor
             new_s = self._keep_between(s_masses, s_ids, s_unknown, lo, hi)
 
         if len(new_s) < len(working.get(S, [])):
@@ -648,7 +664,9 @@ class DomainPruner:
         """
         # seed working domains
         if domains is None:
-            working: Dict[str, List[str]] = {k: list(v) for k, v in problem.domain().as_dict().items()}
+            working: Dict[str, List[str]] = {
+                k: list(v) for k, v in problem.domain().as_dict().items()
+            }
         else:
             working = {k: list(v) for k, v in domains.items()}
 

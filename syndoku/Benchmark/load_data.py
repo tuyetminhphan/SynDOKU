@@ -5,7 +5,7 @@ from syndoku.Opt.problem import Problem
 
 
 def from_json(
-    path: str, example_id: Optional[str] = None
+    path: str, example_id: Optional[str] = None, detect_symmetry: bool = True
 ) -> Tuple[Problem, Optional[Dict[str, str]]]:
     """
     Load a SynDOKU Problem from a JSON file that may contain one or many examples.
@@ -51,7 +51,12 @@ def from_json(
 
     # Problem
     problem = Problem.parse(
-        letters=letters, reactions=reactions, fpool=fpool, spool=spool, tpool=tpool
+        letters=letters,
+        reactions=reactions,
+        fpool=fpool,
+        spool=spool,
+        tpool=tpool,
+        detect_symmetry=detect_symmetry,
     )
 
     # Ground truth (optional)
