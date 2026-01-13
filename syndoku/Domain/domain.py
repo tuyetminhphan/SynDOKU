@@ -10,7 +10,7 @@ from typing import (
     Iterator,
 )
 
-from .problem import Problem
+from ..Opt.problem import Problem
 
 
 @dataclass

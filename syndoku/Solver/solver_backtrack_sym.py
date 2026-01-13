@@ -6,8 +6,8 @@ from typing import Dict, List, Sequence, Tuple, Optional
 from collections import Counter
 
 from .solver import SolveResult
-from ..Opt.domain import Domain
-from ..Opt.domain_pruner import DomainPruner
+from ..Domain.domain import Domain
+from ..Domain.domain_pruner import DomainPruner
 from ..Opt.letter_selector import LetterSelector
 from ..Opt.problem import Problem
 from ..Chem.reaction import Reaction, ReactionTerm
@@ -58,7 +58,7 @@ class BacktrackSolver:
         use_range_pruning: bool = True,
         use_frequency: bool = True,
         use_mass_pruning: bool = True,
-        mass_decimals: int = 2,
+        mass_decimals: int = 5,
         *,
         symmetry: Optional[SymmetryBreaking] = None,
         symmetry_enforce_orbit_order: bool = True,  # lex-leader orbit-order rule

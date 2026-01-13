@@ -2,7 +2,7 @@ import logging
 from typing import Dict, Set
 
 from .problem import Problem
-from .domain import Domain
+from ..Domain.domain import Domain
 from collections import Counter
 
 

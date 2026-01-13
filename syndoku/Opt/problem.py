@@ -194,7 +194,7 @@ class Problem:
         :return: New Domain instance with full domain per letter.
         :rtype: Domain
         """
-        from .domain import Domain
+        from ..Domain.domain import Domain
 
         return Domain.from_problem(self)
 
@@ -207,7 +207,7 @@ class Problem:
         :return: New Domain instance.
         :rtype: Domain
         """
-        from .domain import Domain
+        from ..Domain.domain import Domain
 
         return Domain.from_mapping(mapping)
 
