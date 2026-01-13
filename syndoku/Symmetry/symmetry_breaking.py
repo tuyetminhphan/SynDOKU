@@ -5,7 +5,7 @@ from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
 from .base import Assignment, Candidate, Domains, Letter, Orbit, _default_value_key
 from .orbits import OrbitBucketModel
-from .during_search import SBDSNoGoodStore
+from .nogood import SBDSNoGoodStore
 from .dominance import SBDDDominance
 
 
@@ -18,7 +18,7 @@ class SymmetryBreaking:
 
     - :class:`~.orbits.OrbitBucketModel` for orbit-invariant bucketing/logging
       and a shared :attr:`~.orbits.OrbitBucketModel.value_key`.
-    - :class:`~.during_search.SBDSNoGoodStore` for SBDS (Symmetry Breaking During
+    - :class:`~.nogood.SBDSNoGoodStore` for SBDS (Symmetry Breaking During
       Search) via learned no-goods.
     - :class:`~.dominance.SBDDDominance` for SBDD (Symmetry Breaking by Dominance
       Detection) via visited canonical states.
@@ -81,7 +81,7 @@ class SymmetryBreaking:
         This creates internal :class:`~.base.Orbit` objects, then instantiates:
 
         - :class:`~.orbits.OrbitBucketModel`
-        - :class:`~.during_search.SBDSNoGoodStore`
+        - :class:`~.nogood.SBDSNoGoodStore`
         - :class:`~.dominance.SBDDDominance`
 
         It also selects which orbits are eligible for orbit-order constraints

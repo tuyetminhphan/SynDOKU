@@ -1,6 +1,6 @@
 from .base import Orbit
 from .orbits import OrbitBucketModel
-from .during_search import SBDSNoGoodStore, NoGood
+from .nogood import SBDSNoGoodStore, NoGood
 from .dominance import SBDDDominance
 from .symmetry_breaking import SymmetryBreaking
 
