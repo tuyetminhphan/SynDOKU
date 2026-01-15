@@ -8,7 +8,7 @@ from collections import Counter, defaultdict
 
 import networkx as nx
 
-from syndoku.Opt.mass_index import (
+from syndoku.Domain.mass_index import (
     MassIndex,
     build_mass_index,
     compute_candidate_masses,
