@@ -7,6 +7,7 @@ from typing import Dict, Tuple, Iterable, Optional, FrozenSet, Any, List
 from ..Chem.formula import HillFormula
 from ..Chem.reaction import Reaction, ReactionNetwork
 from ..Chem.pool import FormulaPool, StructurePool
+from ..Topo.hasse import MassRelationGraph, MassPoset
 
 logger = logging.getLogger("syndoku.problem")
 
@@ -30,6 +31,7 @@ class Problem:
     spool: Dict[str, str]
     tpool: Dict[str, str]
     symmetry_orbits: Tuple[FrozenSet[str], ...] = field(default_factory=tuple)
+    mass_poset: Optional[MassPoset] = None
 
     # Symmetry detection helpers
     # ----------------------------
@@ -101,6 +103,7 @@ class Problem:
         fpool: Optional[Iterable[str]] = None,
         tpool: Optional[Dict[str, str]] = None,
         detect_symmetry: bool = True,
+        build_mass_poset: bool = True,
     ) -> "Problem":
         """
         Construct a Problem from pool (formula strings) and reactions (strings).
@@ -178,6 +181,12 @@ class Problem:
                 timeout_sec=10.0,
             )
 
+        mass_poset: Optional[MassPoset] = None
+        if build_mass_poset:
+            # Build from reaction structure
+            rel = MassRelationGraph.from_reactions(rxns)
+            mass_poset = rel.to_hasse()
+
         return Problem(
             letters=inferred_letters,
             reactions=rxns,
@@ -185,6 +194,7 @@ class Problem:
             spool=spool_map,
             tpool=tpool or {},
             symmetry_orbits=symmetry_orbits,
+            mass_poset=mass_poset,
         )
 
     def domain(self) -> "Domain":
