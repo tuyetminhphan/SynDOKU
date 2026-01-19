@@ -128,18 +128,41 @@ class Problem:
         :raises ValueError: if parsing yields no letters or if reactions reference
                             letters not present in the provided `letters`.
         """
+        logger.info("Parsing Problem instance")
+        logger.debug(
+            "parse options: detect_symmetry=%s, build_mass_poset=%s, "
+            "letters_provided=%s, spool_provided=%s, fpool_provided=%s",
+            detect_symmetry,
+            build_mass_poset,
+            letters is not None,
+            spool is not None,
+            fpool is not None,
+        )
         # parse reactions first
+        logger.info("Parsing reaction network")
         rxns = ReactionNetwork.from_str(reactions)
 
         # gather all referenced letters (set)
         referenced = rxns.species
+        logger.debug(
+            "Parsed %d reactions referencing %d species: %s",
+            len(rxns),
+            len(referenced),
+            sorted(referenced),
+        )
 
         if letters is None:
             # infer from referenced set and sort alphabetically
             inferred_letters = referenced
+            logger.info(
+                "No explicit letters provided; inferred %d letters",
+                len(inferred_letters),
+            )
         else:
             # validate provided letters (no duplicates)
             provided_seq = tuple(letters)
+            logger.debug("Validating provided letters: %s", provided_seq)
+
             if len(set(provided_seq)) != len(provided_seq):
                 raise ValueError("`letters` contains duplicate characters.")
 
@@ -159,17 +182,42 @@ class Problem:
             if not inferred_letters:
                 raise ValueError("No provided letters are referenced by the reactions.")
 
+            logger.info(
+                "Using %d validated letters after filtering: %s",
+                len(inferred_letters),
+                inferred_letters,
+            )
+
+        # Build pools
         if spool:
+            logger.info("Building structure pool from %d SMILES", len(spool))
             spool_map = StructurePool.s2h(list(spool), strict=True)
             fpool_map = spool_map.to_fpool(key="smiles")
+            logger.debug(
+                "Structure pool built: %d structures, %d formulas",
+                len(spool_map),
+                len(fpool_map),
+            )
 
         else:
             spool_map = {}
+            logger.info("Building formula pool")
             # parse pool into Pool (expects Pool.parse to accept an iterable of strings)
-            fpool_map = FormulaPool.parse(list(fpool))
+            if fpool is None:
+                logger.warning(
+                    "No spool or fpool provided; formula pool will be empty"
+                )
+                fpool_map = {}
+            else:
+                fpool_map = FormulaPool.parse(list(fpool))
+                logger.debug(
+                    "Formula pool built with %d entries", len(fpool_map)
+                )
 
+        # Symmetry detection
         symmetry_orbits: Tuple[FrozenSet[str], ...] = tuple()
         if detect_symmetry:
+            logger.info("Detecting symmetry orbits")
             symmetry_orbits = Problem._detect_symmetry_orbits(
                 reactions,
                 letters=inferred_letters,
@@ -180,13 +228,31 @@ class Problem:
                 max_count=5000,
                 timeout_sec=10.0,
             )
+            logger.debug(
+                "Detected %d symmetry orbits: %s",
+                len(symmetry_orbits),
+                symmetry_orbits,
+            )
+        else:
+            logger.info("Symmetry detection disabled")
 
+        # Mass poset construction
         mass_poset: Optional[MassPoset] = None
         if build_mass_poset:
-            # Build from reaction structure
+            logger.info("Building mass poset from reactions")
             rel = MassRelationGraph.from_reactions(rxns)
             mass_poset = rel.to_hasse()
+            logger.debug("Mass poset constructed")
+        else:
+            logger.info("Mass poset construction disabled")
 
+        # Final assembly
+        logger.info(
+            "Problem parsed successfully: %d letters, %d reactions, %d pool entries",
+            len(inferred_letters),
+            len(rxns),
+            len(fpool_map),
+        )
         return Problem(
             letters=inferred_letters,
             reactions=rxns,

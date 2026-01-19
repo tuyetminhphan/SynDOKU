@@ -54,12 +54,13 @@ class BacktrackSolver:
 
     def __init__(
         self,
+        *,
         constraints: Sequence[Constraint],
         use_range_pruning: bool = True,
         use_frequency: bool = True,
         use_mass_pruning: bool = True,
         mass_decimals: int = 5,
-        *,
+        use_symmetry_breaking: bool = True,
         symmetry: Optional[SymmetryBreaking] = None,
         symmetry_enforce_orbit_order: bool = True,  # lex-leader orbit-order rule
     ) -> None:
@@ -68,7 +69,7 @@ class BacktrackSolver:
         self.use_frequency: bool = bool(use_frequency)
         self.use_mass_pruning: bool = bool(use_mass_pruning)
         self.mass_decimals: int = int(mass_decimals)
-
+        self.use_symmetry_breaking: bool = bool(use_symmetry_breaking)
         self.symmetry: Optional[SymmetryBreaking] = symmetry
         self.symmetry_enforce_orbit_order: bool = bool(symmetry_enforce_orbit_order)
 
@@ -145,7 +146,7 @@ class BacktrackSolver:
 
         # initialize symmetry breaker (if user provided orbits)
         # Expect: problem.symmetry_orbits = [{"A","B"}, ...]  (letter-only)
-        if self.symmetry is None:
+        if self.use_symmetry_breaking and self.symmetry is None:
             maybe_orbits = getattr(problem, "symmetry_orbits", None)
             if maybe_orbits:
 
@@ -166,6 +167,10 @@ class BacktrackSolver:
                     require_equal_init_domains=True,  # prevents over-pruning
                 )
                 logger.info("Symmetry enabled with %d orbit(s).", len(maybe_orbits))
+
+        # If symmetry breaking is disabled, force symmetry=None so later checks are clean
+        if not self.use_symmetry_breaking:
+            self.symmetry = None
 
         # Precompute element counts per pool entry for cheap range pruning.
         pool_C = {n: problem.fpool[n].count("C") for n in pool_names}
@@ -410,17 +415,16 @@ class BacktrackSolver:
                             break
                     else:
                         # Partially instantiated reaction → optionally run cheap range pruning
-                        if self.use_range_pruning:
-                            if not partial_ranges(lhs_list, rhs_list):
-                                logger.debug(
-                                    "%sRange prune failed in %s at %s = %s",
-                                    "  " * (depth - 1),
-                                    rx,
-                                    L,
-                                    val,
-                                )
-                                ok = False
-                                break
+                        if self.use_range_pruning and not partial_ranges(lhs_list, rhs_list):
+                            logger.debug(
+                                "%sRange prune failed in %s at %s = %s",
+                                "  " * (depth - 1),
+                                rx,
+                                L,
+                                val,
+                            )
+                            ok = False
+                            break
 
                 if ok:
                     stop = recurse()
@@ -439,7 +443,7 @@ class BacktrackSolver:
                     if self.symmetry is not None:
                         self.symmetry.post_failure(assigned, focus_letter=L)
 
-                # NEW: dominance state is "done" after exploring this subtree
+                # dominance state is "done" after exploring this subtree
                 if self.symmetry is not None:
                     self.symmetry.mark_done(assigned)
 

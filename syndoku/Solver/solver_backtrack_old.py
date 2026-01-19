@@ -1,16 +1,21 @@
 from __future__ import annotations
+
+import logging
 from time import perf_counter
 from typing import Dict, List, Sequence, Tuple, Optional
 from collections import Counter
 
 from .solver import SolveResult
-from ..Opt.domain import Domain
-from ..Opt.domain_pruner import DomainPruner
+from ..Domain.domain import Domain
+from ..Domain.domain_pruner import DomainPruner
 from ..Opt.letter_selector import LetterSelector
 from ..Opt.problem import Problem
 from ..Chem.reaction import Reaction, ReactionTerm
-from ..Chem.template import Template, rxn2temp
+from ..Chem.template import rxn2temp
 from ..Constraint.base import Constraint
+from ..Symmetry import SymmetryBreaking
+
+logger = logging.getLogger("syndoku.backtrack")
 
 
 class BacktrackSolver:
@@ -95,10 +100,14 @@ class BacktrackSolver:
         # domains: letter -> list of candidate pool names
         domains: Dict[str, List[str]] = problem.domain()
 
-        # DomainPruner
-        pruner = DomainPruner(mass_pruning=self.use_mass_pruning)
-        domain_pruned = pruner.iterative_prune(problem)
-        domains = domain_pruned.as_dict()
+        # Initial domain: letter -> list of candidate pool names
+        domains: Dict[str, List[str]] = problem.domain()
+
+        # Global domain pruning
+        pruner = DomainPruner(
+            mass_pruning=self.use_mass_pruning,
+        )
+        domains = pruner.iterative_prune(problem)
 
         # Unary prefilter: apply unary-like constraints to each letter separately
         for L in letters:
