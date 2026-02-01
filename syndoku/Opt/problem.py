@@ -42,10 +42,11 @@ class Problem:
         letters: Iterable[str],
         include_rule: bool = False,
         node_attr_keys: Tuple[str, ...] = ("kind",),
+        edge_attr_keys: Iterable[str] = ("role", "stoich"),
         integer_ids: bool = False,
         include_stoich: bool = True,
-        max_count: int = 5000,
-        timeout_sec: float = 10.0,
+        max_depth: Optional[int] = None,
+        timeout_sec: Optional[float] = None,
     ) -> Tuple[FrozenSet[str], ...]:
         """
         Detect letter-orbits using SynKit CRN automorphism analysis.
@@ -56,20 +57,23 @@ class Problem:
         try:
             # SynKit imports (based on your provided code)
             from synkit.CRN.Hypergraph.conversion import rxns_to_hypergraph
-            from synkit.CRN.Topo.automorphism import detect_automorphisms
+            from synkit.CRN.Topo.canon import CRNCanonicalizer
         except Exception as e:
             logger.warning("Symmetry detection disabled (cannot import synkit): %r", e)
             return tuple()
 
         try:
             H = rxns_to_hypergraph(rxn_strings, parse_rule_from_suffix=False)
-            info: Dict[str, Any] = detect_automorphisms(
+            c = CRNCanonicalizer(
                 H,
                 include_rule=include_rule,
                 node_attr_keys=node_attr_keys,
+                edge_attr_keys=edge_attr_keys,
                 integer_ids=integer_ids,
-                include_stoich=include_stoich,
-                max_count=max_count,
+                include_stoich=include_stoich
+            )
+            info: Dict[str, Any] = c.summary(
+                max_depth=max_depth,
                 timeout_sec=timeout_sec,
             )
             raw_orbits = info.get("orbits", []) or []
@@ -223,10 +227,11 @@ class Problem:
                 letters=inferred_letters,
                 include_rule=False,
                 node_attr_keys=("kind",),
+                edge_attr_keys=("role", "stoich"),
                 integer_ids=False,
                 include_stoich=True,
-                max_count=5000,
-                timeout_sec=10.0,
+                max_depth=None,
+                timeout_sec=None,
             )
             logger.debug(
                 "Detected %d symmetry orbits: %s",
