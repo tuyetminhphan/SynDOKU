@@ -3,7 +3,6 @@ from __future__ import annotations
 import logging
 from time import perf_counter
 from typing import Dict, List, Sequence, Tuple, Optional
-from collections import Counter
 
 from .solver import SolveResult
 from ..Domain.domain import Domain
@@ -41,6 +40,11 @@ class BacktrackSolver:
       minimum/maximum possible atom counts for partially assigned reactions.
       If the C/H ranges for LHS and RHS cannot overlap, the partial
       assignment is pruned early.
+    - Optional symmetry breaking:
+        * SBDS no-good learning (use_symmetry_no_good)
+        * SBDD dominance pruning (use_symmetry_dominance)
+        * Lex-leader / orbit-order pruning (use_symmetry_lex_leader)
+    - Optional poset pruning: uses a partial order on mass to prune domains.
 
     :param constraints: Sequence of Constraint objects to enforce. Constraints
         whose `name` attribute contains any of the tags 'required', 'chx', are
@@ -61,8 +65,9 @@ class BacktrackSolver:
         use_frequency: bool = True,
         use_mass_pruning: bool = True,
         mass_decimals: int = 5,
-        symmetry: Optional[SymmetryBreaking] = None,
-        symmetry_enforce_orbit_order: bool = True,  # lex-leader orbit-order rule
+        use_symmetry_no_good: bool = True,      # SBDS
+        use_symmetry_dominance: bool = True,    # SBDD
+        use_symmetry_lex_leader: bool = True,   # orbit-order / lex-leader
         use_poset_pruning: bool = True,
         poset_max_iters: int = 3,
     ) -> None:
@@ -71,9 +76,10 @@ class BacktrackSolver:
         self.use_frequency: bool = bool(use_frequency)
         self.use_mass_pruning: bool = bool(use_mass_pruning)
         self.mass_decimals: int = int(mass_decimals)
-
-        self.symmetry: Optional[SymmetryBreaking] = symmetry
-        self.symmetry_enforce_orbit_order: bool = bool(symmetry_enforce_orbit_order)
+        self.use_symmetry_no_good: bool = bool(use_symmetry_no_good)
+        self.use_symmetry_dominance: bool = bool(use_symmetry_dominance)
+        self.use_symmetry_lex_leader: bool = bool(use_symmetry_lex_leader)
+        self.symmetry: Optional[SymmetryBreaking] = None
         self.use_poset_pruning: bool = bool(use_poset_pruning)
         self.poset_max_iters: int = int(poset_max_iters)
 
@@ -118,7 +124,7 @@ class BacktrackSolver:
         domains = pruner.iterative_prune(problem)
         logger.info("Initial domain sizes after mass pruning: %s", {L: len(domains[L]) for L in letters})
 
-        # -------------------- NEW: poset pruning init --------------------
+        # poset pruning
         poset_pruner: Optional[PartialOrderPruner] = None
         if self.use_poset_pruning and getattr(problem, "mass_poset", None) is not None:
             poset_pruner = PartialOrderPruner(
@@ -132,12 +138,6 @@ class BacktrackSolver:
                 max_iters=self.poset_max_iters,
             )
             logger.info("Initial domain sizes after poset pruning: %s", {L: len(domains[L]) for L in letters})
-        # ---------------------------------------------------------------
-
-        # logger.info(
-        #     "Initial domain sizes: %s",
-        #     {L: len(domains[L]) for L in letters},
-        # )
 
         # Unary prefilter: apply unary-like constraints to each letter separately
         for L in letters:
@@ -167,7 +167,13 @@ class BacktrackSolver:
 
         # initialize symmetry breaker (if user provided orbits)
         # Expect: problem.symmetry_orbits = [{"A","B"}, ...]  (letter-only)
-        if self.symmetry is None:
+        symmetry_enabled = (
+            self.use_symmetry_no_good
+            or self.use_symmetry_dominance
+            or self.use_symmetry_lex_leader
+        )
+
+        if symmetry_enabled:
             maybe_orbits = getattr(problem, "symmetry_orbits", None)
             if maybe_orbits:
 
@@ -182,12 +188,18 @@ class BacktrackSolver:
                     maybe_orbits,
                     domains_at_init=domains,  # safety gate
                     value_key=value_key,
-                    enforce_orbit_order=self.symmetry_enforce_orbit_order,
-                    sbds_enabled=True,
-                    sbdd_enabled=True,
+                    enforce_orbit_order=self.use_symmetry_lex_leader,
+                    sbds_enabled=self.use_symmetry_no_good,
+                    sbdd_enabled=self.use_symmetry_dominance,
                     require_equal_init_domains=True,  # prevents over-pruning
                 )
-                logger.info("Symmetry enabled with %d orbit(s).", len(maybe_orbits))
+                logger.info(
+                    "Symmetry enabled with %d orbit(s) | SBDS=%s SBDD=%s LEX=%s",
+                    len(maybe_orbits),
+                    self.use_symmetry_no_good,
+                    self.use_symmetry_dominance,
+                    self.use_symmetry_lex_leader,
+                )
 
         # Precompute element counts per pool entry for cheap range pruning.
         pool_C = {n: problem.fpool[n].count("C") for n in pool_names}
@@ -371,7 +383,8 @@ class BacktrackSolver:
                 # symmetry pre-branch pruning: SBDS nogoods, orbit-order, SBDD dominance
                 if self.symmetry is not None:
                     if not self.symmetry.pre_branch(domains, assigned, focus_letter=L):
-                        self.symmetry.post_failure(assigned, focus_letter=L)
+                        if self.use_symmetry_no_good:
+                            self.symmetry.post_failure(assigned, focus_letter=L)
                         for M in letters:
                             domains[M] = orig_domains[M]
                         assigned.pop(L, None)
@@ -379,7 +392,8 @@ class BacktrackSolver:
 
                     # wipe-out after symmetry orbit-order pruning
                     if any(M not in assigned and not domains[M] for M in letters):
-                        self.symmetry.post_failure(assigned, focus_letter=L)
+                        if self.use_symmetry_no_good:
+                            self.symmetry.post_failure(assigned, focus_letter=L)
                         for M in letters:
                             domains[M] = orig_domains[M]
                         assigned.pop(L, None)
@@ -393,7 +407,7 @@ class BacktrackSolver:
                     max_iters=5,
                 )
 
-                # -------------------- NEW: poset pruning in-branch --------------------
+                # poset pruning in-branch
                 if poset_pruner is not None:
                     domains = poset_pruner.iterative_prune(
                         problem,
@@ -401,10 +415,9 @@ class BacktrackSolver:
                         assigned=assigned,
                         max_iters=self.poset_max_iters,
                     )
-                # ---------------------------------------------------------------------
 
                 # optional: re-apply orbit-order pruning after domain tightening
-                if self.symmetry is not None and self.symmetry.enforce_orbit_order:
+                if self.symmetry is not None and self.use_symmetry_lex_leader:
                     self.symmetry.forward_prune_orbit_order(domains, assigned)
 
                 # wipe-out check
@@ -468,11 +481,11 @@ class BacktrackSolver:
                         val,
                     )
                     # learn symmetric nogood for failing branch
-                    if self.symmetry is not None:
+                    if self.symmetry is not None and self.use_symmetry_no_good:
                         self.symmetry.post_failure(assigned, focus_letter=L)
 
-                # NEW: dominance state is "done" after exploring this subtree
-                if self.symmetry is not None:
+                # dominance state is "done" after exploring this subtree
+                if self.symmetry is not None and self.use_symmetry_dominance:
                     self.symmetry.mark_done(assigned)
 
                 # restore domains and unassign L for next candidate
@@ -492,14 +505,6 @@ class BacktrackSolver:
             solutions,
         )
 
-        # return SolveResult(
-        #     solutions=solutions,
-        #     elapsed_sec=elapsed,
-        #     backend="backtrack",
-        #     info={
-        #         "count": len(solutions)
-        #         "orbits": self.symmetry.bucket.orbits},
-        # )
         info = {"solution_count": len(solutions)}
         if self.symmetry is not None:
             info["orbits_count"] = len(self.symmetry.bucket.orbits)

@@ -92,13 +92,13 @@ class ExhaustiveSolver:
         :rtype: SolveResult
         """
         start = perf_counter()
-        pool_names = tuple(problem.pool.keys())
+        pool_names = tuple(problem.fpool.keys())
         letters = tuple(problem.letters)
         solutions: List[Dict[str, str]] = []
 
         for perm in permutations(pool_names, len(letters)):
             assign = {L: perm[i] for i, L in enumerate(letters)}
-            mapping = {L: problem.pool[assign[L]] for L in letters}
+            mapping = {L: problem.fpool[assign[L]] for L in letters}
             ok = True
             for rxn in problem.reactions:
                 if not self._passes_constraints(rxn, mapping):
