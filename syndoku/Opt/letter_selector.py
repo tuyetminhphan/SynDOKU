@@ -86,8 +86,8 @@ class LetterSelector:
             # conv = self._convergence.get(letter, 0)
             freq = self._freq.get(letter, 0) if self._use_frequency else 0
 
-            # key = (dom_size, -conv, -freq, letter)
-            key = (-freq, dom_size, letter)
+            key = (dom_size, -freq, letter)
+            # key = (-freq, dom_size, letter)
             scored.append((key, letter))
 
             logger.debug(
