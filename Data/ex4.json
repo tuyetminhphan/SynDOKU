@@ -1,0 +1,38 @@
+{
+    "meta": {
+        "name": "Data/ex4",
+        "version": 1
+    },
+    "examples": [
+        {
+            "spool": [
+                "C#C",
+                "[H][H]",
+                "C=C",
+                "O",
+                "CCO",
+                "Cl",
+                "CCCl"
+            ],
+            "reactions": [
+                "A+B>>C",
+                "C+D>>E",
+                "E+F>>G+D"
+            ],
+            "tpool": {
+                "r1": "[C:1]#[C:2].[H:3][H:4]>>[C:1]([H:3])=[C:2][H:4]",
+                "r2": "[C:1]=[C:2].[H:3][OH:4]>>[C:1]([H:3])[C:2][OH:4]",
+                "r3": "[C:1][OH:2].[H:3][Cl:4]>>[C:1][Cl:4].[H:3][OH:2]"
+            },
+            "ground_truth": {
+                "A": "C#C",
+                "B": "[H][H]",
+                "C": "C=C",
+                "D": "O",
+                "E": "CCO",
+                "F": "Cl",
+                "G": "CCCl"
+            }
+        }
+    ]
+}

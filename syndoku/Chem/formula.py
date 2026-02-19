@@ -248,18 +248,28 @@ class HillFormula:
                 mol
             )  # RDKit returns Hill-order string
             hf_comp = HillFormula.parse(rdkit_formula)
+            # net formal charge (captures [O-], [N+], etc.)
+            # Chem.GetFormalCharge exists in RDKit; fallback is atom-sum just in case.
+            try:
+                q = int(Chem.GetFormalCharge(mol))
+            except Exception:
+                q = int(sum(a.GetFormalCharge() for a in mol.GetAtoms()))
+
+            hf_comp = HillFormula(elements=hf_comp.elements, charge=(q if q != 0 else None))
             per_component_hfs.append(hf_comp)
 
         if not sum_comp:
             return per_component_hfs
 
-        # sum element counts across components
-        total: Dict[str, int] = {}
+        # sum element counts + charges across components
+        total_el: Dict[str, int] = {}
+        total_q = 0
         for hf in per_component_hfs:
-            for el, cnt in hf.to_dict().items():
-                total[el] = total.get(el, 0) + cnt
+            for el, cnt in hf.elements.items():
+                total_el[el] = total_el.get(el, 0) + cnt
+            total_q += int(hf.charge or 0)
 
-        return HillFormula(elements=total, charge=None)
+        return HillFormula(elements=total_el, charge=(total_q if total_q != 0 else None))
 
     @staticmethod
     def s2h(smiles: str, sum_comp: bool = True) -> Union[str, List[str]]:
@@ -282,7 +292,7 @@ class HillFormula:
     # DBE, hydrocarbon checks
     # -------------------------
     @property
-    def dbe(self) -> int:
+    def dbe(self) -> float:
         """
         Compute Double Bond Equivalent (DBE) / degree of unsaturation.
 
@@ -441,8 +451,36 @@ def _parse_formula_component(s: str) -> Dict[str, int]:
         raise ValueError("Unbalanced parentheses in formula")
     return stack[0]
 
+def dbe(formula: HillFormula) -> float:
+    """
+    Generalized DBE computation (charge-aware).
 
-def dbe(formula: HillFormula) -> int:
+    DBE = (2C + 2 + N + P - H - X - q) / 2
+      - C: carbon count
+      - H: hydrogen count
+      - X: halogens (F,Cl,Br,I)
+      - N: nitrogen count
+      - P: phosphorus count
+      - q: net charge (e.g., -1 for an anion)
+
+    Returns float because charged species can, in principle, yield half-integers.
+    """
+    C = formula.count("C")
+    H = formula.count("H")
+    N = formula.count("N")
+    P = formula.count("P")
+    X = sum(formula.count(x) for x in HALOGENS)
+    q = int(formula.charge or 0)
+
+    val = (2 * C + 2 + N + P - H - X - q) / 2.0
+
+    # clean up tiny fp noise (e.g., 5.0000000002)
+    if abs(val - round(val)) < 1e-9:
+        return float(int(round(val)))
+    return val
+
+
+def dbe_old(formula: HillFormula) -> int:
     """
     Generalized DBE computation.
 
