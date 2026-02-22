@@ -6217,12 +6217,12 @@
 "id":"CYTBD",
 "name":"Cytochrome oxidase bd (ubiquinol-8: 2 protons)",
 "metabolites":{
-"h2o_c":1.0,
-"h_c":-2.0,
-"h_e":2.0,
-"o2_c":-0.5,
-"q8_c":1.0,
-"q8h2_c":-1.0
+"h2o_c":2.0,
+"h_c":-4.0,
+"h_e":4.0,
+"o2_c":1,
+"q8_c":2.0,
+"q8h2_c":-2.0
 },
 "lower_bound":0.0,
 "upper_bound":1000.0,
