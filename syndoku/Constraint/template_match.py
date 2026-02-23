@@ -47,25 +47,43 @@ class TemplateMatch(Constraint):
         if not templates:
             return False
 
+        # If any letter in the reaction is unassigned -> non-restrictive
+        # (guard in case caller passes partial assignments)
+        for term in (*reaction.lhs, *reaction.rhs):
+            if term.letter not in assignment:
+                return True
+
         exp_rsmi = self._exp_rsmi(reaction, assignment)
         lhs_substrate = exp_rsmi.split(">>", 1)[0]
 
-        synreactor_kwargs = dict(
+        base_kwargs = dict(
             invert=False,
-            explicit_h=True,
             strategy="bt",
             automorphism=False,
         )
-        if kwargs:
-            synreactor_kwargs.update(kwargs)
+
+        # If caller explicitly provides explicit_h / implicit_temp, honor that single config.
+        caller_overrides_h = ("explicit_h" in kwargs) or ("implicit_temp" in kwargs)
+
+        if caller_overrides_h:
+            configs = [dict(base_kwargs, **kwargs)]
+        else:
+            configs = [
+                dict(base_kwargs, explicit_h=True,  implicit_temp=False, **kwargs),
+                dict(base_kwargs, explicit_h=False, implicit_temp=True,  **kwargs),
+            ]
+
 
         for tmpl in templates:
-            reactor = SynReactor(
-                substrate=lhs_substrate, template=tmpl.smirks, **synreactor_kwargs
-            )
-            for rsmi in reactor.smarts_list:
-                if self._equiv(exp_rsmi, rsmi):
-                    return True
+            for synreactor_kwargs in configs:
+                reactor = SynReactor(
+                    substrate=lhs_substrate, 
+                    template=tmpl.smirks, 
+                    **synreactor_kwargs
+                )
+                for rsmi in reactor.smarts_list:
+                    if self._equiv(exp_rsmi, rsmi):
+                        return True
 
         return False
 

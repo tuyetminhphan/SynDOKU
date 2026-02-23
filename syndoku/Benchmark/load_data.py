@@ -2,6 +2,7 @@ from __future__ import annotations
 import json
 from typing import Dict, Tuple, Optional
 from syndoku.Opt.problem import Problem
+from syndoku.Benchmark.make_abs import AbstractedNetwork
 
 
 def from_json(
@@ -63,3 +64,24 @@ def from_json(
     gt = example.get("ground_truth")
 
     return problem, gt
+
+def from_abstract(
+    net: "AbstractedNetwork",
+    *,
+    detect_symmetry: bool = False,
+    build_mass_poset: bool = False,
+) -> "Problem":
+    """
+    Convert your AbstractedNetwork (spool: List[SMILES], reactions: List[str], tpool: Dict)
+    into a Problem instance.
+
+    - Uses Problem.parse(..., spool=net.spool, reactions=net.reactions, tpool=net.tpool)
+    - This automatically builds fpool from spool (StructurePool.s2h -> to_fpool(key="smiles"))
+    """
+    return Problem.parse(
+        reactions=net.reactions,
+        spool=net.spool,
+        tpool=net.tpool,
+        detect_symmetry=detect_symmetry,
+        build_mass_poset=build_mass_poset,
+    )
