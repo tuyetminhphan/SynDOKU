@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import Dict, List, Tuple, Optional, Any
+from typing import Dict, List, Tuple, Optional, Any, Iterable
 import json
 
 
@@ -69,6 +69,28 @@ def process_reactions(reaction_list):
             
     return final_reactions
 
+def _iter_reaction_records(data: Dict[str, Any]) -> Iterable[Tuple[Dict[str, Any], str]]:
+    """
+    Yield (reaction_record, module_id_label).
+
+    Supports:
+      - module-like dict: {"reactions":[...]}
+      - pathway-like dict: {"by_module": {"M00001": {"reactions":[...]}, ...}}
+    """
+    if not data:
+        return
+
+    # Pathway style
+    by_module = data.get("by_module")
+    if isinstance(by_module, dict):
+        for mid, block in by_module.items():
+            for r in (block.get("reactions", []) or []):
+                yield r, str(mid)
+        return
+
+    # Module style
+    for r in (data.get("reactions", []) or []):
+        yield r, ""
 
 def _extract_rxn_and_temp(
     full_reactions: Optional[List[str]] = None,
@@ -76,6 +98,7 @@ def _extract_rxn_and_temp(
     data: Optional[Dict[str, Any]] = None,
     tpool: Optional[Dict[str, str]] = None,
     drop_missing_smiles_reactions: bool = True,
+    prefix_module_in_rid: bool = True,
 ) -> Tuple[List[str], Dict[str, str]]:
     """
     Returns (rxns, tpool).
@@ -83,28 +106,38 @@ def _extract_rxn_and_temp(
     - If full_reactions is provided:
         * rxns = full_reactions
         * tpool = provided tpool if given else {}
-    - Else if data is provided (KEGG-style dict):
-        * rxns are pulled from data["reactions"][*]["smiles"] (or "reaction"/"rxn_smiles" fallback)
-        * tpool maps reaction_id -> template/rule from data["reactions"][*]["rule"] (or "template"/"smirks" fallback)
-          Reaction id key: "id" if present else "kegg_id"
-        * If an external tpool is provided too, it overrides/extends the extracted one.
+    - Else if data is provided:
+        * module dict: pull from data["reactions"]
+        * pathway dict: pull from each block in data["by_module"][mid]["reactions"]
+
+    Reaction SMILES keys tried:
+        "smiles" | "reaction" | "rxn_smiles"
+
+    Template/rule keys tried:
+        "rule" | "template" | "smirks"
+
+    Reaction id keys tried:
+        "id" | "kegg_id"
+
+    For pathway data:
+        if prefix_module_in_rid=True, reaction IDs are "M00001:R00200" to avoid collisions.
     """
     full_reactions = full_reactions or []
-    tpool = dict(tpool or {}) 
+    out_tpool = dict(tpool or {})
 
     # Case 1: direct list provided
     if full_reactions:
-        return full_reactions, tpool
+        return full_reactions, out_tpool
 
     # Case 2: no data
     if not data:
-        return [], tpool
+        return [], out_tpool
 
     rxns: List[str] = []
     extracted_tpool: Dict[str, str] = {}
 
-    for r in data.get("reactions", []) or []:
-        rid = r.get("id") or r.get("kegg_id")
+    for r, mid in _iter_reaction_records(data):
+        rid_raw = r.get("id") or r.get("kegg_id")
         rsmi = r.get("smiles") or r.get("reaction") or r.get("rxn_smiles")
         temp = r.get("rule") or r.get("template") or r.get("smirks")
 
@@ -115,11 +148,14 @@ def _extract_rxn_and_temp(
 
         rxns.append(rsmi)
 
-        if rid is not None and temp is not None:
-            extracted_tpool[str(rid)] = str(temp)
+        if rid_raw is not None and temp is not None:
+            rid = str(rid_raw)
+            if mid and prefix_module_in_rid:
+                rid = f"{mid}:{rid}"
+            extracted_tpool[rid] = str(temp)
 
     # External tpool overrides/extends extracted one
-    extracted_tpool.update(tpool)
+    extracted_tpool.update(out_tpool)
     return rxns, extracted_tpool
 
 
@@ -145,14 +181,17 @@ def abstract_reactions(
     order: str = "appearance",   # "appearance" | "sorted"
     reactant_join: str = "+",
     product_join: str = "+",
+    prefix_module_in_rid: bool = True,
     save_as: Optional[str] = "data",
 ) -> AbstractedNetwork:
     """
     Convert full reaction SMILES (molecules) into abstract-letter reactions.
 
-    You can provide either:
+    Provide either:
       - full_reactions: List[str] of rxn SMILES "A.B>>C.D" (+ optional tpool)
-      - OR data: dict with {"reactions":[{"smiles": "...>>...", "rule": "...", "kegg_id": "Rxxxx"}, ...], ...}
+      - OR data:
+          * module-like dict with {"reactions":[{"smiles": "...>>...", "rule": "...", "id": ...}, ...], ...}
+          * pathway-like dict with {"by_module": {"M00001": {"reactions":[{"kegg_id":..., "smiles":..., "rule":...}, ...]}, ...}}
 
     Returns:
       - spool: unique molecule pool (strings)
@@ -162,11 +201,12 @@ def abstract_reactions(
       - mol_to_letter: molecule string -> letter
     """
     # unpack (rxns, tpool)
-    full_reactions, tpool = _extract_rxn_and_temp(
+    full_reactions, tpool_out = _extract_rxn_and_temp(
         full_reactions,
         data=data,
         tpool=tpool,
         drop_missing_smiles_reactions=drop_missing_smiles_reactions,
+        prefix_module_in_rid=prefix_module_in_rid,
     )
 
     # 1) parse all reactions
@@ -214,20 +254,19 @@ def abstract_reactions(
                 {
                     "spool": spool,
                     "reactions": abstracted,
-                    "tpool": tpool or {},
+                    "tpool": tpool_out or {},
                     "ground_truth": ground_truth,
                 }
             ],
         }
-        with open(f"{save_as}", "w", encoding="utf-8") as f:
+        with open(save_as, "w", encoding="utf-8") as f:
             json.dump(output_json, f, indent=4)
 
     return AbstractedNetwork(
         spool=spool,
         reactions=abstracted,
-        tpool=tpool or {},
+        tpool=tpool_out or {},
         ground_truth=ground_truth,
         mol_to_letter=mol_to_letter,
     )
-
     

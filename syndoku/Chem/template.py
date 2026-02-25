@@ -1,22 +1,7 @@
 from dataclasses import dataclass
 from typing import Iterable, Tuple, List, Dict
 from collections import defaultdict
-from .reaction import Reaction
-
-
-@dataclass(frozen=True)
-class ReactionTerm:
-    """
-    Stoichiometric term: coefficient x letter (e.g., '2A').
-
-    :param coeff: Positive integer coefficient.
-    :type coeff: int
-    :param letter: Single uppercase species label, e.g., 'A'.
-    :type letter: str
-    """
-
-    coeff: int
-    letter: str
+from .reaction import Reaction, ReactionTerm
 
 
 @dataclass(frozen=True)
@@ -89,22 +74,48 @@ class Template:
 def rxn2temp(
     reactions: Iterable[Reaction],
     tpool: Dict[str, str],
+    *,
+    relaxed: bool = True
 ) -> Dict[Reaction, List[str]]:
     """
-    Map each Reaction to the list of template IDs whose arity matches.
+    Map each Reaction to applicable template IDs using either:
 
-    :param reactions: List of Reaction objects.
-    :param tpool: Mapping from template ID -> SMIRKS string.
-    :return: Mapping from Reaction -> list of applicable template IDs.
+    - strict arity match (relaxed=False):
+        arity(τ) == arity(r)
+      where arity is counted by dot-separated components on both sides.
+
+    - relaxed arity compatibility (relaxed=True):
+        n_L(τ) >= n_L(r)  and  n_R(τ) == n_R(r)
+      where:
+        * n_L(τ), n_R(τ): dot-separated components in template SMIRKS
+        * n_L(r), n_R(r): expanded stoichiometric molecule-terms in reaction
     """
-    # Build an index from (n_lhs, n_rhs) -> [template_ids]
-    arity_index: Dict[Tuple[int, int], List[str]] = defaultdict(list)
-    for tid, smirks in tpool.items():
-        tmpl = Template.from_smirks(tid, smirks)
-        arity_index[tmpl.arity].append(tmpl)
+    # Parse templates once
+    templates = [Template.from_smirks(tid, smirks) for tid, smirks in tpool.items()]
+
+    if not relaxed:
+        # ----- Old / strict method -----
+        # Index: (n_L(τ), n_R(τ)) -> [Template]
+        arity_index: Dict[Tuple[int, int], List[Template]] = defaultdict(list)
+        for tmpl in templates:
+            arity_index[tmpl.arity].append(tmpl)
+
+        mapping: Dict[Reaction, List[str]] = {}
+        for rxn in reactions:
+            mapping[rxn] = arity_index.get(rxn.arity, [])
+
+        return mapping
+
+    # ----- Relaxed method -----
+    # Index by RHS arity since n_R must match exactly
+    rhs_index: Dict[int, List[Template]] = defaultdict(list)
+    for tmpl in templates:
+        rhs_index[tmpl.n_products].append(tmpl)
 
     mapping: Dict[Reaction, List[str]] = {}
     for rxn in reactions:
-        mapping[rxn] = arity_index.get(rxn.arity, [])
+        n_l, n_r = rxn.arity
+        candidates = rhs_index.get(n_r, [])
+        mapping[rxn] = [t for t in candidates if t.n_reactants >= n_l]
 
     return mapping

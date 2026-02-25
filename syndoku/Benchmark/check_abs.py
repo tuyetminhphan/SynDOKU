@@ -25,32 +25,66 @@ def formula_assignment_from_abstract(net: "AbstractedNetwork") -> Dict[str, Hill
         out[letter] = HillFormula.from_smiles(smiles, sum_comp=True)
     return out
 
-
 def smiles_assignment_from_abstract(net: "AbstractedNetwork") -> Dict[str, str]:
     """Build assignment letter -> SMILES from AbstractedNetwork.ground_truth."""
     return dict(net.ground_truth or {})
+
+# reconstruct reaction SMILES from abstract reaction + ground truth
+def _rxn_to_rsmi_from_ground_truth(
+    rxn: Reaction,
+    ground_truth: Mapping[str, str],
+    *,
+    mol_join: str = ".",
+) -> str:
+    """
+    Reconstruct reaction SMILES like "A.B>>C.D" from an abstract Reaction object
+    and a ground-truth mapping {letter -> smiles}.
+
+    Expands stoichiometric coefficients (e.g., 2A -> "smilesA.smilesA").
+    """
+    def expand_side(terms) -> List[str]:
+        out: List[str] = []
+        for t in terms:
+            smi = ground_truth.get(t.letter)
+            if smi is None:
+                raise KeyError(f"Missing ground-truth SMILES for letter '{t.letter}'")
+            out.extend([smi] * int(t.coeff))
+        return out
+
+    left = mol_join.join(expand_side(rxn.lhs))
+    right = mol_join.join(expand_side(rxn.rhs))
+    return f"{left}>>{right}"
 
 
 def check_atom_conservation_abstract(
     net: "AbstractedNetwork",
     *,
     assignment: Optional[Mapping[str, HillFormula]] = None,
-) -> Dict[str, bool]:
+    return_rsmi: bool = False,
+) -> Tuple[Dict[str, bool], List[str]]:
     """
-    Returns {reaction_str: bool} for each abstract reaction like 'A+B>>C+D'.
+    Returns (result, not_pass) for each abstract reaction.
 
-    Uses your existing AtomBalance constraint.
+    If return_rsmi=True:
+      - keys in result and entries in not_pass are reconstructed reaction SMILES
+        using net.ground_truth (letter->SMILES), e.g. "O.O=C>>..."
+    Else:
+      - keys are str(rxn) (Reaction(...)) and not_pass contains those strings.
     """
     prob = from_abstract(net, detect_symmetry=False, build_mass_poset=False)
     assign = dict(assignment) if assignment is not None else formula_assignment_from_abstract(net)
     ab = AtomBalance()
 
-    result = {str(rxn): ab.check(rxn, assign) for rxn in prob.reactions}
+    gt = net.ground_truth or {}
+    result: Dict[str, bool] = {}
+    not_pass: List[str] = []
 
-    not_pass = []
-    for rxn, res in result.items():
-        if not res:
-            not_pass.append(rxn)
+    for rxn in prob.reactions:
+        ok = ab.check(rxn, assign)
+        key = _rxn_to_rsmi_from_ground_truth(rxn, gt) if return_rsmi else str(rxn)
+        result[key] = ok
+        if not ok:
+            not_pass.append(key)
 
     return result, not_pass
 
@@ -59,25 +93,31 @@ def check_dbe_identity_abstract(
     net: "AbstractedNetwork",
     *,
     assignment: Optional[Mapping[str, HillFormula]] = None,
-) -> Dict[str, bool]:
+    return_rsmi: bool = False,
+) -> Tuple[Dict[str, bool], List[str]]:
     """
-    Returns {reaction_str: bool} for each abstract reaction.
+    Returns (result, not_pass) for each abstract reaction.
 
-    Uses your existing DBEIdentity constraint.
+    If return_rsmi=True:
+      - keys in result and entries in not_pass are reconstructed reaction SMILES
+        using net.ground_truth (letter->SMILES).
     """
     prob = from_abstract(net, detect_symmetry=False, build_mass_poset=False)
     assign = dict(assignment) if assignment is not None else formula_assignment_from_abstract(net)
     dbe_c = DBEIdentity()
 
-    result = {str(rxn): dbe_c.check(rxn, assign) for rxn in prob.reactions}
+    gt = net.ground_truth or {}
+    result: Dict[str, bool] = {}
+    not_pass: List[str] = []
 
-    not_pass = []
-    for rxn, res in result.items():
-        if not res:
-            not_pass.append(rxn)
+    for rxn in prob.reactions:
+        ok = dbe_c.check(rxn, assign)
+        key = _rxn_to_rsmi_from_ground_truth(rxn, gt) if return_rsmi else str(rxn)
+        result[key] = ok
+        if not ok:
+            not_pass.append(key)
 
     return result, not_pass
-
 
 
 def check_template_match_abstract(
@@ -87,18 +127,16 @@ def check_template_match_abstract(
     map_rxn2temp: Optional[Mapping[Reaction, List[Template]]] = None,
     explicit_h: Optional[bool] = None,
     implicit_temp: Optional[bool] = None,
+    return_rsmi: bool = False,
     **kwargs,
-) -> Tuple[Dict[str, Optional[bool]], List]:
+) -> Tuple[Dict[str, Optional[bool]], List[str]]:
     """
-    Returns {reaction_str: True/False/None}.
+    Returns (result, not_pass).
 
-    - None means "cannot evaluate" because we don't have templates for that reaction.
-    - Uses your existing TemplateMatch constraint.
-
-    Notes about templates:
-    - If you already have rxn2temp prepared, pass it.
-    - Else we try to build it from net.tpool by matching keys with str(Reaction).
-      This works only if net.tpool is keyed by reaction-string (recommended).
+    - result maps reaction -> True/False/None
+      * None means "cannot evaluate" because we don't have templates for that reaction.
+    - If return_rsmi=True, reaction keys / not_pass entries are reconstructed reaction SMILES
+      using net.ground_truth (letter->SMILES).
     """
     prob = from_abstract(net, detect_symmetry=False, build_mass_poset=False)
     assign = dict(assignment) if assignment is not None else smiles_assignment_from_abstract(net)
@@ -113,18 +151,23 @@ def check_template_match_abstract(
     if implicit_temp is not None:
         tm_kwargs["implicit_temp"] = implicit_temp
 
+    gt = net.ground_truth or {}
     result: Dict[str, Optional[bool]] = {}
+    not_pass: List[str] = []
+
     for rxn in prob.reactions:
         templates = map_rxn2temp.get(rxn, [])
-        if not templates:
-            result[str(rxn)] = None
-            continue
-        result[str(rxn)] = tm.check(rxn, assign, map_rxn2temp, **tm_kwargs)
+        key = _rxn_to_rsmi_from_ground_truth(rxn, gt) if return_rsmi else rxn
 
-    not_pass = []
-    for rxn, res in result.items():
-        if not res:
-            not_pass.append(rxn)
+        if not templates:
+            result[key] = None
+            continue
+
+        ok = tm.check(rxn, assign, map_rxn2temp, **tm_kwargs)
+        result[key] = ok
+
+        if ok is False:
+            not_pass.append(key)
 
     return result, not_pass
 
@@ -136,16 +179,19 @@ def check_all_abstract(
     explicit_h: Optional[bool] = None,
     implicit_temp: Optional[bool] = None,
     template_kwargs: Optional[dict] = None,
+    return_rsmi: bool = False,
 ) -> Dict[str, Dict[str, Optional[bool]]]:
     """
     Returns:
       {
-        "A+B>>C": {"atom_balance": True, "dbe_identity": True, "template_match": True/False/None},
+        "<reaction_key>": {"atom_balance": True, "dbe_identity": True, "template_match": True/False/None},
         ...
       }
+
+    If return_rsmi=True, <reaction_key> is reconstructed reaction SMILES using net.ground_truth.
     """
-    atom_res, _ = check_atom_conservation_abstract(net)
-    dbe_res, _ = check_dbe_identity_abstract(net)
+    atom_res, _ = check_atom_conservation_abstract(net, return_rsmi=return_rsmi)
+    dbe_res, _ = check_dbe_identity_abstract(net, return_rsmi=return_rsmi)
 
     result: Dict[str, Dict[str, Optional[bool]]] = {}
     keys = set(atom_res) | set(dbe_res)
@@ -160,6 +206,7 @@ def check_all_abstract(
             net,
             explicit_h=explicit_h,
             implicit_temp=implicit_temp,
+            return_rsmi=return_rsmi,
             **(template_kwargs or {}),
         )
         for k, v in tm_res.items():

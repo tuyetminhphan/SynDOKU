@@ -345,7 +345,7 @@ def build_kegg_json_from_eqs(
     """
     Build:
       {
-        "reactions": [{kegg_id,kegg_reaction,rule,smiles}, ...],
+        "reactions": [{id,reaction,rule,smiles}, ...],
         "molecules": [{id,name,smiles}, ...]
       }
     """
@@ -364,8 +364,8 @@ def build_kegg_json_from_eqs(
         all_cids.update(cid_pat.findall(eq))
         reactions.append(
             {
-                "kegg_id": rid,
-                "kegg_reaction": eq,
+                "id": rid,
+                "reaction": eq,
                 "rule": rule_by_rid.get(rid),
                 "smiles": smiles_by_rid.get(rid),
             }

@@ -60,7 +60,7 @@ def from_json(
         detect_symmetry=detect_symmetry,
     )
 
-    # Ground truth (optional)
+    # Ground truth
     gt = example.get("ground_truth")
 
     return problem, gt
