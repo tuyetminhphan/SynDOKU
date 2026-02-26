@@ -78,10 +78,13 @@ def from_abstract(
     - Uses Problem.parse(..., spool=net.spool, reactions=net.reactions, tpool=net.tpool)
     - This automatically builds fpool from spool (StructurePool.s2h -> to_fpool(key="smiles"))
     """
-    return Problem.parse(
+    problem = Problem.parse(
         reactions=net.reactions,
         spool=net.spool,
         tpool=net.tpool,
         detect_symmetry=detect_symmetry,
         build_mass_poset=build_mass_poset,
     )
+    gt = net.ground_truth
+
+    return problem, gt

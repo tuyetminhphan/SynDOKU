@@ -460,7 +460,6 @@ def dbe(formula: HillFormula) -> float:
       - H: hydrogen count
       - X: halogens (F,Cl,Br,I)
       - N: nitrogen count
-      - P: phosphorus count
       - q: net charge (e.g., -1 for an anion)
 
     Returns float because charged species can, in principle, yield half-integers.
@@ -468,39 +467,12 @@ def dbe(formula: HillFormula) -> float:
     C = formula.count("C")
     H = formula.count("H")
     N = formula.count("N")
-    P = formula.count("P")
     X = sum(formula.count(x) for x in HALOGENS)
     q = int(formula.charge or 0)
 
-    val = (2 * C + 2 + N + P - H - X - q) / 2.0
+    val = (2 * C + 2 + N - H - X - q) / 2.0
 
     # clean up tiny fp noise (e.g., 5.0000000002)
     if abs(val - round(val)) < 1e-9:
         return float(int(round(val)))
     return val
-
-
-def dbe_old(formula: HillFormula) -> int:
-    """
-    Generalized DBE computation.
-
-    DBE = 1 + C - H/2 - X/2 + N/2
-      - C: carbon count
-      - H: hydrogen count
-      - X: halogens (F,Cl,Br,I)
-      - N: nitrogen count
-
-    :param formula: HillFormula
-    :type formula: HillFormula
-    :return: integer DBE
-    :rtype: int
-    """
-    C = formula.count("C")
-    H = formula.count("H")
-    N = formula.count("N")
-    X = sum(formula.count(x) for x in HALOGENS)
-    # DBE may be fractional by formula; we cast to int after formula
-    # (but should be integer for integer formulas)
-    val = 1 + C - (H / 2.0) - (X / 2.0) + (N / 2.0)
-    # round to nearest int safely (tolerate floating point small eps)
-    return int(round(val))

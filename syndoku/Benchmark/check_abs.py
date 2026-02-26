@@ -71,7 +71,7 @@ def check_atom_conservation_abstract(
     Else:
       - keys are str(rxn) (Reaction(...)) and not_pass contains those strings.
     """
-    prob = from_abstract(net, detect_symmetry=False, build_mass_poset=False)
+    prob, gt = from_abstract(net, detect_symmetry=False, build_mass_poset=False)
     assign = dict(assignment) if assignment is not None else formula_assignment_from_abstract(net)
     ab = AtomBalance()
 
@@ -102,7 +102,7 @@ def check_dbe_identity_abstract(
       - keys in result and entries in not_pass are reconstructed reaction SMILES
         using net.ground_truth (letter->SMILES).
     """
-    prob = from_abstract(net, detect_symmetry=False, build_mass_poset=False)
+    prob, gt = from_abstract(net, detect_symmetry=False, build_mass_poset=False)
     assign = dict(assignment) if assignment is not None else formula_assignment_from_abstract(net)
     dbe_c = DBEIdentity()
 
@@ -138,7 +138,7 @@ def check_template_match_abstract(
     - If return_rsmi=True, reaction keys / not_pass entries are reconstructed reaction SMILES
       using net.ground_truth (letter->SMILES).
     """
-    prob = from_abstract(net, detect_symmetry=False, build_mass_poset=False)
+    prob, gt = from_abstract(net, detect_symmetry=False, build_mass_poset=False)
     assign = dict(assignment) if assignment is not None else smiles_assignment_from_abstract(net)
 
     if map_rxn2temp is None:
