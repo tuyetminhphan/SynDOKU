@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import networkx as nx
 from dataclasses import dataclass, field
 from typing import Dict, Tuple, Iterable, Optional, FrozenSet, Any, List
 
@@ -336,3 +337,125 @@ class Problem:
             freqs[L] = total
 
         return freqs
+
+
+    # ----------------------------
+    # Disjoint component decomposition
+    # ----------------------------
+
+    @staticmethod
+    def _letters_in_reaction(rxn: Reaction) -> Set[str]:
+        return {t.letter for t in rxn.lhs} | {t.letter for t in rxn.rhs}
+
+    def letter_cooccurrence_graph(self) -> nx.Graph:
+        """
+        Undirected letter graph: connect letters that co-occur in any reaction.
+        This is the right graph for connected components / disjoint subgraphs.
+        """
+        G = nx.Graph()
+        G.add_nodes_from(self.letters)
+        for rxn in self.reactions:
+            involved = sorted(self._letters_in_reaction(rxn))
+            if len(involved) <= 1:
+                continue
+            for i in range(len(involved)):
+                for j in range(i + 1, len(involved)):
+                    G.add_edge(involved[i], involved[j])
+        return G
+
+    def connected_letter_components(self) -> Tuple[FrozenSet[str], ...]:
+        """
+        Connected components of the undirected letter co-occurrence graph.
+        """
+        G = self.letter_cooccurrence_graph()
+        comps = [frozenset(c) for c in nx.connected_components(G)]
+        # deterministic order: by size then lex
+        comps.sort(key=lambda c: (len(c), tuple(sorted(c))))
+        logger.debug("Problem components: %d | sizes=%s", len(comps), [len(c) for c in comps])
+        if logger.isEnabledFor(logging.DEBUG):
+            for k, c in enumerate(comps):
+                logger.debug("  comp[%d] letters=%s", k, tuple(sorted(c)))
+        return tuple(comps)
+
+    def induced_subproblem(
+        self,
+        letters: Iterable[str],
+        *,
+        rebuild_mass_poset: bool = True,
+    ) -> "Problem":
+        """
+        Build a new Problem induced by a subset of letters.
+        Keeps the same pools (fpool/spool/tpool), but filters reactions and
+        recomputes mass_poset (optional). Symmetry orbits are filtered to those
+        fully contained in the subset.
+        """
+        Lset = set(str(x) for x in letters)
+        if not Lset:
+            raise ValueError("induced_subproblem: empty letter set")
+
+        # reactions fully inside this component
+        sub_rxns: Tuple[Reaction, ...] = tuple(
+            rx for rx in self.reactions if self._letters_in_reaction(rx) <= Lset
+        )
+
+        # filter symmetry orbits: keep orbits fully contained in this component
+        sub_orbits = tuple(
+            orb for orb in (self.symmetry_orbits or tuple())
+            if set(orb) <= Lset
+        )
+
+        # rebuild poset on the induced reactions
+        sub_poset = None
+        if rebuild_mass_poset and sub_rxns:
+            try:
+                rel = MassRelationGraph.from_reactions(sub_rxns)
+                sub_poset = rel.to_hasse()
+            except Exception as e:
+                logger.warning("induced_subproblem: mass_poset rebuild failed: %r", e)
+                sub_poset = None
+
+        out = Problem(
+            letters=tuple(sorted(Lset)),
+            reactions=sub_rxns,
+            fpool=self.fpool,      # shared pool; orchestrator may restrict later
+            spool=self.spool,
+            tpool=self.tpool,
+            symmetry_orbits=sub_orbits,
+            mass_poset=sub_poset,
+        )
+
+        logger.debug(
+            "Built induced subproblem: |L|=%d |R|=%d |orbits|=%d",
+            len(out.letters), len(out.reactions), len(out.symmetry_orbits),
+        )
+        return out
+
+    def split_disjoint(self, *, rebuild_mass_poset: bool = True) -> Tuple["Problem", ...]:
+        """
+        Split this Problem into connected components (disjoint letter subgraphs).
+        """
+        comps = self.connected_letter_components()
+        if len(comps) <= 1:
+            return (self,)
+        subs = tuple(self.induced_subproblem(c, rebuild_mass_poset=rebuild_mass_poset) for c in comps)
+        logger.info("Split Problem into %d disjoint subproblem(s)", len(subs))
+        return subs
+
+    def with_fpool_keys(self, keys: Iterable[str]) -> "Problem":
+        """
+        Return a view of the same Problem but with fpool restricted to `keys`.
+        Useful for enforcing global all-different across components by carrying
+        an 'available pool' set in an orchestrator.
+        """
+        kset = set(str(k) for k in keys)
+        sub_fpool = {k: v for k, v in self.fpool.items() if k in kset}
+        logger.debug("with_fpool_keys: pool %d -> %d", len(self.fpool), len(sub_fpool))
+        return Problem(
+            letters=self.letters,
+            reactions=self.reactions,
+            fpool=sub_fpool,
+            spool=self.spool,
+            tpool=self.tpool,
+            symmetry_orbits=self.symmetry_orbits,
+            mass_poset=self.mass_poset,
+        )
