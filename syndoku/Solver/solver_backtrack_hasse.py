@@ -7,7 +7,7 @@ from typing import Dict, List, Sequence, Tuple, Optional
 from .solver import SolveResult
 from ..Domain.domain import Domain
 from ..Domain.domain_pruner import DomainPruner
-from ..Opt.letter_selector import LetterSelector
+from ..Opt.letter_selector_old import LetterSelector
 from ..Opt.problem import Problem
 from ..Chem.reaction import Reaction, ReactionTerm
 from ..Chem.template import rxn2temp
