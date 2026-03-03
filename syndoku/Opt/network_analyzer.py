@@ -1,17 +1,13 @@
-# syndoku/Opt/network_analyzer.py
 from __future__ import annotations
 
 import logging
-import math
 import statistics as stats
-from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 from collections import Counter, defaultdict
 
 import networkx as nx
 
 from .problem import Problem
-from ..Domain.domain import Domain
 from ..Chem.pattern import PatternDetector, IsomerPattern, OligomerPattern
 
 logger = logging.getLogger("syndoku.network_analyzer")
@@ -87,28 +83,6 @@ def _safe_stdev(x: Sequence[float]) -> float:
 
 
 # ---------------------------------------------------------------------
-# Public datatypes
-# ---------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class StrategyRecommendation:
-    """
-    A strategy recommendation with a numerical score and rationale.
-
-    :param name: Strategy name.
-    :type name: str
-    :param score: Higher means recommended more strongly.
-    :type score: float
-    :param rationale: Short explanation for why the score is high/low.
-    :type rationale: str
-    """
-    name: str
-    score: float
-    rationale: str
-
-
-# ---------------------------------------------------------------------
 # Analyzer
 # ---------------------------------------------------------------------
 
@@ -127,7 +101,6 @@ class ReactionNetworkAnalyzer:
     - reaction-local completion potential
     - isomer/oligomer pattern density
     - hub/frequency structure (degree inequality)
-    - optional: MRV informativeness if a :class:`~syndoku.Domain.domain.Domain` is provided
 
     Additionally, it reports and scores:
 
@@ -617,35 +590,13 @@ class ReactionNetworkAnalyzer:
             "mean_eq_class": _safe_mean([float(x) for x in eq_sizes]) if eq_sizes else 0.0,
         }
 
-    # --------------------- optional domain metrics ---------------------
-
-    def domain_stats(self, domain: Optional[Domain]) -> Dict[str, Any]:
-        """
-        Domain size distribution summary, used to estimate MRV informativeness.
-
-        :param domain: Domain object.
-        :type domain: Optional[Domain]
-        :return: Dict containing min/mean/max and coefficient of variation (CV).
-        :rtype: Dict[str, Any]
-        """
-        if domain is None:
-            return {"available": False}
-        sizes = [float(domain.letter_size(L)) for L in self.letters]
-        if not sizes:
-            return {"available": True, "count": 0}
-        mean = _safe_mean(sizes)
-        stdev = _safe_stdev(sizes)
-        cv = (stdev / mean) if mean > 0 else 0.0
-        return {"available": True, "min": min(sizes), "max": max(sizes), "mean": mean, "stdev": stdev, "cv": cv}
 
     # --------------------- full summary ---------------------
 
-    def summary(self, domain: Optional[Domain] = None) -> Dict[str, Any]:
+    def summary(self) -> Dict[str, Any]:
         """
         Compute a full summary dict for the network.
 
-        :param domain: Optional Domain (enables MRV/domain-skew metrics).
-        :type domain: Optional[Domain]
         :return: Summary dictionary.
         :rtype: Dict[str, Any]
         """
@@ -657,7 +608,6 @@ class ReactionNetworkAnalyzer:
             "completion_gain_potential": self.completion_gain_potential(),
             "degree": self.degree_stats(),
             "patterns": self.pattern_stats(),
-            "domain": self.domain_stats(domain),
             "orbits": self.orbit_stats(),
             "poset": self.poset_stats(),
             "undirected_cycles": self.undirected_cycle_metrics(),
@@ -669,183 +619,233 @@ class ReactionNetworkAnalyzer:
 
     # --------------------- recommendations ---------------------
 
-    def recommend(self, domain: Optional[Domain] = None) -> List[StrategyRecommendation]:
+    def recommend(self) -> List[Dict[str, Any]]:
         """
-        Return a ranked list of strategy recommendations for this network.
+        Return a ranked list of strategy recommendations for this network using a
+        rule-list (no weighted linear combination).
 
-        :param domain: Optional Domain (enables MRV/domain-skew scoring).
-        :type domain: Optional[Domain]
-        :return: Sorted list of recommendations (descending score).
-        :rtype: List[StrategyRecommendation]
+        Output items are plain dicts:
+        {
+            "name": str,
+            "triggered": bool,
+            "strength": Tuple[float, ...],
+            "rationale": str,
+        }
+
+        Ranking policy:
+        1) triggered strategies first
+        2) then fixed rule order (order of add())
+        3) then descending raw strength tuple (counts/ratios only)
+        4) then name
+
+        :return: List of recommendation dicts (triggered first).
+        :rtype: List[Dict[str, Any]]
         """
-        S = self.summary(domain)
+        S = self.summary()
 
-        nL = S["basic"]["n_letters"] or 1
-        comps_n = S["components"]["n"]
-        cyclomatic = S["undirected_cycles"]["cyclomatic"]
+        nL = int(S["basic"]["n_letters"] or 1)
 
-        art_count = S["articulation"]["count"]
-        art_max_strength = S["articulation"].get("max_strength", 0)
+        comps_n = int(S["components"]["n"])
+        cyclomatic = int(S["undirected_cycles"]["cyclomatic"])
 
-        n_in = S["flow"]["n_inflows"]
-        n_out = S["flow"]["n_outflows"]
+        art_count = int(S["articulation"]["count"])
+        art_max_strength = int(S["articulation"].get("max_strength", 0) or 0)
+        art_frac = float(art_count) / float(nL) if nL else 0.0
 
-        largest_scc_ratio = S["scc"]["largest_scc_ratio"]
-        n_nontriv_scc = S["scc"]["n_nontrivial_scc"]
+        n_in = int(S["flow"]["n_inflows"])
+        n_out = int(S["flow"]["n_outflows"])
+        endpoints_exist = (n_in > 0 and n_out > 0)
+        endpoints_ratio = float(n_in + n_out) / float(nL) if nL else 0.0
 
-        frac_small2 = S["reaction_sizes"].get("frac_size_2", 0.0)
-        frac_small3 = S["reaction_sizes"].get("frac_size_le_3", 0.0)
+        largest_scc_ratio = float(S["scc"]["largest_scc_ratio"])
+        n_nontriv_scc = int(S["scc"]["n_nontrivial_scc"])
 
-        pat_frac = S["patterns"]["pattern_rxn_frac"]
-        undeg_gini = S["degree"]["undeg_gini"]
+        frac_small2 = float(S["reaction_sizes"].get("frac_size_2", 0.0))
+        frac_small3 = float(S["reaction_sizes"].get("frac_size_le_3", 0.0))
 
-        dom_cv = S["domain"].get("cv", 0.0) if S["domain"].get("available") else None
+        pat = S["patterns"]
+        pat_frac = float(pat["pattern_rxn_frac"])
+        pat_count = int(pat["n_isomer"] + pat["n_oligomer"])
+
+        undeg_gini = float(S["degree"]["undeg_gini"])
 
         orb = S["orbits"]
+        orb_available = bool(orb.get("available"))
+        orb_covered_ratio = float(orb.get("covered_ratio", 0.0)) if orb_available else 0.0
+        orb_max_size = int(orb.get("max_orbit_size", 0)) if orb_available else 0
+        orb_n = int(orb.get("n_orbits", 0)) if orb_available else 0
+
         pos = S["poset"]
+        pos_available = bool(pos.get("available"))
+        lt_per = pos.get("lt_edges_per_letter", None)
+        lt_per_val = float(lt_per) if isinstance(lt_per, float) else None
+        n_lt = pos.get("n_lt_edges", None)
+        n_eq = pos.get("n_eq_classes", None)
+        max_eq = int(pos.get("max_eq_class", 0) or 0)
 
-        recs: List[StrategyRecommendation] = []
+        recs_meta: List[Tuple[bool, int, Tuple[float, ...], str, Dict[str, Any]]] = []
+        order = 0
 
-        if comps_n > 1:
-            score = 10.0 + 4.0 * (comps_n - 1)
-            recs.append(StrategyRecommendation(
-                "Decompose disjoint components (Problem.split_disjoint)",
-                score,
-                f"Network has {comps_n} disconnected letter components; solve independently with pool-carrying DFS.",
-            ))
-        else:
-            recs.append(StrategyRecommendation(
-                "Decompose disjoint components (Problem.split_disjoint)",
-                0.0,
-                "Single connected component; decomposition provides no benefit.",
-            ))
+        def add(
+            name: str,
+            triggered: bool,
+            strength: Tuple[float, ...],
+            rationale_on: str,
+            rationale_off: str,
+        ) -> None:
+            """
+            Append a rule-list recommendation entry.
 
-        art_frac = art_count / nL
-        score_art = 18.0 * art_frac + 2.5 * float(art_max_strength or 0)
-        recs.append(StrategyRecommendation(
+            :param name: Strategy name.
+            :type name: str
+            :param triggered: Whether the rule fires.
+            :type triggered: bool
+            :param strength: Raw counts/ratios used only for tie-break ordering.
+            :type strength: Tuple[float, ...]
+            :param rationale_on: Rationale if triggered.
+            :type rationale_on: str
+            :param rationale_off: Rationale if not triggered.
+            :type rationale_off: str
+            :return: None
+            :rtype: None
+            """
+            nonlocal order
+            rationale = rationale_on if triggered else rationale_off
+            item: Dict[str, Any] = {
+                "name": name,
+                "triggered": triggered,
+                "strength": strength,
+                "rationale": rationale,
+            }
+            recs_meta.append((triggered, order, strength, name, item))
+            order += 1
+
+        # ------------------------------------------------------------------
+        # Rule list (precedence = order of add())
+        # ------------------------------------------------------------------
+
+        add(
+            "Decompose disjoint components (Problem.split_disjoint)",
+            triggered=(comps_n > 1),
+            strength=(float(comps_n),),
+            rationale_on=f"Network has {comps_n} disconnected letter components; solve independently with pool-carrying DFS.",
+            rationale_off="Single connected component; decomposition provides no benefit.",
+        )
+
+        add(
             "Articulation-first (cut-vertex / separator letters)",
-            score_art,
-            f"Articulation points={art_count} ({art_frac:.1%}); max split strength≈{art_max_strength}.",
-        ))
+            triggered=(art_count > 0),
+            strength=(float(art_max_strength), art_frac, float(art_count)),
+            rationale_on=f"Articulation points={art_count} ({art_frac:.1%}); max split strength≈{art_max_strength}.",
+            rationale_off="No articulation points detected in undirected co-occurrence graph.",
+        )
 
-        if n_in > 0 and n_out > 0:
-            score_flow = 10.0 * ((n_in + n_out) / nL) + 6.0 * (1.0 - largest_scc_ratio)
-            recs.append(StrategyRecommendation(
-                "Inflow→outflow shortest-path focus",
-                score_flow,
-                f"Endpoints exist (in={n_in}, out={n_out}); largest SCC ratio={largest_scc_ratio:.2f}.",
-            ))
-        else:
-            recs.append(StrategyRecommendation(
-                "Inflow→outflow shortest-path focus",
-                0.5,
-                f"No true endpoints (in={n_in}, out={n_out}); path heuristic unlikely to guide early search.",
-            ))
+        add(
+            "Inflow→outflow shortest-path focus",
+            triggered=(endpoints_exist and largest_scc_ratio < 0.85),
+            strength=(endpoints_ratio, 1.0 - largest_scc_ratio),
+            rationale_on=(
+                f"True endpoints exist (in={n_in}, out={n_out}); "
+                f"largest SCC ratio={largest_scc_ratio:.2f} suggests path focus can guide early search."
+            ),
+            rationale_off=(
+                f"Endpoints missing or SCC dominates (in={n_in}, out={n_out}, "
+                f"largest SCC ratio={largest_scc_ratio:.2f}); path heuristic unlikely to guide early search."
+            ),
+        )
 
-        score_scc = 12.0 * largest_scc_ratio + 2.0 * float(n_nontriv_scc) + 2.0 * min(5.0, float(cyclomatic))
-        recs.append(StrategyRecommendation(
+        add(
             "SCC boundary / cycle-breaker + pseudo inflow/outflow (netflow)",
-            score_scc,
-            f"largest SCC ratio={largest_scc_ratio:.2f}, nontrivial SCCs={n_nontriv_scc}, cyclomatic={cyclomatic}.",
-        ))
+            triggered=(n_nontriv_scc > 0 or cyclomatic > 0),
+            strength=(largest_scc_ratio, float(n_nontriv_scc), float(cyclomatic)),
+            rationale_on=(
+                f"Cycles present (largest SCC ratio={largest_scc_ratio:.2f}, "
+                f"nontrivial SCCs={n_nontriv_scc}, cyclomatic={cyclomatic}); cycle-aware ordering is beneficial."
+            ),
+            rationale_off="Little evidence of cycles (no nontrivial SCCs and cyclomatic≈0); cycle-breaker less critical.",
+        )
 
-        score_gain = 12.0 * frac_small3 + 8.0 * frac_small2
-        recs.append(StrategyRecommendation(
+        add(
             "Completion-gain (finish small reactions early)",
-            score_gain,
-            f"Small reactions: size≤2={frac_small2:.1%}, size≤3={frac_small3:.1%}.",
-        ))
+            triggered=(frac_small3 >= 0.35 or frac_small2 >= 0.20),
+            strength=(frac_small3, frac_small2),
+            rationale_on=(
+                f"Small reactions are common: size≤2={frac_small2:.1%}, size≤3={frac_small3:.1%}; "
+                f"finishing them early increases checkability."
+            ),
+            rationale_off=f"Small reactions are scarce: size≤2={frac_small2:.1%}, size≤3={frac_small3:.1%}.",
+        )
 
-        score_pat = 25.0 * pat_frac
-        recs.append(StrategyRecommendation(
+        add(
             "Pattern-priority (isomer / oligomer first)",
-            score_pat,
-            f"Pattern reaction fraction={pat_frac:.1%} (isomer={S['patterns']['n_isomer']}, oligomer={S['patterns']['n_oligomer']}).",
-        ))
+            triggered=(pat_frac >= 0.10),
+            strength=(pat_frac, float(pat_count)),
+            rationale_on=f"Pattern density is notable (pattern_rxn_frac={pat_frac:.1%}); prioritize motif-constrained letters.",
+            rationale_off=f"Pattern density is low (pattern_rxn_frac={pat_frac:.1%}).",
+        )
 
-        score_freq = 10.0 * undeg_gini
-        recs.append(StrategyRecommendation(
+        add(
             "Frequency / hub-first tie-break",
-            score_freq,
-            f"Undirected degree inequality (Gini)={undeg_gini:.2f}.",
-        ))
+            triggered=(undeg_gini >= 0.35),
+            strength=(undeg_gini,),
+            rationale_on=f"Undirected degree inequality is high (Gini={undeg_gini:.2f}); hub-aware tie-breaks can reduce branching.",
+            rationale_off=f"Degree inequality is modest (Gini={undeg_gini:.2f}).",
+        )
 
-        if dom_cv is None:
-            recs.append(StrategyRecommendation(
-                "MRV emphasis (domain-size driven)",
-                4.0,
-                "Domain not provided; cannot quantify domain skew.",
-            ))
-        else:
-            score_mrv = 8.0 + 18.0 * float(dom_cv)
-            recs.append(StrategyRecommendation(
-                "MRV emphasis (domain-size driven)",
-                score_mrv,
-                f"Domain-size CV={dom_cv:.2f}.",
-            ))
+        add(
+            "Symmetry breaking (lex-leader / SBDS / SBDD)",
+            triggered=(orb_available and (orb_covered_ratio >= 0.30 or orb_max_size >= 3)),
+            strength=(orb_covered_ratio, float(orb_max_size), float(orb_n)),
+            rationale_on=(
+                f"Symmetry is nontrivial (orbits={orb_n}, covered={orb_covered_ratio:.1%}, max orbit={orb_max_size}); "
+                f"symmetry breaking can prune equivalents."
+            ),
+            rationale_off=(
+                "No symmetry orbits provided (or empty); symmetry pruning unlikely to help."
+                if not orb_available
+                else f"Symmetry exists but appears mild (covered={orb_covered_ratio:.1%}, max orbit={orb_max_size})."
+            ),
+        )
 
-        if orb.get("available"):
-            covered_ratio = float(orb.get("covered_ratio", 0.0))
-            max_orbit = int(orb.get("max_orbit_size", 0))
-            n_orb = int(orb.get("n_orbits", 0))
-            score_sym = 18.0 * covered_ratio + 2.0 * min(6, max_orbit) + 1.0 * min(10, n_orb)
-            recs.append(StrategyRecommendation(
-                "Symmetry breaking (lex-leader / SBDS / SBDD)",
-                score_sym,
-                f"Orbits={n_orb}, covered letters={covered_ratio:.1%}, max orbit size={max_orbit}.",
-            ))
-        else:
-            recs.append(StrategyRecommendation(
-                "Symmetry breaking (lex-leader / SBDS / SBDD)",
-                1.0,
-                "No symmetry orbits provided (or empty); symmetry pruning unlikely to help.",
-            ))
+        add(
+            "Mass poset pruning (Hasse/partial order propagation)",
+            triggered=(pos_available and ((lt_per_val is not None and lt_per_val >= 0.50) or max_eq >= 3)),
+            strength=(float(lt_per_val or 0.0), float(max_eq), float(n_lt or 0), float(n_eq or 0)),
+            rationale_on=(
+                f"Mass poset structure is substantial (lt/letter={lt_per_val}, max_eq_class={max_eq}); "
+                f"partial-order propagation can prune domains."
+            ),
+            rationale_off=(
+                "No mass_poset on Problem; poset pruning not applicable."
+                if not pos_available
+                else f"Mass poset present but appears mild (lt/letter={lt_per_val}, max_eq_class={max_eq})."
+            ),
+        )
 
-        if pos.get("available"):
-            n_lt = pos.get("n_lt_edges")
-            lt_per = pos.get("lt_edges_per_letter")
-            n_eq = pos.get("n_eq_classes")
-            max_eq = pos.get("max_eq_class", 0)
-
-            score_pos = 0.0
-            if isinstance(lt_per, float):
-                score_pos += 10.0 * min(2.0, lt_per)
-            if isinstance(n_lt, int):
-                score_pos += 2.0 * min(10.0, math.log1p(n_lt))
-            if isinstance(n_eq, int):
-                score_pos += 1.5 * min(10.0, math.log1p(n_eq))
-            score_pos += 1.0 * min(8, int(max_eq))
-
-            recs.append(StrategyRecommendation(
-                "Mass poset pruning (Hasse/partial order propagation)",
-                score_pos,
-                f"lt_edges={n_lt}, eq_classes={n_eq}, lt/letter={lt_per}, max_eq_class={max_eq}.",
-            ))
-        else:
-            recs.append(StrategyRecommendation(
-                "Mass poset pruning (Hasse/partial order propagation)",
-                1.0,
-                "No mass_poset on Problem; poset pruning not applicable.",
-            ))
-
-        recs.sort(key=lambda r: (-r.score, r.name))
-        return recs
+        # Triggered first, then rule order, then (optional) strength desc, then name
+        recs_meta.sort(
+            key=lambda x: (
+                not x[0],                 # False (triggered) first
+                x[1],                     # rule order
+                tuple(-v for v in x[2]),  # raw strength (desc) tie-break
+                x[3],                     # name
+            )
+        )
+        return [item for _, _, _, _, item in recs_meta]
 
     # --------------------- report ---------------------
 
-    def report(self, domain: Optional[Domain] = None, top_k: int = 10) -> str:
+    def report(self, top_k: int = 10) -> str:
         """
         Render a detailed human-readable report.
 
-        :param domain: Optional Domain (enables MRV/domain-size diagnostics).
-        :type domain: Optional[Domain]
         :param top_k: How many recommendations and shortest inflow->outflow pairs to show.
         :type top_k: int
         :return: Multi-line report suitable for printing.
         :rtype: str
         """
-        S = self.summary(domain)
-        R = self.recommend(domain)
+        S = self.summary()
+        R = self.recommend()
 
         lines: List[str] = []
         lines.append("ReactionNetworkAnalyzer report")
@@ -898,10 +898,6 @@ class ReactionNetworkAnalyzer:
 
         deg = S["degree"]
         lines.append(f"- Degree inequality: undeg_gini={deg['undeg_gini']:.2f}; ddeg_gini={deg['ddeg_gini']:.2f}")
-
-        dom = S["domain"]
-        if dom.get("available"):
-            lines.append(f"- Domain sizes: min={dom['min']}; mean={dom['mean']:.2f}; max={dom['max']}; cv={dom['cv']:.2f}")
 
         lines.append("")
 
@@ -976,6 +972,7 @@ class ReactionNetworkAnalyzer:
         lines.append("[Recommendations]")
         lines.append(f"Top {min(top_k, len(R))} strategies:")
         for rec in R[: min(top_k, len(R))]:
-            lines.append(f"  - {rec.name}: score={rec.score:.2f} | {rec.rationale}")
+            flag = "YES" if rec.get("triggered") else "no"
+            lines.append(f"  - {rec.get('name')}: triggered={flag} | {rec.get('rationale')}")
 
         return "\n".join(lines)

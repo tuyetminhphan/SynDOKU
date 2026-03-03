@@ -519,7 +519,7 @@ class PartialOrderPruner:
                         if self._enforce_lt(U, V, working, assigned, mass_index):
                             changed = True
 
-            # (4) NEW: swap constraints A+B == C+D
+            # (4) swap constraints A+B == C+D
             # If we know X > Y for X in {A,B}, Y in {C,D} => other_left < other_right
             for (a_rep, b_rep, c_rep, d_rep) in self.poset.swap_constraints:
                 A_members = sorted(self.rep_to_members.get(a_rep, {a_rep}))
