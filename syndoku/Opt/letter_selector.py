@@ -270,18 +270,18 @@ class LetterSelector:
             # MRV first, then maximize others (negate), then alpha
             key = (
                 dom_size,
-                -on_focus,
-                -art_s,
                 -comp,
                 -pat,
+                -on_focus,
+                -art_s,
                 -freq,
                 L,
             )
             scored.append((key, L))
 
             logger.debug(
-                "Score L=%s dom=%d on_focus=%d art=%d comp=%d pat=%d freq=%d key=%s",
-                L, dom_size, on_focus, art_s, comp, pat, freq, key
+                "Score L=%s dom=%d comp=%d pat=%d on_focus=%d art=%d freq=%d key=%s",
+                L, dom_size, comp, pat, on_focus, art_s, freq, key
             )
 
         chosen = min(scored, key=lambda x: x[0])[1]

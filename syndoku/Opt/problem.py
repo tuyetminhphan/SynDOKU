@@ -27,7 +27,7 @@ class Problem:
     """
 
     letters: Tuple[str, ...]
-    reactions: Tuple[Reaction, ...]
+    reactions: ReactionNetwork
     fpool: Dict[str, HillFormula]
     spool: Dict[str, str]
     tpool: Dict[str, str]
@@ -394,8 +394,9 @@ class Problem:
             raise ValueError("induced_subproblem: empty letter set")
 
         # reactions fully inside this component
-        sub_rxns: Tuple[Reaction, ...] = tuple(
+        sub_rxns = ReactionNetwork.from_rxn(reactions=tuple(
             rx for rx in self.reactions if self._letters_in_reaction(rx) <= Lset
+        )
         )
 
         # filter symmetry orbits: keep orbits fully contained in this component

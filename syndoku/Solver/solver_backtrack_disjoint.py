@@ -22,7 +22,6 @@ class BacktrackSolver:
     """
     Constraint-solving backtracker with optional range-based pruning.
 
-    NEW BEHAVIOR (no wrapper):
     - solve() first asks Problem to split into disjoint components.
     - If multiple components exist, solve() runs a component-level DFS that
       maintains an `available_pool` to preserve global all-different across
@@ -43,7 +42,6 @@ class BacktrackSolver:
         use_symmetry_lex_leader: bool = True,   # orbit-order / lex-leader
         use_poset_pruning: bool = True,
         poset_max_iters: int = 3,
-        # NEW:
         decompose_disjoint: bool = True,
         decompose_order: str = "small_first",   # small_first | large_first
         decompose_cache: bool = True,           # cache component solutions by (letters, avail_pool)
@@ -91,7 +89,7 @@ class BacktrackSolver:
         if not self.decompose_disjoint:
             return self._solve_single(problem, stop_at_first=stop_at_first, log_tag="")
 
-        # Ask Problem to split itself (you said you want this logic in Problem)
+        # Ask Problem to split itself
         subs = tuple(problem.split_disjoint(rebuild_mass_poset=self.use_poset_pruning))
         if len(subs) <= 1:
             return self._solve_single(problem, stop_at_first=stop_at_first, log_tag="")
