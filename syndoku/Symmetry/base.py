@@ -39,6 +39,7 @@ class Orbit:
     :param letters: Letters belonging to the orbit in canonical sorted order.
     :type letters: Tuple[Letter, ...]
     """
+
     letters: Tuple[Letter, ...]
 
     @staticmethod

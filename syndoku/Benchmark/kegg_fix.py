@@ -11,7 +11,9 @@ from .kegg_extract import parse_equation, rxn_smiles_from_parsed, atom_map_react
 _CID_PAT = re.compile(r"C\d{5}")
 
 
-def _build_molecules_by_cid(molecules: List[Dict[str, Any]], id_key: str = "id") -> Dict[str, Dict[str, Any]]:
+def _build_molecules_by_cid(
+    molecules: List[Dict[str, Any]], id_key: str = "id"
+) -> Dict[str, Dict[str, Any]]:
     """Convert molecules list -> {cid: molecule_record}."""
     return {m[id_key]: m for m in molecules if id_key in m}
 
@@ -78,7 +80,9 @@ def _recompute_missing_block(
     for cid, mrec in mol_by_cid.items():
         if mrec.get("smiles") is None and cid in cid_to_rids:
             rids = sorted(cid_to_rids[cid])
-            missing_compounds.append({"id": cid, "name": mrec.get("name"), "reactions": rids})
+            missing_compounds.append(
+                {"id": cid, "name": mrec.get("name"), "reactions": rids}
+            )
             missing_ids.append(cid)
             rids_involving_missing.update(rids)
 
@@ -172,6 +176,7 @@ def _rebuild_reaction_smiles_and_rules(
 
 # module-level imputation
 
+
 def impute_smiles_and_update_rules_module(
     module_data: Dict[str, Any],
     fixes: List[Dict[str, str]],
@@ -213,13 +218,19 @@ def impute_smiles_and_update_rules_module(
         updated_cids.add(cid)
 
         if cid not in mol_by_cid:
-            mol_by_cid[cid] = {mol_id_key: cid, "name": f.get("name"), "smiles": f.get("smiles")}
+            mol_by_cid[cid] = {
+                mol_id_key: cid,
+                "name": f.get("name"),
+                "smiles": f.get("smiles"),
+            }
         else:
             if f.get("name") is not None:
                 mol_by_cid[cid]["name"] = f["name"]
             mol_by_cid[cid]["smiles"] = f.get("smiles")
 
-    new_data["molecules"] = _set_molecules_list_from_map(molecules, mol_by_cid, id_key=mol_id_key)
+    new_data["molecules"] = _set_molecules_list_from_map(
+        molecules, mol_by_cid, id_key=mol_id_key
+    )
 
     # impacted reactions
     impacted_rids = _infer_impacted_rids_from_missing_or_scan(
@@ -261,6 +272,7 @@ def impute_smiles_and_update_rules_module(
 
 
 # pathway-level imputation using module function
+
 
 def impute_smiles_and_update_rules_pathway(
     pathway_data: Dict[str, Any],

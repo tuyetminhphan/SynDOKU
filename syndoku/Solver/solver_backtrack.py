@@ -6,8 +6,8 @@ from typing import Dict, List, Sequence, Tuple, Optional
 from collections import Counter
 
 from .solver import SolveResult
-from ..Opt.domain import Domain
-from ..Opt.domain_pruner import DomainPruner
+from ..Domain.domain import Domain
+from ..Domain.domain_pruner import DomainPruner
 from ..Opt.letter_selector import LetterSelector
 from ..Opt.problem import Problem
 from ..Chem.reaction import Reaction, ReactionTerm

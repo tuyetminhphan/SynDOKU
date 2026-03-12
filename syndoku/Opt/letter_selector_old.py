@@ -32,7 +32,6 @@ class LetterSelector:
         # reaction frequency
         self._freq = problem.letter_frequencies(weight_by_coeff=False)
 
-
     def next_letter(self, unassigned: Set[str]) -> str:
         """
         Pick the next letter from `unassigned` according to the heuristic.
@@ -58,7 +57,6 @@ class LetterSelector:
                 freq,
                 key,
             )
-
 
         chosen = min(scored, key=lambda x: x[0])[1]
 

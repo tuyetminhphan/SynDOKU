@@ -37,39 +37,44 @@ def _excel_letters(i: int) -> str:
         s = chr(ord("A") + r) + s
     return s
 
+
 def get_molecule_set(side_string):
     """Helper to get a sorted, clean list of molecules from one side of a reaction."""
     return sorted([m.strip() for m in side_string.split("+")])
 
+
 def process_reactions(reaction_list):
     seen = set()
     final_reactions = []
-    
+
     for rxn in reaction_list:
         if ">>" not in rxn:
             continue
-            
+
         # Split into reactants and products
         left_side, right_side = rxn.split(">>")
-        
+
         # Get sorted lists for normalization
         reactants = get_molecule_set(left_side)
         products = get_molecule_set(right_side)
-        
+
         # 1. Identity Check: If reactants == products, skip this reaction entirely
         if reactants == products:
             continue
-            
+
         # 2. Deduplication Check: Create a normalized string key
         normalized_rxn = ">>".join(["+".join(reactants), "+".join(products)])
-        
+
         if normalized_rxn not in seen:
             seen.add(normalized_rxn)
             final_reactions.append(rxn)
-            
+
     return final_reactions
 
-def _iter_reaction_records(data: Dict[str, Any]) -> Iterable[Tuple[Dict[str, Any], str]]:
+
+def _iter_reaction_records(
+    data: Dict[str, Any],
+) -> Iterable[Tuple[Dict[str, Any], str]]:
     """
     Yield (reaction_record, module_id_label).
 
@@ -84,13 +89,14 @@ def _iter_reaction_records(data: Dict[str, Any]) -> Iterable[Tuple[Dict[str, Any
     by_module = data.get("by_module")
     if isinstance(by_module, dict):
         for mid, block in by_module.items():
-            for r in (block.get("reactions", []) or []):
+            for r in block.get("reactions", []) or []:
                 yield r, str(mid)
         return
 
     # Module style
-    for r in (data.get("reactions", []) or []):
+    for r in data.get("reactions", []) or []:
         yield r, ""
+
 
 def _extract_rxn_and_temp(
     full_reactions: Optional[List[str]] = None,
@@ -178,7 +184,7 @@ def abstract_reactions(
     drop_missing_smiles_reactions: bool = True,
     clean_and_dedup: bool = False,
     tpool: Optional[Dict[str, str]] = None,
-    order: str = "appearance",   # "appearance" | "sorted"
+    order: str = "appearance",  # "appearance" | "sorted"
     reactant_join: str = "+",
     product_join: str = "+",
     prefix_module_in_rid: bool = True,
@@ -220,7 +226,7 @@ def abstract_reactions(
         seen = set()
         spool: List[str] = []
         for rcts, prods in parsed:
-            for m in (rcts + prods):
+            for m in rcts + prods:
                 if m not in seen:
                     seen.add(m)
                     spool.append(m)
@@ -235,7 +241,9 @@ def abstract_reactions(
 
     # 3) assign letters
     mol_to_letter: Dict[str, str] = {m: _excel_letters(i) for i, m in enumerate(spool)}
-    ground_truth: Dict[str, str] = {v: k for k, v in mol_to_letter.items()}  # letter -> molecule
+    ground_truth: Dict[str, str] = {
+        v: k for k, v in mol_to_letter.items()
+    }  # letter -> molecule
 
     # 4) convert each reaction
     abstracted: List[str] = []
@@ -269,4 +277,3 @@ def abstract_reactions(
         ground_truth=ground_truth,
         mol_to_letter=mol_to_letter,
     )
-    

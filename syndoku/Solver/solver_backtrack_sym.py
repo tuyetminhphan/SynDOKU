@@ -415,7 +415,9 @@ class BacktrackSolver:
                             break
                     else:
                         # Partially instantiated reaction → optionally run cheap range pruning
-                        if self.use_range_pruning and not partial_ranges(lhs_list, rhs_list):
+                        if self.use_range_pruning and not partial_ranges(
+                            lhs_list, rhs_list
+                        ):
                             logger.debug(
                                 "%sRange prune failed in %s at %s = %s",
                                 "  " * (depth - 1),

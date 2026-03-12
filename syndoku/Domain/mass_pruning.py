@@ -15,6 +15,7 @@ from .mass_index import (
     range_sum_min_max,
 )
 
+
 class MassConstraintPropagator:
     """
     General bound-consistency propagator for stoichiometric mass equalities.
@@ -64,8 +65,12 @@ class MassConstraintPropagator:
         if not involved:
             return {}, False
 
-        minL, maxL = range_sum_min_max(lhs, assigned=assigned, domains=domains, candidate_mass=candidate_mass)
-        minR, maxR = range_sum_min_max(rhs, assigned=assigned, domains=domains, candidate_mass=candidate_mass)
+        minL, maxL = range_sum_min_max(
+            lhs, assigned=assigned, domains=domains, candidate_mass=candidate_mass
+        )
+        minR, maxR = range_sum_min_max(
+            rhs, assigned=assigned, domains=domains, candidate_mass=candidate_mass
+        )
         if minL is None or minR is None:
             return {}, False
 
@@ -76,9 +81,13 @@ class MassConstraintPropagator:
         updates: Dict[str, List[str]] = {}
 
         # helper to compute min/max sum excluding one variable
-        def sum_excluding(side: Dict[str, int], exclude: str) -> Tuple[Optional[int], Optional[int]]:
+        def sum_excluding(
+            side: Dict[str, int], exclude: str
+        ) -> Tuple[Optional[int], Optional[int]]:
             side2 = {k: v for k, v in side.items() if k != exclude}
-            return range_sum_min_max(side2, assigned=assigned, domains=domains, candidate_mass=candidate_mass)
+            return range_sum_min_max(
+                side2, assigned=assigned, domains=domains, candidate_mass=candidate_mass
+            )
 
         # tighten each variable (bound consistency)
         for X in sorted(involved):
@@ -95,7 +104,11 @@ class MassConstraintPropagator:
                 # a*mX = RHS - LHS_other
                 diff_min = int(minR) - int(maxLx)
                 diff_max = int(maxR) - int(minLx)
-                lo = self._ceil_div(diff_min, a) if diff_min >= 0 else -((-diff_min) // a)
+                lo = (
+                    self._ceil_div(diff_min, a)
+                    if diff_min >= 0
+                    else -((-diff_min) // a)
+                )
                 hi = diff_max // a
             else:
                 b = int(rhs[X])
@@ -107,7 +120,11 @@ class MassConstraintPropagator:
                 # b*mX = LHS - RHS_other
                 diff_min = int(minL) - int(maxRx)
                 diff_max = int(maxL) - int(minRx)
-                lo = self._ceil_div(diff_min, b) if diff_min >= 0 else -((-diff_min) // b)
+                lo = (
+                    self._ceil_div(diff_min, b)
+                    if diff_min >= 0
+                    else -((-diff_min) // b)
+                )
                 hi = diff_max // b
 
             entry = mass_index.get(X)

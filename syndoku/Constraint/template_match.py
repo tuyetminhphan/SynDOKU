@@ -69,17 +69,14 @@ class TemplateMatch(Constraint):
             configs = [dict(base_kwargs, **kwargs)]
         else:
             configs = [
-                dict(base_kwargs, explicit_h=True,  implicit_temp=False, **kwargs),
-                dict(base_kwargs, explicit_h=False, implicit_temp=True,  **kwargs),
+                dict(base_kwargs, explicit_h=True, implicit_temp=False, **kwargs),
+                dict(base_kwargs, explicit_h=False, implicit_temp=True, **kwargs),
             ]
-
 
         for tmpl in templates:
             for synreactor_kwargs in configs:
                 reactor = SynReactor(
-                    substrate=lhs_substrate, 
-                    template=tmpl.smirks, 
-                    **synreactor_kwargs
+                    substrate=lhs_substrate, template=tmpl.smirks, **synreactor_kwargs
                 )
                 for rsmi in reactor.smarts_list:
                     if self._equiv(exp_rsmi, rsmi):

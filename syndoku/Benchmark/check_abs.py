@@ -15,7 +15,9 @@ from ..Constraint.dbe_identity import DBEIdentity
 from ..Constraint.template_match import TemplateMatch
 
 
-def formula_assignment_from_abstract(net: "AbstractedNetwork") -> Dict[str, HillFormula]:
+def formula_assignment_from_abstract(
+    net: "AbstractedNetwork",
+) -> Dict[str, HillFormula]:
     """
     Build assignment letter -> HillFormula using the ground-truth mapping
     (letter -> SMILES) contained in AbstractedNetwork.ground_truth.
@@ -25,9 +27,11 @@ def formula_assignment_from_abstract(net: "AbstractedNetwork") -> Dict[str, Hill
         out[letter] = HillFormula.from_smiles(smiles, sum_comp=True)
     return out
 
+
 def smiles_assignment_from_abstract(net: "AbstractedNetwork") -> Dict[str, str]:
     """Build assignment letter -> SMILES from AbstractedNetwork.ground_truth."""
     return dict(net.ground_truth or {})
+
 
 # reconstruct reaction SMILES from abstract reaction + ground truth
 def _rxn_to_rsmi_from_ground_truth(
@@ -42,6 +46,7 @@ def _rxn_to_rsmi_from_ground_truth(
 
     Expands stoichiometric coefficients (e.g., 2A -> "smilesA.smilesA").
     """
+
     def expand_side(terms) -> List[str]:
         out: List[str] = []
         for t in terms:
@@ -72,7 +77,11 @@ def check_atom_conservation_abstract(
       - keys are str(rxn) (Reaction(...)) and not_pass contains those strings.
     """
     prob, gt = from_abstract(net, detect_symmetry=False, build_mass_poset=False)
-    assign = dict(assignment) if assignment is not None else formula_assignment_from_abstract(net)
+    assign = (
+        dict(assignment)
+        if assignment is not None
+        else formula_assignment_from_abstract(net)
+    )
     ab = AtomBalance()
 
     gt = net.ground_truth or {}
@@ -103,7 +112,11 @@ def check_dbe_identity_abstract(
         using net.ground_truth (letter->SMILES).
     """
     prob, gt = from_abstract(net, detect_symmetry=False, build_mass_poset=False)
-    assign = dict(assignment) if assignment is not None else formula_assignment_from_abstract(net)
+    assign = (
+        dict(assignment)
+        if assignment is not None
+        else formula_assignment_from_abstract(net)
+    )
     dbe_c = DBEIdentity()
 
     gt = net.ground_truth or {}
@@ -139,7 +152,11 @@ def check_template_match_abstract(
       using net.ground_truth (letter->SMILES).
     """
     prob, gt = from_abstract(net, detect_symmetry=False, build_mass_poset=False)
-    assign = dict(assignment) if assignment is not None else smiles_assignment_from_abstract(net)
+    assign = (
+        dict(assignment)
+        if assignment is not None
+        else smiles_assignment_from_abstract(net)
+    )
 
     if map_rxn2temp is None:
         map_rxn2temp = rxn2temp(prob.reactions, prob.tpool)

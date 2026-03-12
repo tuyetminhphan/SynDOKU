@@ -255,7 +255,9 @@ class HillFormula:
             except Exception:
                 q = int(sum(a.GetFormalCharge() for a in mol.GetAtoms()))
 
-            hf_comp = HillFormula(elements=hf_comp.elements, charge=(q if q != 0 else None))
+            hf_comp = HillFormula(
+                elements=hf_comp.elements, charge=(q if q != 0 else None)
+            )
             per_component_hfs.append(hf_comp)
 
         if not sum_comp:
@@ -269,7 +271,9 @@ class HillFormula:
                 total_el[el] = total_el.get(el, 0) + cnt
             total_q += int(hf.charge or 0)
 
-        return HillFormula(elements=total_el, charge=(total_q if total_q != 0 else None))
+        return HillFormula(
+            elements=total_el, charge=(total_q if total_q != 0 else None)
+        )
 
     @staticmethod
     def s2h(smiles: str, sum_comp: bool = True) -> Union[str, List[str]]:
@@ -450,6 +454,7 @@ def _parse_formula_component(s: str) -> Dict[str, int]:
     if len(stack) != 1:
         raise ValueError("Unbalanced parentheses in formula")
     return stack[0]
+
 
 def dbe(formula: HillFormula) -> float:
     """

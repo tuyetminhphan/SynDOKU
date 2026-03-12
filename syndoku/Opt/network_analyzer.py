@@ -137,8 +137,8 @@ class ReactionNetworkAnalyzer:
         self.letters: List[str] = list(problem.letters)
         self.reactions = list(problem.reactions)
 
-        self.Gu: nx.Graph = nx.Graph()        # undirected co-occurrence
-        self.Gd: nx.DiGraph = nx.DiGraph()    # directed flow
+        self.Gu: nx.Graph = nx.Graph()  # undirected co-occurrence
+        self.Gd: nx.DiGraph = nx.DiGraph()  # directed flow
 
         self.rx_letters: List[Set[str]] = []
         self.incident: Dict[str, List[int]] = defaultdict(list)
@@ -247,7 +247,13 @@ class ReactionNetworkAnalyzer:
         c = nx.number_connected_components(self.Gu) if n else 0
         cyclomatic = max(0, m - n + c)
         density = (2 * m / (n * (n - 1))) if n >= 2 else 0.0
-        return {"n": n, "m": m, "components": c, "cyclomatic": cyclomatic, "density": density}
+        return {
+            "n": n,
+            "m": m,
+            "components": c,
+            "cyclomatic": cyclomatic,
+            "density": density,
+        }
 
     def articulation(self) -> Dict[str, Any]:
         """
@@ -259,7 +265,11 @@ class ReactionNetworkAnalyzer:
         :return: Dict with keys ``points, count, strength, max_strength``.
         :rtype: Dict[str, Any]
         """
-        arts = list(nx.articulation_points(self.Gu)) if self.Gu.number_of_nodes() >= 2 else []
+        arts = (
+            list(nx.articulation_points(self.Gu))
+            if self.Gu.number_of_nodes() >= 2
+            else []
+        )
         arts = sorted(arts)
         out: Dict[str, Any] = {"points": arts, "count": len(arts)}
 
@@ -294,17 +304,32 @@ class ReactionNetworkAnalyzer:
         :return: Dict with keys ``inflows, outflows, n_inflows, n_outflows, netflow, netflow_max, netflow_min``.
         :rtype: Dict[str, Any]
         """
-        inflows = [v for v in self.Gd.nodes() if self.Gd.in_degree(v) == 0 and self.Gd.out_degree(v) > 0]
-        outflows = [v for v in self.Gd.nodes() if self.Gd.out_degree(v) == 0 and self.Gd.in_degree(v) > 0]
-        netflow = {v: int(self.Gd.out_degree(v)) - int(self.Gd.in_degree(v)) for v in self.Gd.nodes()}
+        inflows = [
+            v
+            for v in self.Gd.nodes()
+            if self.Gd.in_degree(v) == 0 and self.Gd.out_degree(v) > 0
+        ]
+        outflows = [
+            v
+            for v in self.Gd.nodes()
+            if self.Gd.out_degree(v) == 0 and self.Gd.in_degree(v) > 0
+        ]
+        netflow = {
+            v: int(self.Gd.out_degree(v)) - int(self.Gd.in_degree(v))
+            for v in self.Gd.nodes()
+        }
         return {
             "inflows": sorted(inflows),
             "outflows": sorted(outflows),
             "n_inflows": len(inflows),
             "n_outflows": len(outflows),
             "netflow": netflow,
-            "netflow_max": max(netflow.items(), key=lambda x: (x[1], x[0])) if netflow else None,
-            "netflow_min": min(netflow.items(), key=lambda x: (x[1], x[0])) if netflow else None,
+            "netflow_max": (
+                max(netflow.items(), key=lambda x: (x[1], x[0])) if netflow else None
+            ),
+            "netflow_min": (
+                min(netflow.items(), key=lambda x: (x[1], x[0])) if netflow else None
+            ),
         }
 
     def scc_metrics(self) -> Dict[str, Any]:
@@ -341,7 +366,7 @@ class ReactionNetworkAnalyzer:
         - ``min_path`` is the actual shortest path (list of letters) for ``min_pair``.
 
         :return: Dict with keys:
-                 ``available``, ``reason``, ``n_pairs_checked``, 
+                 ``available``, ``reason``, ``n_pairs_checked``,
                  ``reachable_pairs``, ``distances``,
                  ``min_pair``, ``min_dist``, ``min_path``, ``mean_dist``,
                  ``stdev_dist``, ``reachability_ratio``, ``shortest_pairs``.
@@ -392,8 +417,13 @@ class ReactionNetworkAnalyzer:
                 flat.append((d_int, str(s), str(t)))
                 reachable += 1
 
-                if (min_dist is None) or (d_int < min_dist) or (
-                    d_int == min_dist and (str(s), str(t)) < (min_pair or ("~", "~"))
+                if (
+                    (min_dist is None)
+                    or (d_int < min_dist)
+                    or (
+                        d_int == min_dist
+                        and (str(s), str(t)) < (min_pair or ("~", "~"))
+                    )
                 ):
                     min_dist = d_int
                     min_pair = (str(s), str(t))
@@ -493,7 +523,9 @@ class ReactionNetworkAnalyzer:
         :rtype: Dict[str, Any]
         """
         deg_u = [float(self.Gu.degree(v)) for v in self.Gu.nodes()]
-        deg_d = [float(self.Gd.in_degree(v) + self.Gd.out_degree(v)) for v in self.Gd.nodes()]
+        deg_d = [
+            float(self.Gd.in_degree(v) + self.Gd.out_degree(v)) for v in self.Gd.nodes()
+        ]
         return {
             "undeg_mean": _safe_mean(deg_u),
             "undeg_stdev": _safe_stdev(deg_u),
@@ -543,7 +575,9 @@ class ReactionNetworkAnalyzer:
             "n_orbits": len(orbits_list),
             "orbit_sizes": orbit_sizes,
             "max_orbit_size": max(orbit_sizes) if orbit_sizes else 0,
-            "mean_orbit_size": _safe_mean([float(x) for x in orbit_sizes]) if orbit_sizes else 0.0,
+            "mean_orbit_size": (
+                _safe_mean([float(x) for x in orbit_sizes]) if orbit_sizes else 0.0
+            ),
             "covered_letters": sorted(covered)[:50],
             "covered_count": len(covered),
             "covered_ratio": len(covered) / nL,
@@ -587,9 +621,10 @@ class ReactionNetworkAnalyzer:
             "lt_edges_per_letter": lt_per_letter,
             "eq_class_sizes": eq_sizes,
             "max_eq_class": max(eq_sizes) if eq_sizes else 0,
-            "mean_eq_class": _safe_mean([float(x) for x in eq_sizes]) if eq_sizes else 0.0,
+            "mean_eq_class": (
+                _safe_mean([float(x) for x in eq_sizes]) if eq_sizes else 0.0
+            ),
         }
-
 
     # --------------------- full summary ---------------------
 
@@ -602,8 +637,15 @@ class ReactionNetworkAnalyzer:
         """
         comps = self.connected_components()
         return {
-            "basic": {"n_letters": len(self.letters), "n_reactions": len(self.reactions)},
-            "components": {"n": len(comps), "sizes": [len(c) for c in comps], "components": [sorted(c) for c in comps[:5]]},
+            "basic": {
+                "n_letters": len(self.letters),
+                "n_reactions": len(self.reactions),
+            },
+            "components": {
+                "n": len(comps),
+                "sizes": [len(c) for c in comps],
+                "components": [sorted(c) for c in comps[:5]],
+            },
             "reaction_sizes": self.reaction_size_stats(),
             "completion_gain_potential": self.completion_gain_potential(),
             "degree": self.degree_stats(),
@@ -654,7 +696,7 @@ class ReactionNetworkAnalyzer:
 
         n_in = int(S["flow"]["n_inflows"])
         n_out = int(S["flow"]["n_outflows"])
-        endpoints_exist = (n_in > 0 and n_out > 0)
+        endpoints_exist = n_in > 0 and n_out > 0
         endpoints_ratio = float(n_in + n_out) / float(nL) if nL else 0.0
 
         largest_scc_ratio = float(S["scc"]["largest_scc_ratio"])
@@ -671,7 +713,9 @@ class ReactionNetworkAnalyzer:
 
         orb = S["orbits"]
         orb_available = bool(orb.get("available"))
-        orb_covered_ratio = float(orb.get("covered_ratio", 0.0)) if orb_available else 0.0
+        orb_covered_ratio = (
+            float(orb.get("covered_ratio", 0.0)) if orb_available else 0.0
+        )
         orb_max_size = int(orb.get("max_orbit_size", 0)) if orb_available else 0
         orb_n = int(orb.get("n_orbits", 0)) if orb_available else 0
 
@@ -794,7 +838,9 @@ class ReactionNetworkAnalyzer:
 
         add(
             "Symmetry breaking (lex-leader / SBDS / SBDD)",
-            triggered=(orb_available and (orb_covered_ratio >= 0.30 or orb_max_size >= 3)),
+            triggered=(
+                orb_available and (orb_covered_ratio >= 0.30 or orb_max_size >= 3)
+            ),
             strength=(orb_covered_ratio, float(orb_max_size), float(orb_n)),
             rationale_on=(
                 f"Symmetry is nontrivial (orbits={orb_n}, covered={orb_covered_ratio:.1%}, max orbit={orb_max_size}); "
@@ -809,8 +855,16 @@ class ReactionNetworkAnalyzer:
 
         add(
             "Mass poset pruning (Hasse/partial order propagation)",
-            triggered=(pos_available and ((lt_per_val is not None and lt_per_val >= 0.50) or max_eq >= 3)),
-            strength=(float(lt_per_val or 0.0), float(max_eq), float(n_lt or 0), float(n_eq or 0)),
+            triggered=(
+                pos_available
+                and ((lt_per_val is not None and lt_per_val >= 0.50) or max_eq >= 3)
+            ),
+            strength=(
+                float(lt_per_val or 0.0),
+                float(max_eq),
+                float(n_lt or 0),
+                float(n_eq or 0),
+            ),
             rationale_on=(
                 f"Mass poset structure is substantial (lt/letter={lt_per_val}, max_eq_class={max_eq}); "
                 f"partial-order propagation can prune domains."
@@ -825,10 +879,10 @@ class ReactionNetworkAnalyzer:
         # Triggered first, then rule order, then (optional) strength desc, then name
         recs_meta.sort(
             key=lambda x: (
-                not x[0],                 # False (triggered) first
-                x[1],                     # rule order
+                not x[0],  # False (triggered) first
+                x[1],  # rule order
                 tuple(-v for v in x[2]),  # raw strength (desc) tie-break
-                x[3],                     # name
+                x[3],  # name
             )
         )
         return [item for _, _, _, _, item in recs_meta]
@@ -854,7 +908,9 @@ class ReactionNetworkAnalyzer:
 
         comps = S["components"]
         lines.append("[Structure]")
-        lines.append(f"- Connected components (undirected): n={comps['n']} sizes={comps['sizes']}")
+        lines.append(
+            f"- Connected components (undirected): n={comps['n']} sizes={comps['sizes']}"
+        )
         if comps["n"] > 1:
             lines.append(f"  first components (up to 5): {comps['components']}")
 
@@ -865,11 +921,15 @@ class ReactionNetworkAnalyzer:
         )
 
         art = S["articulation"]
-        lines.append(f"- Articulation points: count={art['count']} max_strength={art.get('max_strength', 0)}")
+        lines.append(
+            f"- Articulation points: count={art['count']} max_strength={art.get('max_strength', 0)}"
+        )
         if art["count"]:
             lines.append(f"  points (up to 20): {art['points'][:20]}")
             if art.get("strength"):
-                top_arts = sorted(art["strength"].items(), key=lambda x: (-x[1], x[0]))[: min(10, len(art["strength"]))]
+                top_arts = sorted(art["strength"].items(), key=lambda x: (-x[1], x[0]))[
+                    : min(10, len(art["strength"]))
+                ]
                 lines.append(f"  strongest cut letters (top 10): {top_arts}")
 
         lines.append("")
@@ -884,9 +944,13 @@ class ReactionNetworkAnalyzer:
 
         gain = S["completion_gain_potential"]
         if gain["top_size2_letters"]:
-            lines.append(f"- Completion hotspots (size=2) top10: {gain['top_size2_letters']}")
+            lines.append(
+                f"- Completion hotspots (size=2) top10: {gain['top_size2_letters']}"
+            )
         if gain["top_size<=3_letters"]:
-            lines.append(f"- Completion hotspots (size≤3) top10: {gain['top_size<=3_letters']}")
+            lines.append(
+                f"- Completion hotspots (size≤3) top10: {gain['top_size<=3_letters']}"
+            )
 
         pat = S["patterns"]
         lines.append(
@@ -897,7 +961,9 @@ class ReactionNetworkAnalyzer:
             lines.append(f"  top pattern letters: {pat['top_pattern_letters']}")
 
         deg = S["degree"]
-        lines.append(f"- Degree inequality: undeg_gini={deg['undeg_gini']:.2f}; ddeg_gini={deg['ddeg_gini']:.2f}")
+        lines.append(
+            f"- Degree inequality: undeg_gini={deg['undeg_gini']:.2f}; ddeg_gini={deg['ddeg_gini']:.2f}"
+        )
 
         lines.append("")
 
@@ -925,10 +991,11 @@ class ReactionNetworkAnalyzer:
 
         lines.append("")
 
-
         flow = S["flow"]
         lines.append("[Flow / Cycles]")
-        lines.append(f"- True endpoints: inflows={flow['n_inflows']}; outflows={flow['n_outflows']}")
+        lines.append(
+            f"- True endpoints: inflows={flow['n_inflows']}; outflows={flow['n_outflows']}"
+        )
         if flow["n_inflows"]:
             lines.append(f"  inflows (up to 20): {flow['inflows'][:20]}")
         if flow["n_outflows"]:
@@ -941,11 +1008,21 @@ class ReactionNetworkAnalyzer:
                 f"({paths['reachability_ratio']:.1%})"
             )
             if paths["min_pair"] is not None:
-                lines.append(f"  min distance: {paths['min_dist']} via pair {paths['min_pair']}")
+                lines.append(
+                    f"  min distance: {paths['min_dist']} via pair {paths['min_pair']}"
+                )
                 if paths.get("min_path") is not None:
                     lines.append(f"  min path: {paths['min_path']}")
-            lines.append(f"  mean distance: {paths['mean_dist']:.2f}" if paths["mean_dist"] is not None else "  mean distance: NA")
-            lines.append(f"  stdev distance: {paths['stdev_dist']:.2f}" if paths["stdev_dist"] is not None else "  stdev distance: NA")
+            lines.append(
+                f"  mean distance: {paths['mean_dist']:.2f}"
+                if paths["mean_dist"] is not None
+                else "  mean distance: NA"
+            )
+            lines.append(
+                f"  stdev distance: {paths['stdev_dist']:.2f}"
+                if paths["stdev_dist"] is not None
+                else "  stdev distance: NA"
+            )
 
             sp = paths.get("shortest_pairs", [])
             if sp:
@@ -953,7 +1030,9 @@ class ReactionNetworkAnalyzer:
                 for d, s, t in sp[: min(top_k, len(sp))]:
                     lines.append(f"    - {s} -> {t} : {d}")
         else:
-            lines.append(f"- Inflow→outflow shortest paths: unavailable ({paths.get('reason')})")
+            lines.append(
+                f"- Inflow→outflow shortest paths: unavailable ({paths.get('reason')})"
+            )
             nfmax = flow.get("netflow_max")
             nfmin = flow.get("netflow_min")
             if nfmax and nfmin:
@@ -973,6 +1052,8 @@ class ReactionNetworkAnalyzer:
         lines.append(f"Top {min(top_k, len(R))} strategies:")
         for rec in R[: min(top_k, len(R))]:
             flag = "YES" if rec.get("triggered") else "no"
-            lines.append(f"  - {rec.get('name')}: triggered={flag} | {rec.get('rationale')}")
+            lines.append(
+                f"  - {rec.get('name')}: triggered={flag} | {rec.get('rationale')}"
+            )
 
         return "\n".join(lines)

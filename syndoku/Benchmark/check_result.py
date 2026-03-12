@@ -5,7 +5,6 @@ from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Mapping, Sequence, Tuple, Optional
 
 
-
 def _extract_orbits(orbits_obj: Any) -> List[Tuple[str, ...]]:
     """
     Convert SolveResult.info['orbits'] into a list of tuples of letters.
@@ -48,6 +47,7 @@ class NormalizedAssignment:
       - fixed: exact letter->smiles for letters not in any orbit
       - orbit_values: per-orbit multiset of SMILES values (order-free)
     """
+
     fixed: Tuple[Tuple[str, str], ...]  # sorted by letter
     orbit_values: Tuple[Tuple[int, Tuple[Tuple[str, int], ...]], ...]
     # each item: (orbit_id, sorted tuple of (smiles, count))
@@ -90,7 +90,9 @@ class MatchReport:
     missing_in_solution: List[str]
     extra_in_solution: List[str]
     fixed_mismatches: List[Tuple[str, str, str]]  # (letter, gt, sol)
-    orbit_mismatches: List[Tuple[Tuple[str, ...], Any, Any]]  # (orbit_letters, gt_ctr, sol_ctr)
+    orbit_mismatches: List[
+        Tuple[Tuple[str, ...], Any, Any]
+    ]  # (orbit_letters, gt_ctr, sol_ctr)
 
 
 def compare_with_orbits(
@@ -128,7 +130,12 @@ def compare_with_orbits(
         if gt_ctr != sol_ctr:
             orbit_mismatches.append((tuple(orb), gt_ctr, sol_ctr))
 
-    ok = (not missing) and (not extra) and (not fixed_mismatches) and (not orbit_mismatches)
+    ok = (
+        (not missing)
+        and (not extra)
+        and (not fixed_mismatches)
+        and (not orbit_mismatches)
+    )
     return MatchReport(
         ok=ok,
         missing_in_solution=missing,

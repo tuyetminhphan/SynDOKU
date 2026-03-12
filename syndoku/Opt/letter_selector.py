@@ -60,7 +60,9 @@ class LetterSelector:
 
     def _build_cache(self) -> None:
         for i, rx in enumerate(self._problem.reactions):
-            involved: Set[str] = set(t.letter for t in rx.lhs) | set(t.letter for t in rx.rhs)
+            involved: Set[str] = set(t.letter for t in rx.lhs) | set(
+                t.letter for t in rx.rhs
+            )
             self._rx_letters.append(involved)
             for L in involved:
                 self._incident[L].append(i)
@@ -149,7 +151,9 @@ class LetterSelector:
 
     # ------------------ flow path focus (BFS shortest path) ------------------
 
-    def _best_focus_path(self, unassigned: Set[str]) -> Tuple[Set[str], Optional[List[str]]]:
+    def _best_focus_path(
+        self, unassigned: Set[str]
+    ) -> Tuple[Set[str], Optional[List[str]]]:
         nodes = set(self._letters_all)
         if len(nodes) <= 1:
             return set(), None
@@ -176,7 +180,10 @@ class LetterSelector:
             outflows = outflows or [pseudo_out]
             logger.debug(
                 "Flow: using pseudo endpoints pseudo_in=%s(net=%d) pseudo_out=%s(net=%d)",
-                pseudo_in, netflow(pseudo_in), pseudo_out, netflow(pseudo_out),
+                pseudo_in,
+                netflow(pseudo_in),
+                pseudo_out,
+                netflow(pseudo_out),
             )
 
         logger.debug("Flow: inflows=%s outflows=%s", sorted(inflows), sorted(outflows))
@@ -228,7 +235,11 @@ class LetterSelector:
         focus = set(best_path) & set(unassigned)
         logger.debug(
             "Flow: best_path unassigned_on_path=%d hops=%d freq_sum=%d path=%s focus=%s",
-            best_key[0], best_key[1], -best_key[2], best_path, sorted(focus),
+            best_key[0],
+            best_key[1],
+            -best_key[2],
+            best_path,
+            sorted(focus),
         )
         return focus, best_path
 
@@ -281,7 +292,14 @@ class LetterSelector:
 
             logger.debug(
                 "Score L=%s dom=%d comp=%d pat=%d on_focus=%d art=%d freq=%d key=%s",
-                L, dom_size, comp, pat, on_focus, art_s, freq, key
+                L,
+                dom_size,
+                comp,
+                pat,
+                on_focus,
+                art_s,
+                freq,
+                key,
             )
 
         chosen = min(scored, key=lambda x: x[0])[1]

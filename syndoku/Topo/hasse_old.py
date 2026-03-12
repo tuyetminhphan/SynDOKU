@@ -21,9 +21,9 @@ from syndoku.Domain.mass_index import (
 
 
 class MassEdgeType(str, Enum):
-    EQ = "eq"         # m(a) == m(b)
-    SCALE = "scale"   # m(dst) == ratio * m(src)
-    LT = "lt"         # m(src) < m(dst)
+    EQ = "eq"  # m(a) == m(b)
+    SCALE = "scale"  # m(dst) == ratio * m(src)
+    LT = "lt"  # m(src) < m(dst)
 
 
 @dataclass(frozen=True)
@@ -110,8 +110,14 @@ class MassRelationGraph:
                 else:
                     # cL*m(aL) = cR*m(aR) => m(aR) = (cL/cR)*m(aL)
                     ratio = Fraction(cL, cR)
-                    g.add_edge(MassRelationEdge(aL, aR, MassEdgeType.SCALE, ratio=ratio))
-                    g.add_edge(MassRelationEdge(aR, aL, MassEdgeType.SCALE, ratio=Fraction(cR, cL)))
+                    g.add_edge(
+                        MassRelationEdge(aL, aR, MassEdgeType.SCALE, ratio=ratio)
+                    )
+                    g.add_edge(
+                        MassRelationEdge(
+                            aR, aL, MassEdgeType.SCALE, ratio=Fraction(cR, cL)
+                        )
+                    )
 
                     # safe strict inequality if ratio != 1 and masses positive
                     if ratio > 1:
@@ -168,7 +174,10 @@ class MassRelationGraph:
             for v in members:
                 rep_of[v] = rep
 
-        eq_classes = [set(members) for _, members in sorted(buckets.items(), key=lambda kv: reps[kv[0]])]
+        eq_classes = [
+            set(members)
+            for _, members in sorted(buckets.items(), key=lambda kv: reps[kv[0]])
+        ]
 
         # collect lt edges among reps
         lt_edges: Set[Tuple[str, str]] = set()
@@ -219,7 +228,7 @@ def _fallback_transitive_reduction(G: nx.DiGraph) -> Set[Tuple[str, str]]:
 
     # precompute reachability via DFS per source
     succ = {u: list(G.successors(u)) for u in G.nodes()}
-    for (u, v) in edges:
+    for u, v in edges:
         # temporarily "remove" (u,v) by checking if v reachable from u without using that edge
         seen = set()
         stack = [w for w in succ[u] if w != v]
@@ -248,6 +257,7 @@ class MassPoset:
     - lt_edges: minimal edges among reps (Hasse edges)
     - scale_edges: (rep_u, rep_v, ratio) for m(v)=ratio*m(u)
     """
+
     eq_classes: List[Set[str]]
     rep_of: Dict[str, str]
     lt_edges: Set[Tuple[str, str]]
@@ -311,7 +321,9 @@ class PartialOrderPruner:
         for L, v in assigned.items():
             working[L] = [v]
 
-        candidate_mass = compute_candidate_masses(problem.fpool, mass_scale=self.mass_scale)
+        candidate_mass = compute_candidate_masses(
+            problem.fpool, mass_scale=self.mass_scale
+        )
 
         changed = True
         it = 0
@@ -354,7 +366,7 @@ class PartialOrderPruner:
                         changed = True
 
             # (2) SCALE edges: bound propagation
-            for (u_rep, v_rep, ratio) in self.poset.scale_edges:
+            for u_rep, v_rep, ratio in self.poset.scale_edges:
                 # m(v) = ratio * m(u) where ratio = p/q
                 p = int(ratio.numerator)
                 q = int(ratio.denominator)
@@ -396,7 +408,7 @@ class PartialOrderPruner:
                             changed = True
 
             # (3) LT edges: strict interval pruning via min/max
-            for (u_rep, v_rep) in self.poset.lt_edges:
+            for u_rep, v_rep in self.poset.lt_edges:
                 U_members = sorted(self.rep_to_members.get(u_rep, {u_rep}))
                 V_members = sorted(self.rep_to_members.get(v_rep, {v_rep}))
 

@@ -15,6 +15,7 @@ BASE = "https://rest.kegg.jp"
 # KEGG REST helpers (flatfile)
 # -----------------------------
 
+
 def kegg_get(path: str) -> str:
     """GET https://rest.kegg.jp/<path> and return text."""
     r = requests.get(f"{BASE}/{path}", timeout=60)
@@ -33,10 +34,12 @@ def parse_kegg_field_blocks(txt: str, field: str) -> List[str]:
     while i < len(lines):
         line = lines[i]
         if line.startswith(field):
-            payload = line[len(field):].strip()
+            payload = line[len(field) :].strip()
             j = i + 1
             cont = []
-            while j < len(lines) and (lines[j].startswith(" ") or lines[j].startswith("\t")):
+            while j < len(lines) and (
+                lines[j].startswith(" ") or lines[j].startswith("\t")
+            ):
                 cont.append(lines[j].strip())
                 j += 1
             if cont:
@@ -56,6 +59,7 @@ def normalize_module_id(mid: str) -> str:
     if m:
         return m.group(0)
 
+
 # -----------------------------
 # Pathway / Module → reactions
 # -----------------------------
@@ -72,7 +76,7 @@ def get_modules_from_pathway(pathway_id: str) -> List[str]:
         for token in payload.split():
             modules.append(normalize_module_id(token))
 
-    out = list(filter(lambda x: x is not None, modules)) 
+    out = list(filter(lambda x: x is not None, modules))
     return out
 
 
@@ -96,6 +100,7 @@ def get_equation_for_reaction(rid: str) -> Optional[str]:
     eq_payloads = parse_kegg_field_blocks(txt, "EQUATION")
     return eq_payloads[0].strip() if eq_payloads else None
 
+
 def get_module_equations(module_id: str) -> Dict[str, Optional[str]]:
     """
     Return {Rxxxxx: EQUATION or None} for a module.
@@ -103,7 +108,10 @@ def get_module_equations(module_id: str) -> Dict[str, Optional[str]]:
     rids = get_reaction_ids_from_module(module_id)
     return {rid: get_equation_for_reaction(rid) for rid in rids}
 
-def get_pathway_module_equations(pathway_id: str) -> Dict[str, Dict[str, Optional[str]]]:
+
+def get_pathway_module_equations(
+    pathway_id: str,
+) -> Dict[str, Dict[str, Optional[str]]]:
     """
     Return {module_id: {Rxxxxx: EQUATION}} for all modules listed in a pathway.
     """
@@ -134,6 +142,7 @@ def parse_side(side: str):
         out.append((cid, coeff))
     return out
 
+
 def parse_equation(eq: str):
     """
     Returns dict with reactants/products lists of (cid, coeff) and reversible flag.
@@ -152,10 +161,13 @@ def parse_equation(eq: str):
     return {
         "reactants": parse_side(lhs),
         "products": parse_side(rhs),
-        "reversible": reversible
+        "reversible": reversible,
     }
 
-def collect_compound_ids(eqs: Dict[str, Optional[str]]) -> Tuple[List[str], Dict[str, Dict[str, Any]]]:
+
+def collect_compound_ids(
+    eqs: Dict[str, Optional[str]],
+) -> Tuple[List[str], Dict[str, Dict[str, Any]]]:
     """
     Given {rid: eq}, return (sorted_compound_ids, parsed_equations_by_rid).
     """
@@ -209,7 +221,12 @@ def build_compound_table(cids: List[str]) -> Dict[str, Dict[str, Any]]:
         name = get_compound_name(cid)
         molblock = get_compound_molblock(cid)
         smiles = molblock_to_smiles(molblock)
-        compounds[cid] = {"id": cid, "name": name, "smiles": smiles, "molblock": molblock}
+        compounds[cid] = {
+            "id": cid,
+            "name": name,
+            "smiles": smiles,
+            "molblock": molblock,
+        }
     return compounds
 
 
@@ -223,7 +240,9 @@ def expand_by_coeff(items: List[Tuple[str, int]]) -> List[str]:
     return out
 
 
-def rxn_smiles_from_parsed(parsed_eq: Dict[str, Any], compounds: Dict[str, Dict[str, Any]]) -> Tuple[str, Dict[str, List[str]]]:
+def rxn_smiles_from_parsed(
+    parsed_eq: Dict[str, Any], compounds: Dict[str, Dict[str, Any]]
+) -> Tuple[str, Dict[str, List[str]]]:
     """
     Build 'reactants>>products' SMILES, expanding stoich into repeated SMILES.
     Returns (rxn_smiles, missing_dict).
@@ -283,6 +302,7 @@ def atom_map_reactions(rxn_smiles: Dict[str, str]) -> Dict[str, Optional[str]]:
             out[rid] = None
     return out
 
+
 # -----------------------------
 # Missing detection helpers
 # -----------------------------
@@ -320,7 +340,9 @@ def build_missing_compound_report(
     for cid, rec in compounds.items():
         if rec.get("smiles") is None:
             rids = sorted(cid_to_rids.get(cid, set()))
-            missing_compounds.append({"id": cid, "name": rec.get("name"), "reactions": rids})
+            missing_compounds.append(
+                {"id": cid, "name": rec.get("name"), "reactions": rids}
+            )
             missing_cids.add(cid)
             rids_involving_missing.update(rids)
 
@@ -331,6 +353,7 @@ def build_missing_compound_report(
         "missing_compound_ids": sorted(missing_cids),
         "reactions_involving_missing": sorted(rids_involving_missing),
     }
+
 
 # -----------------------------
 # JSON builders
@@ -374,16 +397,18 @@ def build_kegg_json_from_eqs(
     molecules: List[Dict[str, Any]] = []
     for cid in sorted(all_cids):
         rec = molecules_by_cid.get(cid, {"id": cid, "name": None, "smiles": None})
-        molecules.append({"id": cid, "name": rec.get("name"), "smiles": rec.get("smiles")})
+        molecules.append(
+            {"id": cid, "name": rec.get("name"), "smiles": rec.get("smiles")}
+        )
 
     return {"reactions": reactions, "molecules": molecules}
 
 
 def build_json_from_module(
-    module_id: str, 
-    *, 
-    with_compounds: bool = True, 
-    with_atom_maps: bool = True, 
+    module_id: str,
+    *,
+    with_compounds: bool = True,
+    with_atom_maps: bool = True,
     save_as: Optional(str) = None,
 ) -> Dict[str, Any]:
     """
@@ -399,17 +424,27 @@ def build_json_from_module(
     cids, parsed = collect_compound_ids(eqs)
 
     compounds = build_compound_table(cids) if with_compounds else {}
-    rxn_smiles, _missing = build_rxn_smiles_dict(parsed, compounds) if with_compounds else ({}, {})
-    mapped = atom_map_reactions(rxn_smiles) if (with_compounds and with_atom_maps) else {}
-
+    rxn_smiles, _missing = (
+        build_rxn_smiles_dict(parsed, compounds) if with_compounds else ({}, {})
+    )
+    mapped = (
+        atom_map_reactions(rxn_smiles) if (with_compounds and with_atom_maps) else {}
+    )
 
     data = {"module_id": module_id}
     # put mapped reactions into "rule" and rxn_smiles into "smiles"
-    info  = build_kegg_json_from_eqs(
+    info = build_kegg_json_from_eqs(
         eqs,
         smiles_by_rid=rxn_smiles,
         rule_by_rid=mapped,
-        molecules_by_cid={cid: {"id": cid, "name": compounds[cid]["name"], "smiles": compounds[cid]["smiles"]} for cid in compounds},
+        molecules_by_cid={
+            cid: {
+                "id": cid,
+                "name": compounds[cid]["name"],
+                "smiles": compounds[cid]["smiles"],
+            }
+            for cid in compounds
+        },
     )
     data.update(info)
 
@@ -418,9 +453,9 @@ def build_json_from_module(
         data["missing"] = build_missing_compound_report(eqs, compounds)
     else:
         data["missing"] = {
-            "missing_compounds": [], 
-            "missing_compound_ids": [], 
-            "reactions_involving_missing": []
+            "missing_compounds": [],
+            "missing_compound_ids": [],
+            "reactions_involving_missing": [],
         }
 
     if save_as:
@@ -431,9 +466,9 @@ def build_json_from_module(
 
 
 def build_json_from_pathway(
-    pathway_id: str, 
-    *, 
-    with_compounds: bool = True, 
+    pathway_id: str,
+    *,
+    with_compounds: bool = True,
     with_atom_maps: bool = True,
     save_as: Optional(str) = None,
 ) -> Dict[str, Any]:
@@ -456,7 +491,9 @@ def build_json_from_pathway(
     agg_rids: Set[str] = set()
 
     for mid in modules:
-        mod = build_json_from_module(mid, with_compounds=with_compounds, with_atom_maps=with_atom_maps)
+        mod = build_json_from_module(
+            mid, with_compounds=with_compounds, with_atom_maps=with_atom_maps
+        )
         by_module[mid] = mod
         if with_compounds and "missing" in mod:
             agg_missing_cids.update(mod["missing"].get("missing_compound_ids", []))
@@ -475,4 +512,3 @@ def build_json_from_pathway(
             json.dump(data, f, ensure_ascii=False, indent=2)
 
     return data
-

@@ -65,9 +65,9 @@ class BacktrackSolver:
         use_frequency: bool = True,
         use_mass_pruning: bool = True,
         mass_decimals: int = 5,
-        use_symmetry_no_good: bool = True,      # SBDS
-        use_symmetry_dominance: bool = True,    # SBDD
-        use_symmetry_lex_leader: bool = True,   # orbit-order / lex-leader
+        use_symmetry_no_good: bool = True,  # SBDS
+        use_symmetry_dominance: bool = True,  # SBDD
+        use_symmetry_lex_leader: bool = True,  # orbit-order / lex-leader
         use_poset_pruning: bool = True,
         poset_max_iters: int = 3,
     ) -> None:
@@ -122,7 +122,10 @@ class BacktrackSolver:
             mass_pruning=self.use_mass_pruning, mass_decimals=self.mass_decimals
         )
         domains = pruner.iterative_prune(problem)
-        logger.info("Initial domain sizes after mass pruning: %s", {L: len(domains[L]) for L in letters})
+        logger.info(
+            "Initial domain sizes after mass pruning: %s",
+            {L: len(domains[L]) for L in letters},
+        )
 
         # poset pruning
         poset_pruner: Optional[PartialOrderPruner] = None
@@ -137,7 +140,10 @@ class BacktrackSolver:
                 assigned=None,
                 max_iters=self.poset_max_iters,
             )
-            logger.info("Initial domain sizes after poset pruning: %s", {L: len(domains[L]) for L in letters})
+            logger.info(
+                "Initial domain sizes after poset pruning: %s",
+                {L: len(domains[L]) for L in letters},
+            )
 
         # Unary prefilter: apply unary-like constraints to each letter separately
         for L in letters:
@@ -511,9 +517,16 @@ class BacktrackSolver:
             info["orbits"] = self.symmetry.bucket.orbits
         if poset_pruner is not None:
             info["poset_pruning"] = True
-            info["poset_lt_edges"] = len(problem.mass_poset.lt_edges) if problem.mass_poset is not None else 0
-            info["poset_eq_classes"] = len(problem.mass_poset.eq_classes) if problem.mass_poset is not None else 0
-
+            info["poset_lt_edges"] = (
+                len(problem.mass_poset.lt_edges)
+                if problem.mass_poset is not None
+                else 0
+            )
+            info["poset_eq_classes"] = (
+                len(problem.mass_poset.eq_classes)
+                if problem.mass_poset is not None
+                else 0
+            )
 
         return SolveResult(
             solutions=solutions,

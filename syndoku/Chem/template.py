@@ -72,10 +72,7 @@ class Template:
 
 
 def rxn2temp(
-    reactions: Iterable[Reaction],
-    tpool: Dict[str, str],
-    *,
-    relaxed: bool = True
+    reactions: Iterable[Reaction], tpool: Dict[str, str], *, relaxed: bool = True
 ) -> Dict[Reaction, List[str]]:
     """
     Map each Reaction to applicable template IDs using either:

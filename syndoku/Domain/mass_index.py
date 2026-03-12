@@ -2,7 +2,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from bisect import bisect_left, bisect_right
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Iterable,
+    List,
+    Mapping,
+    Optional,
+    Sequence,
+    Tuple,
+)
 
 
 @dataclass(frozen=True)
@@ -14,6 +24,7 @@ class MassIndexEntry:
     - ids: candidate ids aligned with masses
     - unknown: candidate ids with unknown mass (kept conservatively)
     """
+
     masses: List[int]
     ids: List[str]
     unknown: List[str]
@@ -65,7 +76,7 @@ MassIndex = Dict[str, MassIndexEntry]
 #             return None, None
 #         return mass_min_max(entry.masses)
 
-        
+
 def default_mass_getter(formula_obj: Any) -> float:
     """
     Default mass getter: expects `formula_obj.monoisotopic_mass()`.
@@ -117,7 +128,7 @@ def build_mass_index_for_letter(
     ids = [p[1] for p in pairs]
     return MassIndexEntry(masses=masses, ids=ids, unknown=unknown)
 
-               
+
 def build_mass_index(
     domains: Mapping[str, Sequence[str]],
     candidate_mass: Mapping[str, Optional[int]],

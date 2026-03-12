@@ -65,6 +65,7 @@ def from_json(
 
     return problem, gt
 
+
 def from_abstract(
     net: "AbstractedNetwork",
     *,

@@ -5,7 +5,7 @@ from typing import Dict, Iterable, List, Tuple, Mapping, Any, Set
 from collections import Counter, defaultdict
 
 # from .problem import Problem
-from .domain import Domain  # your Domain class
+from .domain import Domain 
 
 
 # --------------------------- Formula utilities ----------------------------

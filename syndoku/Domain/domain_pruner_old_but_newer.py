@@ -7,7 +7,7 @@ from collections import Counter, defaultdict
 from bisect import bisect_left, bisect_right
 
 from .domain import Domain
-
+from ..Chem.formula_ops import element_counts, counts_to_key, scale_counts
 
 logger = logging.getLogger("syndoku.domain_pruner")
 
@@ -309,7 +309,7 @@ class DomainPruner:
             for cid in cids:
                 if cid not in candidate_formula:
                     continue
-                counts = FormulaAdapter.to_counts(candidate_formula[cid])
+                counts = element_counts(candidate_formula[cid])
                 key = counts_to_key(counts, element_order)
                 mapping[key].add(cid)
                 candidate_key[cid] = key
@@ -539,7 +539,7 @@ class DomainPruner:
         for mid in mono_cands:
             if mid not in candidate_formula:
                 continue
-            m_counts = FormulaAdapter.to_counts(candidate_formula[mid])
+            m_counts = element_counts(candidate_formula[mid])
             total = scale_counts(m_counts, n)
             key = counts_to_key(total, element_order)
             if key in prod_index:
@@ -680,7 +680,7 @@ class DomainPruner:
         # Build element order (stable)
         elem_set: Set[str] = set()
         for form in candidate_formula.values():
-            elem_set |= set(FormulaAdapter.to_counts(form).keys())
+            elem_set |= set(element_counts(form).keys())
         element_order = sorted(elem_set)
 
         # Mass cache (optional)

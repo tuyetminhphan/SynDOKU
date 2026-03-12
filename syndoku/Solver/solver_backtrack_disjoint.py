@@ -37,14 +37,14 @@ class BacktrackSolver:
         use_frequency: bool = True,
         use_mass_pruning: bool = True,
         mass_decimals: int = 5,
-        use_symmetry_no_good: bool = True,      # SBDS
-        use_symmetry_dominance: bool = True,    # SBDD
-        use_symmetry_lex_leader: bool = True,   # orbit-order / lex-leader
+        use_symmetry_no_good: bool = True,  # SBDS
+        use_symmetry_dominance: bool = True,  # SBDD
+        use_symmetry_lex_leader: bool = True,  # orbit-order / lex-leader
         use_poset_pruning: bool = True,
         poset_max_iters: int = 3,
         decompose_disjoint: bool = True,
-        decompose_order: str = "small_first",   # small_first | large_first
-        decompose_cache: bool = True,           # cache component solutions by (letters, avail_pool)
+        decompose_order: str = "small_first",  # small_first | large_first
+        decompose_cache: bool = True,  # cache component solutions by (letters, avail_pool)
     ) -> None:
         self.constraints: Tuple[Constraint, ...] = tuple(constraints)
         self.use_range_pruning: bool = bool(use_range_pruning)
@@ -97,9 +97,13 @@ class BacktrackSolver:
         # order components
         subs_list = list(subs)
         if self.decompose_order == "large_first":
-            subs_list.sort(key=lambda p: (-len(p.letters), -len(p.reactions), tuple(p.letters)))
+            subs_list.sort(
+                key=lambda p: (-len(p.letters), -len(p.reactions), tuple(p.letters))
+            )
         else:
-            subs_list.sort(key=lambda p: (len(p.letters), len(p.reactions), tuple(p.letters)))
+            subs_list.sort(
+                key=lambda p: (len(p.letters), len(p.reactions), tuple(p.letters))
+            )
 
         logger.info(
             "Disjoint decomposition: %d component(s) | order=%s | sizes=%s",
@@ -132,11 +136,15 @@ class BacktrackSolver:
                 mass_poset=p.mass_poset,
             )
 
-        def solve_component(comp: Problem, available: Set[str], idx: int) -> List[Dict[str, str]]:
+        def solve_component(
+            comp: Problem, available: Set[str], idx: int
+        ) -> List[Dict[str, str]]:
             if len(available) < len(comp.letters):
                 logger.debug(
                     "[decomp] comp=%d infeasible: |avail|=%d < |letters|=%d",
-                    idx, len(available), len(comp.letters),
+                    idx,
+                    len(available),
+                    len(comp.letters),
                 )
                 return []
 
@@ -145,22 +153,33 @@ class BacktrackSolver:
                 sols = cache[key]
                 logger.debug(
                     "[decomp] cache hit comp=%d |L|=%d |avail|=%d -> %d sols",
-                    idx, len(comp.letters), len(available), len(sols),
+                    idx,
+                    len(comp.letters),
+                    len(available),
+                    len(sols),
                 )
                 return sols
 
             comp2 = restrict_pool(comp, available)
             logger.info(
                 "[decomp] solve comp=%d/%d |L|=%d |R|=%d |avail|=%d",
-                idx + 1, len(subs_list), len(comp2.letters), len(comp2.reactions), len(available),
+                idx + 1,
+                len(subs_list),
+                len(comp2.letters),
+                len(comp2.reactions),
+                len(available),
             )
 
-            res = self._solve_single(comp2, stop_at_first=False, log_tag=f"[comp{idx}] ")
+            res = self._solve_single(
+                comp2, stop_at_first=False, log_tag=f"[comp{idx}] "
+            )
             sols = list(res.solutions)
 
             logger.info(
                 "[decomp] done comp=%d |sols|=%d (under avail=%d)",
-                idx, len(sols), len(available),
+                idx,
+                len(sols),
+                len(available),
             )
 
             if self.decompose_cache:
@@ -193,7 +212,10 @@ class BacktrackSolver:
 
                 logger.debug(
                     "[decomp] comp=%d try sol %d/%d |used|=%d",
-                    i, sidx + 1, len(comp_sols), len(used),
+                    i,
+                    sidx + 1,
+                    len(comp_sols),
+                    len(used),
                 )
 
                 partial.update(sol)
@@ -211,7 +233,8 @@ class BacktrackSolver:
 
         logger.info(
             "Finished BacktrackSolver (decomposed): %d solution(s) in %.3f s",
-            len(solutions), elapsed,
+            len(solutions),
+            elapsed,
         )
 
         info = {
@@ -233,7 +256,9 @@ class BacktrackSolver:
     # Original solver logic (single component)
     # ------------------------------------------------------------------
 
-    def _solve_single(self, problem: Problem, stop_at_first: bool = False, *, log_tag: str = "") -> SolveResult:
+    def _solve_single(
+        self, problem: Problem, stop_at_first: bool = False, *, log_tag: str = ""
+    ) -> SolveResult:
         start = perf_counter()
         logger.info("%sStarting BacktrackSolver (single)", log_tag)
 
@@ -424,7 +449,9 @@ class BacktrackSolver:
             depth += 1
 
             if len(assigned) == len(letters):
-                logger.info("%s%sSolution found: %s", log_tag, "  " * (depth - 1), assigned)
+                logger.info(
+                    "%s%sSolution found: %s", log_tag, "  " * (depth - 1), assigned
+                )
                 solutions.append(dict(assigned))
                 depth -= 1
                 return stop_at_first
@@ -460,7 +487,13 @@ class BacktrackSolver:
                             break
 
                 if failed:
-                    logger.debug("%s%sForward-check failed at %s = %s", log_tag, "  " * (depth - 1), L, val)
+                    logger.debug(
+                        "%s%sForward-check failed at %s = %s",
+                        log_tag,
+                        "  " * (depth - 1),
+                        L,
+                        val,
+                    )
                     if self.symmetry is not None:
                         self.symmetry.post_failure(assigned, focus_letter=L)
                     for M in letters:
@@ -509,7 +542,13 @@ class BacktrackSolver:
 
                 # wipe-out check
                 if any(M not in assigned and not domains[M] for M in letters):
-                    logger.debug("%s%sWipe-out after pruning at %s = %s", log_tag, "  " * (depth - 1), L, val)
+                    logger.debug(
+                        "%s%sWipe-out after pruning at %s = %s",
+                        log_tag,
+                        "  " * (depth - 1),
+                        L,
+                        val,
+                    )
                     for M in letters:
                         domains[M] = orig_domains[M]
                     assigned.pop(L, None)
@@ -554,7 +593,9 @@ class BacktrackSolver:
                         depth -= 1
                         return True
                 else:
-                    logger.debug("%s%sBacktrack %s = %s", log_tag, "  " * (depth - 1), L, val)
+                    logger.debug(
+                        "%s%sBacktrack %s = %s", log_tag, "  " * (depth - 1), L, val
+                    )
                     if self.symmetry is not None and self.use_symmetry_no_good:
                         self.symmetry.post_failure(assigned, focus_letter=L)
 
@@ -583,8 +624,16 @@ class BacktrackSolver:
             info["orbits"] = self.symmetry.bucket.orbits
         if poset_pruner is not None:
             info["poset_pruning"] = True
-            info["poset_lt_edges"] = len(problem.mass_poset.lt_edges) if problem.mass_poset is not None else 0
-            info["poset_eq_classes"] = len(problem.mass_poset.eq_classes) if problem.mass_poset is not None else 0
+            info["poset_lt_edges"] = (
+                len(problem.mass_poset.lt_edges)
+                if problem.mass_poset is not None
+                else 0
+            )
+            info["poset_eq_classes"] = (
+                len(problem.mass_poset.eq_classes)
+                if problem.mass_poset is not None
+                else 0
+            )
 
         return SolveResult(
             solutions=solutions,

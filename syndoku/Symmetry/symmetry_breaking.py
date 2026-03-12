@@ -50,7 +50,6 @@ class SymmetryBreaking:
     :type _active_orbits: Tuple[Orbit, ...]
     """
 
-
     bucket: OrbitBucketModel
     sbds: SBDSNoGoodStore
     sbdd: SBDDDominance

@@ -10,6 +10,7 @@ from fractions import Fraction
 @dataclass(frozen=True)
 class IsomerPattern:
     """Single-to-single with equal coefficients: a*A -> a*B."""
+
     a: str
     b: str
     coeff: int = 1
@@ -18,6 +19,7 @@ class IsomerPattern:
 @dataclass(frozen=True)
 class OligomerPattern:
     """Oligomerization: n*X -> Y (or reverse), n>1 and X!=Y."""
+
     monomer: str
     product: str
     multiplicity: int
@@ -53,6 +55,7 @@ class PatternDetector:
         # oligomer-like (two letters total)
         letters = set([l for l, _ in lhs] + [l for l, _ in rhs])
         if len(letters) == 2:
+
             def match(side_from, side_to):
                 if len(side_from) == 1 and len(side_to) == 1:
                     lf, cf = side_from[0]

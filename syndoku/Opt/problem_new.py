@@ -15,6 +15,7 @@ class Problem:
     """
     Assignment instance: letters, pool, reactions, mass_poset.
     """
+
     letters: Tuple[str, ...]
     reactions: Tuple[Reaction, ...]
     fpool: Dict[str, HillFormula]
@@ -80,16 +81,20 @@ class Problem:
 
     def domain(self) -> "Domain":
         from .domain import Domain
+
         return Domain.from_problem(self)
 
     def domain_from_mapping(self, mapping: Dict[str, Tuple[str, ...]]) -> "Domain":
         from .domain import Domain
+
         return Domain.from_mapping(mapping)
 
     def letter_frequencies(self, weight_by_coeff: bool = True) -> Dict[str, int]:
         S = self.reactions.stoichiometric_matrix()
         if len(S) != len(self.letters):
-            raise ValueError("Stoichiometric matrix row count does not match number of letters.")
+            raise ValueError(
+                "Stoichiometric matrix row count does not match number of letters."
+            )
 
         freqs: Dict[str, int] = {}
         for i, L in enumerate(self.letters):

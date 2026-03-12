@@ -21,9 +21,9 @@ from syndoku.Domain.mass_index import (
 
 
 class MassEdgeType(str, Enum):
-    EQ = "eq"         # m(a) == m(b)
-    SCALE = "scale"   # m(dst) == ratio * m(src)
-    LT = "lt"         # m(src) < m(dst)
+    EQ = "eq"  # m(a) == m(b)
+    SCALE = "scale"  # m(dst) == ratio * m(src)
+    LT = "lt"  # m(src) < m(dst)
 
 
 @dataclass(frozen=True)
@@ -102,7 +102,9 @@ class MassRelationGraph:
             if len(lhs) == 2 and len(rhs) == 2:
                 lhs_items = list(lhs.items())
                 rhs_items = list(rhs.items())
-                if all(int(c) == 1 for _, c in lhs_items) and all(int(c) == 1 for _, c in rhs_items):
+                if all(int(c) == 1 for _, c in lhs_items) and all(
+                    int(c) == 1 for _, c in rhs_items
+                ):
                     A, _ = lhs_items[0]
                     B, _ = lhs_items[1]
                     C, _ = rhs_items[0]
@@ -123,8 +125,14 @@ class MassRelationGraph:
                 else:
                     # cL*m(aL) = cR*m(aR) => m(aR) = (cL/cR)*m(aL)
                     ratio = Fraction(cL, cR)
-                    g.add_edge(MassRelationEdge(aL, aR, MassEdgeType.SCALE, ratio=ratio))
-                    g.add_edge(MassRelationEdge(aR, aL, MassEdgeType.SCALE, ratio=Fraction(cR, cL)))
+                    g.add_edge(
+                        MassRelationEdge(aL, aR, MassEdgeType.SCALE, ratio=ratio)
+                    )
+                    g.add_edge(
+                        MassRelationEdge(
+                            aR, aL, MassEdgeType.SCALE, ratio=Fraction(cR, cL)
+                        )
+                    )
 
                     # safe strict inequality if ratio != 1 and masses positive
                     if ratio > 1:
@@ -189,7 +197,10 @@ class MassRelationGraph:
             for v in members:
                 rep_of[v] = rep
 
-        eq_classes = [set(members) for _, members in sorted(buckets.items(), key=lambda kv: reps[kv[0]])]
+        eq_classes = [
+            set(members)
+            for _, members in sorted(buckets.items(), key=lambda kv: reps[kv[0]])
+        ]
 
         lt_edges: Set[Tuple[str, str]] = set()
         scale_edges: List[Tuple[str, str, Fraction]] = []
@@ -217,7 +228,7 @@ class MassRelationGraph:
 
         # compress swap constraints to reps (dedup)
         swap_set: Set[Tuple[str, str, str, str]] = set()
-        for (A, B, C, D) in getattr(self, "swap_constraints", []):
+        for A, B, C, D in getattr(self, "swap_constraints", []):
             a = rep_of.get(A, A)
             b = rep_of.get(B, B)
             c = rep_of.get(C, C)
@@ -258,7 +269,7 @@ def _fallback_transitive_reduction(G: nx.DiGraph) -> Set[Tuple[str, str]]:
     keep: Set[Tuple[str, str]] = set()
 
     succ = {u: list(G.successors(u)) for u in G.nodes()}
-    for (u, v) in edges:
+    for u, v in edges:
         seen = set()
         stack = [w for w in succ[u] if w != v]
         found = False
@@ -287,6 +298,7 @@ class MassPoset:
     - scale_edges: (rep_u, rep_v, ratio) for m(v)=ratio*m(u)
     - swap_constraints: list of (A,B,C,D) reps for A+B == C+D (coeff 1)
     """
+
     eq_classes: List[Set[str]]
     rep_of: Dict[str, str]
     lt_edges: Set[Tuple[str, str]]
@@ -328,7 +340,9 @@ class PartialOrderPruner:
 
         # NEW: precompute reachability on LT DAG for fast "known A > C" checks
         G = poset.to_digraph()
-        self._lt_desc: Dict[str, Set[str]] = {u: set(nx.descendants(G, u)) for u in G.nodes()}
+        self._lt_desc: Dict[str, Set[str]] = {
+            u: set(nx.descendants(G, u)) for u in G.nodes()
+        }
 
     @staticmethod
     def _strict_ub(max_mass: Optional[int]) -> Optional[int]:
@@ -431,7 +445,9 @@ class PartialOrderPruner:
         for L, v in assigned.items():
             working[L] = [v]
 
-        candidate_mass = compute_candidate_masses(problem.fpool, mass_scale=self.mass_scale)
+        candidate_mass = compute_candidate_masses(
+            problem.fpool, mass_scale=self.mass_scale
+        )
 
         changed = True
         it = 0
@@ -472,7 +488,7 @@ class PartialOrderPruner:
                         changed = True
 
             # (2) SCALE edges: bound propagation
-            for (u_rep, v_rep, ratio) in self.poset.scale_edges:
+            for u_rep, v_rep, ratio in self.poset.scale_edges:
                 p = int(ratio.numerator)
                 q = int(ratio.denominator)
                 if p <= 0 or q <= 0:
@@ -510,7 +526,7 @@ class PartialOrderPruner:
                             changed = True
 
             # (3) LT edges: strict interval pruning via min/max
-            for (u_rep, v_rep) in self.poset.lt_edges:
+            for u_rep, v_rep in self.poset.lt_edges:
                 U_members = sorted(self.rep_to_members.get(u_rep, {u_rep}))
                 V_members = sorted(self.rep_to_members.get(v_rep, {v_rep}))
 
@@ -521,7 +537,7 @@ class PartialOrderPruner:
 
             # (4) swap constraints A+B == C+D
             # If we know X > Y for X in {A,B}, Y in {C,D} => other_left < other_right
-            for (a_rep, b_rep, c_rep, d_rep) in self.poset.swap_constraints:
+            for a_rep, b_rep, c_rep, d_rep in self.poset.swap_constraints:
                 A_members = sorted(self.rep_to_members.get(a_rep, {a_rep}))
                 B_members = sorted(self.rep_to_members.get(b_rep, {b_rep}))
                 C_members = sorted(self.rep_to_members.get(c_rep, {c_rep}))
@@ -531,27 +547,40 @@ class PartialOrderPruner:
                     for B in B_members:
                         for C in C_members:
                             for D in D_members:
-                                if A not in working or B not in working or C not in working or D not in working:
+                                if (
+                                    A not in working
+                                    or B not in working
+                                    or C not in working
+                                    or D not in working
+                                ):
                                     continue
 
                                 # if A > C then B < D
                                 if self._known_gt(A, C, mass_index):
-                                    if self._enforce_lt(B, D, working, assigned, mass_index):
+                                    if self._enforce_lt(
+                                        B, D, working, assigned, mass_index
+                                    ):
                                         changed = True
 
                                 # if A > D then B < C
                                 if self._known_gt(A, D, mass_index):
-                                    if self._enforce_lt(B, C, working, assigned, mass_index):
+                                    if self._enforce_lt(
+                                        B, C, working, assigned, mass_index
+                                    ):
                                         changed = True
 
                                 # if B > C then A < D
                                 if self._known_gt(B, C, mass_index):
-                                    if self._enforce_lt(A, D, working, assigned, mass_index):
+                                    if self._enforce_lt(
+                                        A, D, working, assigned, mass_index
+                                    ):
                                         changed = True
 
                                 # if B > D then A < C
                                 if self._known_gt(B, D, mass_index):
-                                    if self._enforce_lt(A, C, working, assigned, mass_index):
+                                    if self._enforce_lt(
+                                        A, C, working, assigned, mass_index
+                                    ):
                                         changed = True
 
             # keep assigned singleton invariant
