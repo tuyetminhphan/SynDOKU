@@ -33,6 +33,10 @@ class Problem:
     tpool: Dict[str, str]
     symmetry_orbits: Tuple[FrozenSet[str], ...] = field(default_factory=tuple)
     mass_poset: Optional[MassPoset] = None
+    allow_unknown: bool = False
+    unknown_token: str = "__UNKNOWN__"
+    allow_reuse: bool = False
+    infer_missing_species: bool = True
 
     # Symmetry detection helpers
     # ----------------------------
@@ -71,7 +75,7 @@ class Problem:
                 node_attr_keys=node_attr_keys,
                 edge_attr_keys=edge_attr_keys,
                 integer_ids=integer_ids,
-                include_stoich=include_stoich,
+                include_stoich=include_stoich
             )
             info: Dict[str, Any] = c.summary(
                 max_depth=max_depth,
@@ -109,6 +113,10 @@ class Problem:
         tpool: Optional[Dict[str, str]] = None,
         detect_symmetry: bool = True,
         build_mass_poset: bool = True,
+        allow_unknown: bool = False,
+        unknown_token: str = "__UNKNOWN__",
+        allow_reuse: bool = False,
+        infer_missing_species: bool = True,
     ) -> "Problem":
         """
         Construct a Problem from pool (formula strings) and reactions (strings).
@@ -209,11 +217,15 @@ class Problem:
             logger.info("Building formula pool")
             # parse pool into Pool (expects Pool.parse to accept an iterable of strings)
             if fpool is None:
-                logger.warning("No spool or fpool provided; formula pool will be empty")
+                logger.warning(
+                    "No spool or fpool provided; formula pool will be empty"
+                )
                 fpool_map = {}
             else:
                 fpool_map = FormulaPool.parse(list(fpool))
-                logger.debug("Formula pool built with %d entries", len(fpool_map))
+                logger.debug(
+                    "Formula pool built with %d entries", len(fpool_map)
+                )
 
         # Symmetry detection
         symmetry_orbits: Tuple[FrozenSet[str], ...] = tuple()
@@ -263,6 +275,10 @@ class Problem:
             tpool=tpool or {},
             symmetry_orbits=symmetry_orbits,
             mass_poset=mass_poset,
+            allow_unknown=allow_unknown,
+            unknown_token=unknown_token,
+            allow_reuse=allow_reuse,
+            infer_missing_species=infer_missing_species,
         )
 
     def domain(self) -> "Domain":
@@ -334,6 +350,7 @@ class Problem:
 
         return freqs
 
+
     # ----------------------------
     # Disjoint component decomposition
     # ----------------------------
@@ -366,9 +383,7 @@ class Problem:
         comps = [frozenset(c) for c in nx.connected_components(G)]
         # deterministic order: by size then lex
         comps.sort(key=lambda c: (len(c), tuple(sorted(c))))
-        logger.debug(
-            "Problem components: %d | sizes=%s", len(comps), [len(c) for c in comps]
-        )
+        logger.debug("Problem components: %d | sizes=%s", len(comps), [len(c) for c in comps])
         if logger.isEnabledFor(logging.DEBUG):
             for k, c in enumerate(comps):
                 logger.debug("  comp[%d] letters=%s", k, tuple(sorted(c)))
@@ -391,15 +406,15 @@ class Problem:
             raise ValueError("induced_subproblem: empty letter set")
 
         # reactions fully inside this component
-        sub_rxns = ReactionNetwork.from_rxn(
-            reactions=tuple(
-                rx for rx in self.reactions if self._letters_in_reaction(rx) <= Lset
-            )
+        sub_rxns = ReactionNetwork.from_rxn(reactions=tuple(
+            rx for rx in self.reactions if self._letters_in_reaction(rx) <= Lset
+        )
         )
 
         # filter symmetry orbits: keep orbits fully contained in this component
         sub_orbits = tuple(
-            orb for orb in (self.symmetry_orbits or tuple()) if set(orb) <= Lset
+            orb for orb in (self.symmetry_orbits or tuple())
+            if set(orb) <= Lset
         )
 
         # rebuild poset on the induced reactions
@@ -415,7 +430,7 @@ class Problem:
         out = Problem(
             letters=tuple(sorted(Lset)),
             reactions=sub_rxns,
-            fpool=self.fpool,  # shared pool; orchestrator may restrict later
+            fpool=self.fpool,      # shared pool; orchestrator may restrict later
             spool=self.spool,
             tpool=self.tpool,
             symmetry_orbits=sub_orbits,
@@ -424,25 +439,18 @@ class Problem:
 
         logger.debug(
             "Built induced subproblem: |L|=%d |R|=%d |orbits|=%d",
-            len(out.letters),
-            len(out.reactions),
-            len(out.symmetry_orbits),
+            len(out.letters), len(out.reactions), len(out.symmetry_orbits),
         )
         return out
 
-    def split_disjoint(
-        self, *, rebuild_mass_poset: bool = True
-    ) -> Tuple["Problem", ...]:
+    def split_disjoint(self, *, rebuild_mass_poset: bool = True) -> Tuple["Problem", ...]:
         """
         Split this Problem into connected components (disjoint letter subgraphs).
         """
         comps = self.connected_letter_components()
         if len(comps) <= 1:
             return (self,)
-        subs = tuple(
-            self.induced_subproblem(c, rebuild_mass_poset=rebuild_mass_poset)
-            for c in comps
-        )
+        subs = tuple(self.induced_subproblem(c, rebuild_mass_poset=rebuild_mass_poset) for c in comps)
         logger.info("Split Problem into %d disjoint subproblem(s)", len(subs))
         return subs
 
