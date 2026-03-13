@@ -9,7 +9,16 @@ from fractions import Fraction
 
 @dataclass(frozen=True)
 class IsomerPattern:
-    """Single-to-single with equal coefficients: a*A -> a*B."""
+    """
+    Single-to-single with equal coefficients: ``a*A -> a*B``.
+
+    :param a: Letter on one side.
+    :type a: str
+    :param b: Letter on the other side.
+    :type b: str
+    :param coeff: Shared stoichiometric coefficient.
+    :type coeff: int
+    """
 
     a: str
     b: str
@@ -18,11 +27,55 @@ class IsomerPattern:
 
 @dataclass(frozen=True)
 class OligomerPattern:
-    """Oligomerization: n*X -> Y (or reverse), n>1 and X!=Y."""
+    """
+    Oligomerization pattern: ``n*X -> Y`` (or reverse), with ``n > 1`` and
+    ``X != Y``.
+
+    :param monomer: Repeated monomer letter.
+    :type monomer: str
+    :param product: Product letter.
+    :type product: str
+    :param multiplicity: Oligomerization multiplicity.
+    :type multiplicity: int
+    """
 
     monomer: str
     product: str
     multiplicity: int
+
+
+@dataclass(frozen=True)
+class SplitMergePattern:
+    """
+    Split/merge pattern with one distinct letter on one side and two or more
+    distinct letters on the other side.
+
+    Normalized form:
+
+    .. math::
+
+        a A \\rightleftharpoons \\sum_i b_i P_i
+
+    regardless of the original reaction direction.
+
+    Examples include:
+
+    - ``A >> B + C``
+    - ``A >> B + C + D``
+    - ``A >> 2B + C + 3D``
+    - ``B + C + D >> A``
+
+    :param whole: Single-letter side.
+    :type whole: str
+    :param whole_coeff: Stoichiometric coefficient of ``whole``.
+    :type whole_coeff: int
+    :param parts: Tuple of ``(letter, coeff)`` pairs on the multi-letter side.
+    :type parts: Tuple[Tuple[str, int], ...]
+    """
+
+    whole: str
+    whole_coeff: int
+    parts: Tuple[Tuple[str, int], ...]
 
 
 @dataclass(frozen=True)
@@ -67,5 +120,35 @@ class PatternDetector:
             p = match(lhs, rhs) or match(rhs, lhs)
             if p:
                 return p
+
+        # split/merge-like: a*A <=> sum_i b_i*P_i
+        def match_split_merge(
+            side_one: List[Tuple[str, int]],
+            side_many: List[Tuple[str, int]],
+        ) -> SplitMergePattern | None:
+            if len(side_one) == 1 and len(side_many) >= 2:
+                (whole, whole_coeff) = side_one[0]
+                parts = tuple(
+                    (str(letter), int(coeff))
+                    for letter, coeff in sorted(side_many, key=lambda x: x[0])
+                )
+
+                # all letters must be distinct and different from the whole
+                letters = [p[0] for p in parts]
+                if whole in letters:
+                    return None
+                if len(set(letters)) != len(letters):
+                    return None
+
+                return SplitMergePattern(
+                    whole=str(whole),
+                    whole_coeff=int(whole_coeff),
+                    parts=parts,
+                )
+            return None
+
+        p = match_split_merge(lhs, rhs) or match_split_merge(rhs, lhs)
+        if p:
+            return p
 
         return OtherPattern()
