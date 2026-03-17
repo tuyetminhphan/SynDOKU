@@ -95,33 +95,14 @@ class PatternDetector:
                 counts[str(letter)] += int(coeff)
             return list(counts.items())
 
-        lhs = collapse(lhs)
-        rhs = collapse(rhs)
+        def match_oligo(side_from, side_to):
+            if len(side_from) == 1 and len(side_to) == 1:
+                lf, cf = side_from[0]
+                lt, ct = side_to[0]
+                if cf > 1 and ct == 1 and lf != lt:
+                    return OligomerPattern(monomer=lf, product=lt, multiplicity=cf)
+            return None
 
-        # isomer-like
-        if len(lhs) == 1 and len(rhs) == 1:
-            la, ca = lhs[0]
-            lb, cb = rhs[0]
-            if ca == cb:
-                return IsomerPattern(a=la, b=lb, coeff=ca)
-
-        # oligomer-like (two letters total)
-        letters = set([l for l, _ in lhs] + [l for l, _ in rhs])
-        if len(letters) == 2:
-
-            def match(side_from, side_to):
-                if len(side_from) == 1 and len(side_to) == 1:
-                    lf, cf = side_from[0]
-                    lt, ct = side_to[0]
-                    if cf > 1 and ct == 1 and lf != lt:
-                        return OligomerPattern(monomer=lf, product=lt, multiplicity=cf)
-                return None
-
-            p = match(lhs, rhs) or match(rhs, lhs)
-            if p:
-                return p
-
-        # split/merge-like: a*A <=> sum_i b_i*P_i
         def match_split_merge(
             side_one: List[Tuple[str, int]],
             side_many: List[Tuple[str, int]],
@@ -147,6 +128,22 @@ class PatternDetector:
                 )
             return None
 
+        lhs = collapse(lhs)
+        rhs = collapse(rhs)
+
+        # isomer-like
+        if len(lhs) == 1 and len(rhs) == 1:
+            la, ca = lhs[0]
+            lb, cb = rhs[0]
+            if ca == cb:
+                return IsomerPattern(a=la, b=lb, coeff=ca)
+
+            else:
+                p = match_oligo(lhs, rhs) or match_oligo(rhs, lhs)
+                if p:
+                    return p
+
+        # split/merge-like: a*A <=> sum_i b_i*P_i
         p = match_split_merge(lhs, rhs) or match_split_merge(rhs, lhs)
         if p:
             return p
