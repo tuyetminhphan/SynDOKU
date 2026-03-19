@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from time import perf_counter
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
-from .solver import SolveResult
+from .solver import SolveResult, PartialAssignment
 from ..Constraint.base import Constraint
 from ..Domain.domain import Domain
 from ..Domain.domain_pruner import DomainPruner
@@ -15,153 +15,6 @@ from ..Topo.hasse import PartialOrderPruner
 
 
 logger = logging.getLogger("syndoku.partial_unknown")
-
-
-@dataclass
-class PartialAssignment:
-    """
-    Assignment state for partial / unknown solving.
-
-    This state stores only:
-
-    - ``known``: letter -> pool candidate ID
-    - ``unknown``: letter -> unknown token
-
-    :param known: Known assignments mapped to candidate IDs from the pool.
-    :type known: Dict[str, str]
-    :param unknown: Letters explicitly assigned to the unknown token.
-    :type unknown: Dict[str, str]
-    """
-
-    known: Dict[str, str]
-    unknown: Dict[str, str]
-
-    def __init__(
-        self,
-        known: Optional[Dict[str, str]] = None,
-        unknown: Optional[Dict[str, str]] = None,
-    ) -> None:
-        self.known = dict(known or {})
-        self.unknown = dict(unknown or {})
-
-    def copy(self) -> "PartialAssignment":
-        """
-        Return a copy of the assignment state.
-
-        :return: Copied assignment state.
-        :rtype: PartialAssignment
-        """
-        return PartialAssignment(
-            known=dict(self.known),
-            unknown=dict(self.unknown),
-        )
-
-    def is_assigned(self, letter: str) -> bool:
-        """
-        Return whether a letter is assigned in any form.
-
-        :param letter: Species label.
-        :type letter: str
-        :return: ``True`` if assigned as known or unknown.
-        :rtype: bool
-        """
-        L = str(letter)
-        return L in self.known or L in self.unknown
-
-    def assigned_letters(self) -> Set[str]:
-        """
-        Return the set of assigned letters.
-
-        :return: Set of assigned letters.
-        :rtype: Set[str]
-        """
-        return set(self.known) | set(self.unknown)
-
-    def assign_known(self, letter: str, candidate_id: str) -> None:
-        """
-        Assign a known pool candidate to a letter.
-
-        :param letter: Species label.
-        :type letter: str
-        :param candidate_id: Candidate ID from the pool.
-        :type candidate_id: str
-        """
-        L = str(letter)
-        self.known[L] = str(candidate_id)
-        self.unknown.pop(L, None)
-
-    def assign_unknown(self, letter: str, unknown_token: str) -> None:
-        """
-        Assign the unknown token to a letter.
-
-        :param letter: Species label.
-        :type letter: str
-        :param unknown_token: Special token representing an unknown species.
-        :type unknown_token: str
-        """
-        L = str(letter)
-        self.unknown[L] = str(unknown_token)
-        self.known.pop(L, None)
-
-    def as_dict(self) -> Dict[str, str]:
-        """
-        Return a merged letter-to-value mapping.
-
-        :return: Mapping from letter to candidate ID or unknown token.
-        :rtype: Dict[str, str]
-        """
-        out: Dict[str, str] = {}
-        out.update(self.known)
-        out.update(self.unknown)
-        return out
-
-    def finalize(self, letters: Sequence[str], unknown_token: str) -> Dict[str, str]:
-        """
-        Return a complete assignment by filling any missing letters with the
-        unknown token.
-
-        :param letters: Full ordered letter list.
-        :type letters: Sequence[str]
-        :param unknown_token: Special token representing an unknown species.
-        :type unknown_token: str
-        :return: Completed mapping from letter to assigned value.
-        :rtype: Dict[str, str]
-        """
-        out = self.as_dict()
-        for L in letters:
-            if L not in out:
-                out[str(L)] = str(unknown_token)
-        return out
-
-
-@dataclass
-class PartialSearchNode:
-    """
-    Branch-local search node.
-
-    Each node carries both the current assignment state and the current pruned
-    domains for this branch.
-
-    :param state: Current partial assignment.
-    :type state: PartialAssignment
-    :param domains: Branch-local domains.
-    :type domains: Dict[str, List[str]]
-    """
-
-    state: PartialAssignment
-    domains: Dict[str, List[str]]
-
-    def copy(self) -> "PartialSearchNode":
-        """
-        Return a copy of the search node.
-
-        :return: Copied search node.
-        :rtype: PartialSearchNode
-        """
-        return PartialSearchNode(
-            state=self.state.copy(),
-            domains={k: list(v) for k, v in self.domains.items()},
-        )
 
 
 class PartialUnknownSolver:
@@ -179,7 +32,10 @@ class PartialUnknownSolver:
     - supports branch-local domain pruning
     - supports optional poset pruning
 
-    The solver uses beam-style search over branch-local nodes.
+    The solver uses beam-style search over pairs:
+
+    - ``state``: current partial assignment
+    - ``domains``: branch-local domains
     """
 
     def __init__(
@@ -320,44 +176,47 @@ class PartialUnknownSolver:
     def _next_letter(
         self,
         problem: Problem,
-        node: PartialSearchNode,
+        state: PartialAssignment,
+        domains: Dict[str, List[str]],
     ) -> Optional[str]:
         """
         Select the next unassigned letter.
 
         :param problem: Problem instance.
         :type problem: Problem
-        :param node: Current search node.
-        :type node: PartialSearchNode
+        :param state: Current assignment state.
+        :type state: PartialAssignment
+        :param domains: Current branch-local domains.
+        :type domains: Dict[str, List[str]]
         :return: Next letter, or ``None`` if all letters are assigned.
         :rtype: Optional[str]
         """
-        unassigned = [L for L in problem.letters if not node.state.is_assigned(L)]
+        unassigned = [L for L in problem.letters if not state.is_assigned(L)]
         if not unassigned:
             return None
-        selector = self._selector(problem, node.domains)
+        selector = self._selector(problem, domains)
         return selector.next_letter(set(unassigned))
 
     def _candidate_values(
         self,
         problem: Problem,
-        node: PartialSearchNode,
         letter: str,
+        domains: Dict[str, List[str]],
     ) -> List[str]:
         """
         Return candidate values for a letter from branch-local domains.
 
         :param problem: Problem instance.
         :type problem: Problem
-        :param node: Current search node.
-        :type node: PartialSearchNode
         :param letter: Target letter.
         :type letter: str
+        :param domains: Current branch-local domains.
+        :type domains: Dict[str, List[str]]
         :return: Candidate IDs for this letter.
         :rtype: List[str]
         """
         unk = self._unknown_token(problem)
-        vals = list(node.domains.get(letter, []))
+        vals = list(domains.get(letter, []))
 
         out: List[str] = []
         for v in vals:
@@ -412,64 +271,72 @@ class PartialUnknownSolver:
     def _apply_value(
         self,
         problem: Problem,
-        node: PartialSearchNode,
+        state: PartialAssignment,
+        domains: Dict[str, List[str]],
         letter: str,
         value: str,
-    ) -> PartialSearchNode:
+    ) -> Tuple[PartialAssignment, Dict[str, List[str]]]:
         """
-        Apply a value to a copied node.
+        Apply a value to copied state and copied branch-local domains.
 
         This fixes the branch-local domain of ``letter`` to the chosen singleton.
 
         :param problem: Problem instance.
         :type problem: Problem
-        :param node: Current search node.
-        :type node: PartialSearchNode
+        :param state: Current assignment state.
+        :type state: PartialAssignment
+        :param domains: Current branch-local domains.
+        :type domains: Dict[str, List[str]]
         :param letter: Target letter.
         :type letter: str
         :param value: Candidate ID or unknown token.
         :type value: str
-        :return: Updated copied node.
-        :rtype: PartialSearchNode
+        :return: ``(new_state, new_domains)``.
+        :rtype: Tuple[PartialAssignment, Dict[str, List[str]]]
         """
-        nxt = node.copy()
+        new_state = state.copy()
+        new_domains = {k: list(v) for k, v in domains.items()}
         unk = self._unknown_token(problem)
 
         if str(value) == unk:
-            nxt.state.assign_unknown(letter, unk)
+            new_state.assign_unknown(letter, unk)
         else:
-            nxt.state.assign_known(letter, str(value))
+            new_state.assign_known(letter, str(value))
 
-        nxt.domains[str(letter)] = [str(value)]
-        return nxt
+        new_domains[str(letter)] = [str(value)]
+        return new_state, new_domains
 
-    def _propagate_node(
+    def _propagate(
         self,
         problem: Problem,
-        node: PartialSearchNode,
-    ) -> Optional[PartialSearchNode]:
+        state: PartialAssignment,
+        domains: Dict[str, List[str]],
+    ) -> Optional[Dict[str, List[str]]]:
         """
-        Propagate a node using domain pruning and optional poset pruning.
+        Propagate branch-local domains using domain pruning and optional poset
+        pruning.
 
         Returns ``None`` if propagation leads to a domain wipe-out.
 
         :param problem: Problem instance.
         :type problem: Problem
-        :param node: Node to propagate.
-        :type node: PartialSearchNode
-        :return: Propagated node, or ``None`` if infeasible.
-        :rtype: Optional[PartialSearchNode]
+        :param state: Current assignment state.
+        :type state: PartialAssignment
+        :param domains: Current branch-local domains.
+        :type domains: Dict[str, List[str]]
+        :return: Propagated domains, or ``None`` if infeasible.
+        :rtype: Optional[Dict[str, List[str]]]
         """
         pruner = DomainPruner(
             mass_pruning=self.use_mass_pruning,
             mass_decimals=self.mass_decimals,
         )
 
-        assigned_map = node.state.as_dict()
+        assigned_map = state.as_dict()
 
         pruned_domains = pruner.iterative_prune(
             problem,
-            domains=node.domains,
+            domains=domains,
             assigned=assigned_map,
             max_iters=5,
         )
@@ -487,14 +354,13 @@ class PartialUnknownSolver:
             )
 
         for L in problem.letters:
-            if not node.state.is_assigned(L) and not pruned_domains.get(L, []):
+            if not state.is_assigned(L) and not pruned_domains.get(L, []):
                 return None
 
         for L, v in assigned_map.items():
             pruned_domains[str(L)] = [str(v)]
 
-        node.domains = {k: list(v) for k, v in pruned_domains.items()}
-        return node
+        return {k: list(v) for k, v in pruned_domains.items()}
 
     def _check_exact_constraints(
         self,
@@ -538,7 +404,6 @@ class PartialUnknownSolver:
 
     def _state_score(
         self,
-        problem: Problem,
         state: PartialAssignment,
     ) -> Tuple[int, int, int, Tuple[Tuple[str, str], ...]]:
         """
@@ -551,8 +416,6 @@ class PartialUnknownSolver:
         3. more total assigned letters
         4. deterministic alphabetical tie-break
 
-        :param problem: Problem instance.
-        :type problem: Problem
         :param state: Current assignment state.
         :type state: PartialAssignment
         :return: Sort key suitable for reverse ranking.
@@ -584,14 +447,12 @@ class PartialUnknownSolver:
         """
         start = perf_counter()
 
-        domains = self._initial_domains(problem)
-        domains = self._apply_initial_poset_pruning(problem, domains)
+        init_domains = self._initial_domains(problem)
+        init_domains = self._apply_initial_poset_pruning(problem, init_domains)
+        print(init_domains)
 
-        frontier: List[PartialSearchNode] = [
-            PartialSearchNode(
-                state=PartialAssignment(),
-                domains={k: list(v) for k, v in domains.items()},
-            )
+        frontier: List[Tuple[PartialAssignment, Dict[str, List[str]]]] = [
+            (PartialAssignment(), {k: list(v) for k, v in init_domains.items()})
         ]
         solutions: List[Dict[str, str]] = []
         explored = 0
@@ -608,15 +469,15 @@ class PartialUnknownSolver:
 
         while frontier and explored < self.max_states:
             frontier.sort(
-                key=lambda n: self._state_score(problem, n.state),
+                key=lambda item: self._state_score(item[0]),
                 reverse=True,
             )
-            node = frontier.pop(0)
+            state, domains = frontier.pop(0)
             explored += 1
 
-            letter = self._next_letter(problem, node)
+            letter = self._next_letter(problem, state, domains)
             if letter is None:
-                sol = node.state.finalize(problem.letters, unk)
+                sol = state.finalize(problem.letters, unk)
                 solutions.append(sol)
                 if len(solutions) > self.max_solutions:
                     solutions = solutions[: self.max_solutions]
@@ -624,27 +485,38 @@ class PartialUnknownSolver:
                     break
                 continue
 
-            branch_nodes: List[PartialSearchNode] = []
+            branch_items: List[Tuple[PartialAssignment, Dict[str, List[str]]]] = []
 
-            for value in self._candidate_values(problem, node, letter):
-                nxt = self._apply_value(problem, node, letter, value)
-                nxt = self._propagate_node(problem, nxt)
-                if nxt is None:
+            for value in self._candidate_values(problem, letter, domains):
+                new_state, new_domains = self._apply_value(
+                    problem,
+                    state,
+                    domains,
+                    letter,
+                    value,
+                )
+
+                propagated_domains = self._propagate(
+                    problem,
+                    new_state,
+                    new_domains,
+                )
+                if propagated_domains is None:
                     continue
 
-                if not self._check_exact_constraints(problem, nxt.state):
+                if not self._check_exact_constraints(problem, new_state):
                     continue
 
-                branch_nodes.append(nxt)
+                branch_items.append((new_state, propagated_domains))
 
-            if not branch_nodes:
+            if not branch_items:
                 continue
 
-            branch_nodes.sort(
-                key=lambda n: self._state_score(problem, n.state),
+            branch_items.sort(
+                key=lambda item: self._state_score(item[0]),
                 reverse=True,
             )
-            frontier.extend(branch_nodes[: self.beam_width])
+            frontier.extend(branch_items[: self.beam_width])
 
         solutions.sort(
             key=lambda sol: (

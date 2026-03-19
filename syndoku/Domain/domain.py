@@ -45,10 +45,16 @@ class Domain:
         :return: New domain instance.
         :rtype: Domain
         """
-        normalized: Dict[str, Tuple[str, ...]] = {
-            str(letter): tuple(str(x) for x in ids) 
-            for letter, ids in data.items()
-        }
+        normalized: Dict[str, Tuple[str, ...]] = {}
+        for letter, ids in data.items():
+            seen = set()
+            vals: List[str] = []
+            for x in ids:
+                sx = str(x)
+                if sx not in seen:
+                    vals.append(sx)
+                    seen.add(sx)
+            normalized[str(letter)] = tuple(vals)
         return cls(normalized)
 
     @classmethod
@@ -160,12 +166,21 @@ class Domain:
         """
         Replace the candidate list for a given letter.
 
+        Order is preserved and duplicates are removed stably.
+
         :param letter: Species label to update.
         :type letter: str
         :param ids: New iterable of candidate IDs.
         :type ids: Iterable[str]
         """
-        self._data[str(letter)] = tuple(str(x) for x in ids)
+        seen = set()
+        vals: List[str] = []
+        for x in ids:
+            sx = str(x)
+            if sx not in seen:
+                vals.append(sx)
+                seen.add(sx)
+        self._data[str(letter)] = tuple(vals)
 
     def restrict_letter(self, letter: str, ids: Iterable[str]) -> None:
         """

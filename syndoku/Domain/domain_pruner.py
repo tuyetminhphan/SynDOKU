@@ -39,6 +39,11 @@ class DomainPruner:
     - it is never interpreted as a real formula
     - it is never used in exact formula-key matching
     - it is retained unless a contradiction proves the branch impossible
+
+    In partial-unknown mode, pruning must remain conservative. In particular,
+    reactions that are still unknown-capable are not subjected to exact support
+    pruning, because doing so can incorrectly remove valid known assignments
+    that depend on unresolved unknown species.
     """
 
     def __init__(self, mass_pruning: bool = True, mass_decimals: int = 2) -> None:
