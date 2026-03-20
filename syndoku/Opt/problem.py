@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import networkx as nx
 from dataclasses import dataclass, field
-from typing import Dict, Tuple, Iterable, Optional, FrozenSet, Any, List
+from typing import Dict, Tuple, Iterable, Optional, FrozenSet, Any, List, Set
 
 from ..Chem.formula import HillFormula
 from ..Chem.reaction import Reaction, ReactionNetwork

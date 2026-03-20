@@ -18,6 +18,8 @@ from .mass_index import (
     build_mass_index_for_letter
 )
 from ..Chem.formula_ops import element_counts, counts_to_key, scale_counts
+from .domain import Domain
+
 
 logger = logging.getLogger("syndoku.domain_pruner")
 
@@ -90,14 +92,15 @@ class DomainPruner:
         for letter, cids in working.items():
             mapping: Dict[Tuple[int, ...], Set[str]] = defaultdict(set)
             for cid in cids:
-                if str(cid) == str(unknown_token):
+                scid = str(cid)
+                if scid == str(unknown_token):
                     continue
-                if cid not in candidate_formula:
+                if scid not in candidate_formula:
                     continue
-                counts = element_counts(candidate_formula[cid])
+                counts = element_counts(candidate_formula[scid])
                 key = counts_to_key(counts, element_order)
-                mapping[key].add(str(cid))
-                candidate_key[str(cid)] = key
+                mapping[key].add(scid)
+                candidate_key[scid] = key
             letter_index[str(letter)] = mapping
 
         return letter_index, candidate_key
@@ -137,17 +140,19 @@ class DomainPruner:
 
         new_a: List[str] = []
         for cid in a_cands:
-            if str(cid) == str(unknown_token):
-                new_a.append(cid)
-            elif candidate_key.get(str(cid)) in common_keys:
-                new_a.append(cid)
+            scid = str(cid)
+            if scid == str(unknown_token):
+                new_a.append(scid)
+            elif candidate_key.get(scid) in common_keys:
+                new_a.append(scid)
 
         new_b: List[str] = []
         for cid in b_cands:
-            if str(cid) == str(unknown_token):
-                new_b.append(cid)
-            elif candidate_key.get(str(cid)) in common_keys:
-                new_b.append(cid)
+            scid = str(cid)
+            if scid == str(unknown_token):
+                new_b.append(scid)
+            elif candidate_key.get(scid) in common_keys:
+                new_b.append(scid)
 
         return new_a, new_b
 
@@ -289,14 +294,15 @@ class DomainPruner:
         scaled_part_cache: Dict[Tuple[str, str], Optional[Dict[str, int]]] = {}
         for L, coeff in parts:
             for cid in part_domains[L]:
-                if cid == unknown_token:
-                    scaled_part_cache[(L, cid)] = None
+                scid = str(cid)
+                if scid == str(unknown_token):
+                    scaled_part_cache[(L, scid)] = None
                     continue
-                f = candidate_formula.get(cid)
+                f = candidate_formula.get(scid)
                 if f is None:
-                    scaled_part_cache[(L, cid)] = None
+                    scaled_part_cache[(L, scid)] = None
                 else:
-                    scaled_part_cache[(L, cid)] = scale_formula(f, coeff)
+                    scaled_part_cache[(L, scid)] = scale_formula(f, coeff)
 
         def search_parts(
             idx: int,
@@ -330,12 +336,13 @@ class DomainPruner:
             matched_here = False
 
             for cid in part_domains[L]:
-                if cid == unknown_token:
-                    keep_parts[L].add(cid)
+                scid = str(cid)
+                if scid == str(unknown_token):
+                    keep_parts[L].add(scid)
                     matched_here = True
                     continue
 
-                scaled_part = scaled_part_cache.get((L, cid))
+                scaled_part = scaled_part_cache.get((L, scid))
                 if scaled_part is None:
                     continue
 
@@ -344,7 +351,7 @@ class DomainPruner:
                 if not dominates(scaled_a, trial_sum):
                     continue
 
-                chosen[L] = cid
+                chosen[L] = scid
                 if search_parts(idx + 1, scaled_a, trial_sum, chosen):
                     matched_here = True
                 chosen.pop(L, None)
@@ -352,11 +359,12 @@ class DomainPruner:
             return matched_here
 
         for xa in whole_cands:
-            if xa == unknown_token:
-                keep_whole.add(xa)
+            sxa = str(xa)
+            if sxa == str(unknown_token):
+                keep_whole.add(sxa)
                 continue
 
-            fa = candidate_formula.get(xa)
+            fa = candidate_formula.get(sxa)
             if fa is None:
                 continue
 
@@ -364,11 +372,11 @@ class DomainPruner:
             matched = search_parts(0, scaled_a, {}, {})
 
             if matched:
-                keep_whole.add(xa)
+                keep_whole.add(sxa)
 
-        new_whole = [cid for cid in whole_cands if cid in keep_whole]
+        new_whole = [str(cid) for cid in whole_cands if str(cid) in keep_whole]
         new_parts = {
-            L: [cid for cid in part_domains[L] if cid in keep_parts[L]]
+            L: [str(cid) for cid in part_domains[L] if str(cid) in keep_parts[L]]
             for L, _ in parts
         }
         return new_whole, new_parts
@@ -399,28 +407,39 @@ class DomainPruner:
         :rtype: Dict[str, List[str]]
         """
         unknown_token = str(getattr(problem, "unknown_token", "__UNKNOWN__"))
+        allow_unknown = bool(getattr(problem, "allow_unknown", False))
 
-        # seed working domains
         if domains is None:
-            working: Dict[str, List[str]] = {
-                k: list(v) for k, v in problem.domain().as_dict().items()
-            }
+            dom = problem.domain()
         else:
-            working = {k: list(v) for k, v in domains.items()}
+            dom = problem.domain_from_mapping(domains)
 
-        assigned = dict(assigned or {})
-        for L, v in assigned.items():
-            working[L] = [v]
+        assigned_full: Dict[str, str] = {
+            str(k): str(v) for k, v in dict(assigned or {}).items()
+        }
+        assigned_known: Dict[str, str] = {
+            L: v for L, v in assigned_full.items()
+            if v != unknown_token
+        }
 
+        # Enforce singleton domains for assigned letters
+        for L, v in assigned_full.items():
+            dom.set_candidates(L, [v])
+
+        # Make sure unknown is present for non-fixed letters in partial mode
+        if allow_unknown:
+            for L in problem.letters:
+                if str(L) not in assigned_full:
+                    dom.add_candidates(str(L), [unknown_token])
+
+        working = dom.as_dict()
         candidate_formula = problem.fpool
 
-        # element order
         elem_set: Set[str] = set()
         for form in candidate_formula.values():
             elem_set |= set(element_counts(form).keys())
         element_order = sorted(elem_set)
 
-        # Mass cache
         candidate_mass = compute_candidate_masses(
             candidate_formula,
             mass_scale=self.mass_scale,
@@ -437,15 +456,28 @@ class DomainPruner:
             it += 1
             changed = False
 
-            # indexes based on current working
+            # rebuild Domain object from current working mapping
+            dom = problem.domain_from_mapping(working)
+
+            # re-enforce assigned singletons
+            for L, v in assigned_full.items():
+                dom.set_candidates(L, [v])
+
+            # keep unknown available on non-fixed letters
+            if allow_unknown:
+                for L in problem.letters:
+                    if str(L) not in assigned_full:
+                        dom.add_candidates(str(L), [unknown_token])
+
+            working = dom.as_dict()
+
             letter_index, candidate_key = self._build_indexes(
                 working,
                 candidate_formula,
                 element_order,
                 unknown_token=unknown_token,
             )
-            
-            # mass index (optional)
+
             mass_index = (
                 build_mass_index(
                     working,
@@ -459,18 +491,38 @@ class DomainPruner:
             def _refresh_mass_letter(letter: str) -> None:
                 if not self.mass_pruning:
                     return
-                mass_index[letter] = build_mass_index_for_letter(
-                    working.get(letter, []),
+                mass_index[str(letter)] = build_mass_index_for_letter(
+                    working.get(str(letter), []),
                     candidate_mass,
                     unknown_token=unknown_token,
                 )
 
             for rx in problem.reactions:
+                # Reuse Problem._letters_in_reaction()
+                letters_in_rx = {str(x) for x in problem._letters_in_reaction(rx)}
+
+                # Fully assigned known reaction -> safe to prune
+                fully_known = all(L in assigned_known for L in letters_in_rx)
+
+                # Unknown-capable reaction -> skip conservative pruning
+                if not fully_known:
+                    unknown_capable = False
+                    for L in letters_in_rx:
+                        if assigned_full.get(L) == unknown_token:
+                            unknown_capable = True
+                            break
+                        if unknown_token in working.get(L, []):
+                            unknown_capable = True
+                            break
+                    if unknown_capable:
+                        continue
+
                 pat = PatternDetector.detect(rx)
 
                 if isinstance(pat, IsomerPattern):
-                    before_a = len(working.get(pat.a, []))
-                    before_b = len(working.get(pat.b, []))
+                    a, b = str(pat.a), str(pat.b)
+                    before_a = len(working.get(a, []))
+                    before_b = len(working.get(b, []))
 
                     new_a, new_b = self._prune_isomer(
                         pat,
@@ -481,18 +533,22 @@ class DomainPruner:
                     )
 
                     if len(new_a) < before_a:
-                        working[pat.a] = new_a
-                        _refresh_mass_letter(pat.a)
+                        dom.set_candidates(a, new_a)
+                        working[a] = dom.as_dict()[a]
+                        _refresh_mass_letter(a)
                         changed = True
 
                     if len(new_b) < before_b:
-                        working[pat.b] = new_b
-                        _refresh_mass_letter(pat.b)
+                        dom.set_candidates(b, new_b)
+                        working[b] = dom.as_dict()[b]
+                        _refresh_mass_letter(b)
                         changed = True
 
                 elif isinstance(pat, OligomerPattern):
-                    before_m = len(working.get(pat.monomer, []))
-                    before_p = len(working.get(pat.product, []))
+                    m = str(pat.monomer)
+                    p = str(pat.product)
+                    before_m = len(working.get(m, []))
+                    before_p = len(working.get(p, []))
 
                     new_m, new_p = self._prune_oligomer(
                         pat,
@@ -504,19 +560,22 @@ class DomainPruner:
                     )
 
                     if len(new_m) < before_m:
-                        working[pat.monomer] = new_m
-                        _refresh_mass_letter(pat.monomer)
+                        dom.set_candidates(m, new_m)
+                        working[m] = dom.as_dict()[m]
+                        _refresh_mass_letter(m)
                         changed = True
 
                     if len(new_p) < before_p:
-                        working[pat.product] = new_p
-                        _refresh_mass_letter(pat.product)
+                        dom.set_candidates(p, new_p)
+                        working[p] = dom.as_dict()[p]
+                        _refresh_mass_letter(p)
                         changed = True
 
                 elif isinstance(pat, SplitMergePattern):
-                    before_whole = len(working.get(pat.whole, []))
+                    whole = str(pat.whole)
+                    before_whole = len(working.get(whole, []))
                     before_parts = {
-                        L: len(working.get(L, []))
+                        str(L): len(working.get(str(L), []))
                         for L, _ in pat.parts
                     }
 
@@ -528,15 +587,18 @@ class DomainPruner:
                     )
 
                     if len(new_whole) < before_whole:
-                        working[pat.whole] = new_whole
-                        _refresh_mass_letter(pat.whole)
+                        dom.set_candidates(whole, new_whole)
+                        working[whole] = dom.as_dict()[whole]
+                        _refresh_mass_letter(whole)
                         changed = True
 
                     for L, _ in pat.parts:
-                        new_list = new_parts.get(L, working.get(L, []))
-                        if len(new_list) < before_parts[L]:
-                            working[L] = new_list
-                            _refresh_mass_letter(L)
+                        sL = str(L)
+                        new_list = new_parts.get(sL, working.get(sL, []))
+                        if len(new_list) < before_parts[sL]:
+                            dom.set_candidates(sL, new_list)
+                            working[sL] = dom.as_dict()[sL]
+                            _refresh_mass_letter(sL)
                             changed = True
 
                 else:
@@ -546,26 +608,36 @@ class DomainPruner:
                     updates, contradiction = propagator.prune(
                         rx,
                         domains=working,
-                        assigned=assigned,
+                        assigned=assigned_known,
                         candidate_mass=candidate_mass,
                         mass_index=mass_index,
                     )
 
                     if contradiction:
-                        # force wipe-out to signal unsat branch quickly
                         for L in updates:
-                            working[L] = []
+                            if L not in assigned_full:
+                                dom.set_candidates(L, [])
+                                working[L] = []
                         changed = True
                         break
 
                     for L, new_list in updates.items():
-                        if len(new_list) < len(working.get(L, [])):
-                            working[L] = new_list
-                            _refresh_mass_letter(L)
+                        sL = str(L)
+                        if len(new_list) < len(working.get(sL, [])):
+                            dom.set_candidates(sL, new_list)
+                            working[sL] = dom.as_dict()[sL]
+                            _refresh_mass_letter(sL)
                             changed = True
 
-            # keep assigned singleton invariant
-            for L, v in assigned.items():
-                working[L] = [v]
+            # Final invariant restoration
+            for L, v in assigned_full.items():
+                dom.set_candidates(L, [v])
+
+            if allow_unknown:
+                for L in problem.letters:
+                    if str(L) not in assigned_full:
+                        dom.add_candidates(str(L), [unknown_token])
+
+            working = dom.as_dict()
 
         return working

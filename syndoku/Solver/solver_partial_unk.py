@@ -124,6 +124,23 @@ class PartialUnknownSolver:
         )
         return pruner.iterative_prune(problem)
 
+    def _log_domains(
+        self,
+        domains: Dict[str, List[str]],
+        title: str = "Domains after pruning",
+    ) -> None:
+        """
+        Log domains for each letter.
+
+        :param domains: Domain mapping.
+        :type domains: Dict[str, List[str]]
+        :param title: Header text for the log block.
+        :type title: str
+        """
+        logger.info(title)
+        for letter in sorted(domains):
+            logger.info("  %s: %s", letter, domains[letter])
+
     def _apply_initial_poset_pruning(
         self,
         problem: Problem,
@@ -360,7 +377,10 @@ class PartialUnknownSolver:
         for L, v in assigned_map.items():
             pruned_domains[str(L)] = [str(v)]
 
-        return {k: list(v) for k, v in pruned_domains.items()}
+        final_domains = {k: list(v) for k, v in pruned_domains.items()}
+        self._log_domains(final_domains, title="Branch-local domains after pruning")
+        
+        return final_domains
 
     def _check_exact_constraints(
         self,
@@ -449,7 +469,7 @@ class PartialUnknownSolver:
 
         init_domains = self._initial_domains(problem)
         init_domains = self._apply_initial_poset_pruning(problem, init_domains)
-        print(init_domains)
+        self._log_domains(init_domains, title="Initial domains after pruning")
 
         frontier: List[Tuple[PartialAssignment, Dict[str, List[str]]]] = [
             (PartialAssignment(), {k: list(v) for k, v in init_domains.items()})
