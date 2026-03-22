@@ -105,12 +105,93 @@ class DomainPruner:
 
         return letter_index, candidate_key
 
+    @staticmethod
+    def _build_formula_cache(
+        working: Mapping[str, List[str]],
+        candidate_formula: Mapping[str, Any],
+        element_order: List[str],
+        unknown_token: str = "__UNKNOWN__",
+    ) -> Tuple[Dict[str, Dict[str, int]], Dict[str, Tuple[int, ...]]]:
+        """
+        Build reusable per-candidate formula caches for the current working domains.
+
+        Unknown candidates are skipped because they do not correspond to concrete
+        formulas.
+
+        :param working: Current working domains.
+        :type working: Mapping[str, List[str]]
+        :param candidate_formula: Mapping from candidate ID to formula-like object.
+        :type candidate_formula: Mapping[str, Any]
+        :param element_order: Fixed element order used for tuple keys.
+        :type element_order: List[str]
+        :param unknown_token: Special token representing an unknown species.
+        :type unknown_token: str
+        :return: Tuple ``(formula_counts, formula_key)`` where
+            ``formula_counts[cid]`` is the element-count dictionary and
+            ``formula_key[cid]`` is the tuple key.
+        :rtype: Tuple[Dict[str, Dict[str, int]], Dict[str, Tuple[int, ...]]]
+        """
+        seen: Set[str] = set()
+        formula_counts: Dict[str, Dict[str, int]] = {}
+        formula_key: Dict[str, Tuple[int, ...]] = {}
+
+        for cids in working.values():
+            for cid in cids:
+                scid = str(cid)
+                if scid in seen or scid == str(unknown_token):
+                    continue
+                seen.add(scid)
+
+                form = candidate_formula.get(scid)
+                if form is None:
+                    continue
+
+                counts = element_counts(form)
+                formula_counts[scid] = counts
+                formula_key[scid] = counts_to_key(counts, element_order)
+
+        return formula_counts, formula_key
+
+    @staticmethod
+    def _build_letter_index(
+        working: Mapping[str, List[str]],
+        formula_key: Mapping[str, Tuple[int, ...]],
+        unknown_token: str = "__UNKNOWN__",
+    ) -> Dict[str, Dict[Tuple[int, ...], Set[str]]]:
+        """
+        Build per-letter exact formula-key buckets from precomputed candidate keys.
+
+        :param working: Current working domains.
+        :type working: Mapping[str, List[str]]
+        :param formula_key: Precomputed formula key by candidate ID.
+        :type formula_key: Mapping[str, Tuple[int, ...]]
+        :param unknown_token: Special token representing an unknown species.
+        :type unknown_token: str
+        :return: Mapping from letter to key-bucket index.
+        :rtype: Dict[str, Dict[Tuple[int, ...], Set[str]]]
+        """
+        letter_index: Dict[str, Dict[Tuple[int, ...], Set[str]]] = {}
+
+        for letter, cids in working.items():
+            mapping: Dict[Tuple[int, ...], Set[str]] = defaultdict(set)
+            for cid in cids:
+                scid = str(cid)
+                if scid == str(unknown_token):
+                    continue
+                key = formula_key.get(scid)
+                if key is None:
+                    continue
+                mapping[key].add(scid)
+            letter_index[str(letter)] = mapping
+
+        return letter_index
+        
     def _prune_isomer(
         self,
         pattern: IsomerPattern,
         working: Dict[str, List[str]],
         letter_index: Mapping[str, Mapping[Tuple[int, ...], Set[str]]],
-        candidate_key: Mapping[str, Tuple[int, ...]],
+        formula_key: Mapping[str, Tuple[int, ...]],
         unknown_token: str = "__UNKNOWN__",
     ) -> Tuple[List[str], List[str]]:
         """
@@ -125,8 +206,8 @@ class DomainPruner:
         :type working: Dict[str, List[str]]
         :param letter_index: Formula-key index by letter.
         :type letter_index: Mapping[str, Mapping[Tuple[int, ...], Set[str]]]
-        :param candidate_key: Formula key by candidate ID.
-        :type candidate_key: Mapping[str, Tuple[int, ...]]
+        :param formula_key: Formula key by candidate ID.
+        :type formula_key: Mapping[str, Tuple[int, ...]]
         :param unknown_token: Special token representing an unknown species.
         :type unknown_token: str
         :return: Pruned candidate lists for the two letters.
@@ -143,7 +224,7 @@ class DomainPruner:
             scid = str(cid)
             if scid == str(unknown_token):
                 new_a.append(scid)
-            elif candidate_key.get(scid) in common_keys:
+            elif formula_key.get(scid) in common_keys:
                 new_a.append(scid)
 
         new_b: List[str] = []
@@ -151,7 +232,7 @@ class DomainPruner:
             scid = str(cid)
             if scid == str(unknown_token):
                 new_b.append(scid)
-            elif candidate_key.get(scid) in common_keys:
+            elif formula_key.get(scid) in common_keys:
                 new_b.append(scid)
 
         return new_a, new_b
@@ -160,7 +241,8 @@ class DomainPruner:
         self,
         pattern: OligomerPattern,
         working: Dict[str, List[str]],
-        candidate_formula: Mapping[str, Any],
+        formula_counts: Mapping[str, Dict[str, int]],
+        formula_key: Mapping[str, Tuple[int, ...]],
         letter_index: Mapping[str, Mapping[Tuple[int, ...], Set[str]]],
         element_order: List[str],
         unknown_token: str = "__UNKNOWN__",
@@ -175,8 +257,10 @@ class DomainPruner:
         :type pattern: OligomerPattern
         :param working: Current working domains.
         :type working: Dict[str, List[str]]
-        :param candidate_formula: Mapping from candidate ID to formula-like object.
-        :type candidate_formula: Mapping[str, Any]
+        :param formula_counts: Precomputed element counts by candidate ID.
+        :type formula_counts: Mapping[str, Dict[str, int]]
+        :param formula_key: Precomputed formula key by candidate ID.
+        :type formula_key: Mapping[str, Tuple[int, ...]]
         :param letter_index: Formula-key index by letter.
         :type letter_index: Mapping[str, Mapping[Tuple[int, ...], Set[str]]]
         :param element_order: Fixed element order used for tuple keys.
@@ -199,33 +283,32 @@ class DomainPruner:
         keep_prod_unknown = False
 
         for mid in mono_cands:
-            if str(mid) == str(unknown_token):
-                kept_mono.append(mid)
+            smid = str(mid)
+            if smid == str(unknown_token):
+                kept_mono.append(smid)
                 keep_prod_unknown = True
                 continue
 
-            if mid not in candidate_formula:
+            m_counts = formula_counts.get(smid)
+            if m_counts is None:
                 continue
 
-            m_counts = element_counts(candidate_formula[mid])
             total = scale_counts(m_counts, n)
             key = counts_to_key(total, element_order)
             if key in prod_index:
-                kept_mono.append(mid)
+                kept_mono.append(smid)
                 kept_prod_keys.add(key)
 
         kept_prod_ids: List[str] = []
         for pid in prod_cands:
-            if str(pid) == str(unknown_token):
+            spid = str(pid)
+            if spid == str(unknown_token):
                 if keep_prod_unknown:
-                    kept_prod_ids.append(pid)
+                    kept_prod_ids.append(spid)
                 continue
 
-            key = None
-            if pid in candidate_formula:
-                key = counts_to_key(element_counts(candidate_formula[pid]), element_order)
-            if key in kept_prod_keys:
-                kept_prod_ids.append(pid)
+            if formula_key.get(spid) in kept_prod_keys:
+                kept_prod_ids.append(spid)
 
         return kept_mono, kept_prod_ids
 
@@ -471,10 +554,15 @@ class DomainPruner:
 
             working = dom.as_dict()
 
-            letter_index, candidate_key = self._build_indexes(
+            formula_counts, formula_key = self._build_formula_cache(
                 working,
                 candidate_formula,
                 element_order,
+                unknown_token=unknown_token,
+            )
+            letter_index = self._build_letter_index(
+                working,
+                formula_key,
                 unknown_token=unknown_token,
             )
 
@@ -528,7 +616,7 @@ class DomainPruner:
                         pat,
                         working,
                         letter_index,
-                        candidate_key,
+                        formula_key,
                         unknown_token=unknown_token,
                     )
 
@@ -553,7 +641,8 @@ class DomainPruner:
                     new_m, new_p = self._prune_oligomer(
                         pat,
                         working,
-                        candidate_formula,
+                        formula_counts,
+                        formula_key,
                         letter_index,
                         element_order,
                         unknown_token=unknown_token,
