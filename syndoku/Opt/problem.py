@@ -35,7 +35,6 @@ class Problem:
     mass_poset: Optional[MassPoset] = None
     allow_unknown: bool = False
     unknown_token: str = "__UNKNOWN__"
-    allow_reuse: bool = False
     infer_missing_species: bool = True
 
     # Symmetry detection helpers
@@ -115,7 +114,6 @@ class Problem:
         build_mass_poset: bool = True,
         allow_unknown: bool = False,
         unknown_token: str = "__UNKNOWN__",
-        allow_reuse: bool = False,
         infer_missing_species: bool = True,
     ) -> "Problem":
         """
@@ -277,7 +275,6 @@ class Problem:
             mass_poset=mass_poset,
             allow_unknown=allow_unknown,
             unknown_token=unknown_token,
-            allow_reuse=allow_reuse,
             infer_missing_species=infer_missing_species,
         )
 

@@ -586,7 +586,6 @@ class DomainPruner:
                 )
 
             for rx in problem.reactions:
-                # Reuse Problem._letters_in_reaction()
                 letters_in_rx = {str(x) for x in problem._letters_in_reaction(rx)}
 
                 # Fully assigned known reaction -> safe to prune
