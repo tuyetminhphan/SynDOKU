@@ -1,11 +1,19 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
 from time import perf_counter
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from .solver import SolveResult, PartialAssignment, PartialUnknownSolveResult
+from ..Utils.log_helpers import (
+    domains_summary,
+    log_domains,
+    log_finish_solver,
+    log_partial_unknown_result,
+    log_result_info,
+    solution_repr,
+    state_repr,
+)
 from ..Constraint.base import Constraint
 from ..Domain.domain import Domain
 from ..Domain.domain_pruner import DomainPruner
@@ -33,6 +41,12 @@ class PartialUnknownSolver:
     - supports branch-local domain pruning
     - supports optional poset pruning
 
+    Optional policy flags:
+
+    - ``allow_reuse=False`` enforces all-different on known assignments
+    - ``require_all_pool_used=True`` requires every molecule in ``problem.fpool``
+      to be used at least once in the final solution
+
     The solver uses beam-style search over pairs:
 
     - ``state``: current partial assignment
@@ -52,6 +66,7 @@ class PartialUnknownSolver:
         use_poset_pruning: bool = True,
         poset_max_iters: int = 3,
         allow_reuse: bool = True,
+        require_all_pool_used: bool = False,
     ) -> None:
         """
         Initialize the solver.
@@ -79,6 +94,9 @@ class PartialUnknownSolver:
         :param allow_reuse: Whether many-to-one assignments are allowed. If
             ``False``, known assignments must satisfy all-different.
         :type allow_reuse: bool
+        :param require_all_pool_used: Whether every molecule in ``problem.fpool``
+            must be used at least once in a valid final solution.
+        :type require_all_pool_used: bool
         """
         self.constraints: Tuple[Constraint, ...] = tuple(constraints)
         self.beam_width: int = int(beam_width)
@@ -90,6 +108,7 @@ class PartialUnknownSolver:
         self.use_poset_pruning: bool = bool(use_poset_pruning)
         self.poset_max_iters: int = int(poset_max_iters)
         self.allow_reuse: bool = bool(allow_reuse)
+        self.require_all_pool_used: bool = bool(require_all_pool_used)
 
         self._rxn2temp_cache: Optional[Mapping[Any, Any]] = None
 
@@ -117,47 +136,130 @@ class PartialUnknownSolver:
         """
         return bool(getattr(problem, "allow_unknown", True))
 
-    @staticmethod
-    def _state_repr(state: PartialAssignment) -> str:
+    def _pool_ids(self, problem: Problem) -> Set[str]:
         """
-        Return a compact string representation of a partial assignment.
+        Return the set of all pool candidate identifiers.
 
-        :param state: Partial assignment.
+        :param problem: Problem instance.
+        :type problem: Problem
+        :return: Set of pool IDs.
+        :rtype: Set[str]
+        """
+        return {str(k) for k in problem.fpool.keys()}
+
+    def _used_pool_ids(
+        self,
+        problem: Problem,
+        state: PartialAssignment,
+    ) -> Set[str]:
+        """
+        Return the set of pool IDs currently used by known assignments.
+
+        Unknown assignments are ignored.
+
+        :param problem: Problem instance.
+        :type problem: Problem
+        :param state: Current assignment state.
         :type state: PartialAssignment
-        :return: Compact representation.
-        :rtype: str
+        :return: Set of used pool IDs.
+        :rtype: Set[str]
         """
-        known = dict(sorted(state.known.items()))
-        unknown = dict(sorted(state.unknown.items()))
-        return f"known={known}, unknown={unknown}"
+        pool_ids = self._pool_ids(problem)
+        return {str(v) for v in state.known.values() if str(v) in pool_ids}
 
-    @staticmethod
-    def _solution_repr(solution: Mapping[str, str]) -> str:
+    def _unused_pool_ids(
+        self,
+        problem: Problem,
+        state: PartialAssignment,
+    ) -> Set[str]:
         """
-        Return a compact deterministic string for a complete solution.
+        Return the set of pool IDs not yet used by known assignments.
 
-        :param solution: Final solution mapping.
-        :type solution: Mapping[str, str]
-        :return: Compact representation.
-        :rtype: str
+        :param problem: Problem instance.
+        :type problem: Problem
+        :param state: Current assignment state.
+        :type state: PartialAssignment
+        :return: Set of unused pool IDs.
+        :rtype: Set[str]
         """
-        items = ", ".join(f"{k}={v}" for k, v in sorted(solution.items()))
-        return "{" + items + "}"
+        return self._pool_ids(problem) - self._used_pool_ids(problem, state)
 
-    @staticmethod
-    def _domains_summary(domains: Dict[str, List[str]]) -> str:
+    def _pool_usage_possible(
+        self,
+        problem: Problem,
+        state: PartialAssignment,
+    ) -> bool:
         """
-        Return a short summary of domain sizes per letter.
+        Return whether full pool coverage is still achievable from the current state.
 
-        :param domains: Domain mapping.
-        :type domains: Dict[str, List[str]]
-        :return: Summary string.
-        :rtype: str
+        This is only relevant when ``require_all_pool_used=True``.
+        A necessary condition is that the number of remaining unassigned letters is
+        at least the number of pool IDs that have not yet been used.
+
+        :param problem: Problem instance.
+        :type problem: Problem
+        :param state: Current assignment state.
+        :type state: PartialAssignment
+        :return: ``True`` if full pool coverage is still possible.
+        :rtype: bool
         """
-        return ", ".join(
-            f"{letter}:{len(values)}"
-            for letter, values in sorted(domains.items())
+        if not self.require_all_pool_used:
+            return True
+
+        unused = self._unused_pool_ids(problem, state)
+        remaining_letters = sum(
+            1 for L in problem.letters if not state.is_assigned(L)
         )
+
+        if len(unused) > remaining_letters:
+            logger.debug(
+                (
+                    "Pool-coverage prune: %d unused pool molecule(s) remain but only "
+                    "%d unassigned letter(s) are left | state=%s | unused=%s"
+                ),
+                len(unused),
+                remaining_letters,
+                state_repr(state),
+                sorted(unused),
+            )
+            return False
+
+        return True
+
+    def _final_solution_uses_all_pool(
+        self,
+        problem: Problem,
+        solution: Mapping[str, str],
+    ) -> bool:
+        """
+        Return whether a complete solution uses all molecules in the pool
+        at least once.
+
+        Unknown tokens and non-pool values are ignored.
+
+        :param problem: Problem instance.
+        :type problem: Problem
+        :param solution: Final complete assignment.
+        :type solution: Mapping[str, str]
+        :return: ``True`` if every pool ID appears at least once.
+        :rtype: bool
+        """
+        if not self.require_all_pool_used:
+            return True
+
+        pool_ids = self._pool_ids(problem)
+        used = {str(v) for v in solution.values() if str(v) in pool_ids}
+        missing = sorted(pool_ids - used)
+
+        if missing:
+            logger.debug(
+                "Rejected complete solution by pool-coverage policy | missing=%s | solution=%s",
+                missing,
+                solution_repr(dict(solution)),
+            )
+            return False
+
+        return True
 
     def _violates_reuse_policy(
         self,
@@ -224,24 +326,6 @@ class PartialUnknownSolver:
         )
         return pruner.iterative_prune(problem)
 
-    def _log_domains(
-        self,
-        domains: Dict[str, List[str]],
-        title: str = "Domains after pruning",
-    ) -> None:
-        """
-        Log domains for each letter.
-
-        :param domains: Domain mapping.
-        :type domains: Dict[str, List[str]]
-        :param title: Header text for the log block.
-        :type title: str
-        """
-        logger.info("%s", title)
-        logger.info("Domain sizes: %s", self._domains_summary(domains))
-        for letter in sorted(domains):
-            logger.info("  %s: %s", letter, domains[letter])
-
     def _apply_initial_poset_pruning(
         self,
         problem: Problem,
@@ -274,7 +358,7 @@ class PartialUnknownSolver:
         )
         logger.info(
             "Applied initial poset pruning | domain sizes: %s",
-            self._domains_summary(pruned),
+            domains_summary(pruned),
         )
         return pruned
 
@@ -399,46 +483,6 @@ class PartialUnknownSolver:
                 out[L] = problem.fpool[cid]
         return out
 
-    def _temp_assignment_for_known(
-        self,
-        state: PartialAssignment,
-        letters: Optional[Set[str]] = None,
-    ) -> Dict[str, str]:
-        """
-        Build a candidate-ID assignment dictionary for known assignments only.
-
-        This mapping is used by template constraints, which expect the assigned
-        pool identifiers / SMILES strings directly.
-
-        :param state: Current assignment state.
-        :type state: PartialAssignment
-        :param letters: Optional subset of letters.
-        :type letters: Optional[Set[str]]
-        :return: Mapping from letter to candidate ID / SMILES.
-        :rtype: Dict[str, str]
-        """
-        out: Dict[str, str] = {}
-        allowed = set(letters) if letters is not None else None
-
-        for L, cid in state.known.items():
-            if allowed is not None and L not in allowed:
-                continue
-            out[str(L)] = str(cid)
-        return out
-
-    @staticmethod
-    def _is_template_constraint(cons: Constraint) -> bool:
-        """
-        Return whether a constraint should be treated as a template constraint.
-
-        :param cons: Constraint instance.
-        :type cons: Constraint
-        :return: Boolean flag.
-        :rtype: bool
-        """
-        name = str(getattr(cons, "name", "")).lower()
-        return "temp" in name
-
     def _get_rxn2temp(self, problem: Problem) -> Optional[Mapping[Any, Any]]:
         """
         Lazily build and cache the reaction-to-template mapping.
@@ -547,7 +591,7 @@ class PartialUnknownSolver:
                         "Exact constraint failed | constraint=%s | reaction=%r | state=%s",
                         cons_name,
                         rx,
-                        self._state_repr(state),
+                        state_repr(state),
                     )
                     return False
 
@@ -594,7 +638,7 @@ class PartialUnknownSolver:
             "Applied value | %s=%s | new state: %s",
             letter,
             value,
-            self._state_repr(new_state),
+            state_repr(new_state),
         )
         return new_state, new_domains
 
@@ -650,7 +694,7 @@ class PartialUnknownSolver:
                 logger.debug(
                     "Propagation wipe-out at letter %s | state=%s",
                     L,
-                    self._state_repr(state),
+                    state_repr(state),
                 )
                 return None
 
@@ -658,7 +702,7 @@ class PartialUnknownSolver:
             pruned_domains[str(L)] = [str(v)]
 
         final_domains = {k: list(v) for k, v in pruned_domains.items()}
-        self._log_domains(final_domains, title="Branch-local domains after pruning")
+        log_domains(logger, final_domains, title="Branch-local domains after pruning")
         return final_domains
 
     def _state_score(
@@ -686,73 +730,6 @@ class PartialUnknownSolver:
         alpha = tuple(sorted(state.as_dict().items()))
         return (known_n, -unknown_n, assigned_n, alpha)
 
-    def _log_result_info(
-        self,
-        info: Dict[str, Any],
-        solutions: Sequence[Mapping[str, str]],
-    ) -> None:
-        """
-        Log final solver info and solutions.
-
-        :param info: Result info dictionary.
-        :type info: Dict[str, Any]
-        :param solutions: Final solutions.
-        :type solutions: Sequence[Mapping[str, str]]
-        """
-        logger.info("Solver result info:")
-        for key in sorted(info):
-            logger.info("  %s: %r", key, info[key])
-
-        logger.info("Final solutions (%d):", len(solutions))
-        for idx, sol in enumerate(solutions, start=1):
-            logger.info("  [%d] %s", idx, self._solution_repr(sol))
-
-    def _log_partial_unknown_result(
-        self,
-        result: PartialUnknownSolveResult,
-    ) -> None:
-        """
-        Log derived fields stored in PartialUnknownSolveResult.
-
-        :param result: Final partial-unknown solve result.
-        :type result: PartialUnknownSolveResult
-        """
-        logger.info("PartialUnknownSolveResult derived data:")
-
-        logger.info(
-            "  collapsed_support (%d letters):",
-            len(result.collapsed_support),
-        )
-        for letter in sorted(result.collapsed_support):
-            logger.info(
-                "    %s: %s",
-                letter,
-                result.collapsed_support[letter],
-            )
-
-        logger.info(
-            "  candidate_count_map (%d letters): %s",
-            len(result.candidate_count_map),
-            dict(sorted(result.candidate_count_map.items())),
-        )
-
-        logger.info(
-            "  fixed_letter_map (%d letters): %s",
-            len(result.fixed_letter_map),
-            dict(sorted(result.fixed_letter_map.items())),
-        )
-
-        logger.info(
-            "  ambiguous_letter_map (%d letters):",
-            len(result.ambiguous_letter_map),
-        )
-        for letter in sorted(result.ambiguous_letter_map):
-            logger.info(
-                "    %s: %s",
-                letter,
-                result.ambiguous_letter_map[letter],
-            )
-            
     def solve(
         self,
         problem: Problem,
@@ -761,8 +738,8 @@ class PartialUnknownSolver:
         """
         Solve a problem in partial / unknown mode.
 
-        This solver allows many-to-one reuse and does not enforce all-different.
-        It uses branch-local domain propagation and optional poset pruning.
+        This solver supports optional many-to-one reuse control and optional
+        enforcement that all molecules in the pool must be used at least once.
 
         :param problem: Problem instance.
         :type problem: Problem
@@ -777,7 +754,8 @@ class PartialUnknownSolver:
             (
                 "Starting PartialUnknownSolver | letters=%d reactions=%d "
                 "beam=%d max_states=%d max_solutions=%d "
-                "mass_pruning=%s poset=%s allow_unknown=%s allow_reuse=%s"
+                "mass_pruning=%s poset=%s allow_unknown=%s allow_reuse=%s "
+                "require_all_pool_used=%s"
             ),
             len(problem.letters),
             len(problem.reactions),
@@ -788,17 +766,49 @@ class PartialUnknownSolver:
             self.use_poset_pruning,
             self._allow_unknown(problem),
             self.allow_reuse,
+            self.require_all_pool_used,
         )
+
+        if self.require_all_pool_used and len(problem.fpool) > len(problem.letters):
+            logger.info(
+                (
+                    "Full pool coverage is impossible: pool has %d molecule(s) but "
+                    "problem has only %d letter(s)"
+                ),
+                len(problem.fpool),
+                len(problem.letters),
+            )
+            elapsed = perf_counter() - start
+            info: Dict[str, Any] = {
+                "solution_count": 0,
+                "states_explored": 0,
+                "frontier_remaining": 0,
+                "require_all_pool_used": True,
+                "pool_coverage_impossible": True,
+                "pool_size": len(problem.fpool),
+                "letter_count": len(problem.letters),
+            }
+            base = SolveResult(
+                solutions=[],
+                elapsed_sec=elapsed,
+                backend="partial_unknown",
+                info=info,
+            )
+            result = PartialUnknownSolveResult.from_base(base)
+            log_result_info(logger, result.info, result.solutions)
+            log_partial_unknown_result(logger, result)
+            return result
 
         init_domains = self._initial_domains(problem)
         init_domains = self._apply_initial_poset_pruning(problem, init_domains)
-        self._log_domains(init_domains, title="Initial domains after pruning")
+        log_domains(logger, init_domains, title="Initial domains after pruning")
 
         frontier: List[Tuple[PartialAssignment, Dict[str, List[str]]]] = [
             (PartialAssignment(), {k: list(v) for k, v in init_domains.items()})
         ]
         solutions: List[Dict[str, str]] = []
         explored = 0
+        rejected_by_pool_coverage = 0
         unk = self._unknown_token(problem)
 
         logger.info("Initial frontier size: %d", len(frontier))
@@ -815,23 +825,31 @@ class PartialUnknownSolver:
                 "Explore state #%d | frontier_after_pop=%d | %s",
                 explored,
                 len(frontier),
-                self._state_repr(state),
+                state_repr(state),
             )
             logger.debug(
                 "Current domain sizes: %s",
-                self._domains_summary(domains),
+                domains_summary(domains),
             )
+
+            if not self._pool_usage_possible(problem, state):
+                continue
 
             letter = self._next_letter(problem, state, domains)
             if letter is None:
                 sol = state.finalize(problem.letters, unk)
+
+                if not self._final_solution_uses_all_pool(problem, sol):
+                    rejected_by_pool_coverage += 1
+                    continue
+
                 solutions.append(sol)
 
                 logger.info(
                     "Found solution #%d at explored state %d: %s",
                     len(solutions),
                     explored,
-                    self._solution_repr(sol),
+                    solution_repr(sol),
                 )
 
                 if len(solutions) > self.max_solutions:
@@ -870,6 +888,14 @@ class PartialUnknownSolver:
                     value,
                 )
 
+                if not self._pool_usage_possible(problem, new_state):
+                    logger.debug(
+                        "Rejected %s=%s by pool-coverage feasibility check",
+                        letter,
+                        value,
+                    )
+                    continue
+
                 propagated_domains = self._propagate(
                     problem,
                     new_state,
@@ -895,7 +921,7 @@ class PartialUnknownSolver:
                     "Accepted branch %s=%s | resulting state: %s",
                     letter,
                     value,
-                    self._state_repr(new_state),
+                    state_repr(new_state),
                 )
                 branch_items.append((new_state, propagated_domains))
 
@@ -904,7 +930,7 @@ class PartialUnknownSolver:
                     "Dead end at state #%d while branching on %s | state=%s",
                     explored,
                     letter,
-                    self._state_repr(state),
+                    state_repr(state),
                 )
                 continue
 
@@ -944,40 +970,38 @@ class PartialUnknownSolver:
         info: Dict[str, Any] = {
             "solution_count": len(solutions),
             "states_explored": explored,
-            "beam_width": self.beam_width,
-            "max_states": self.max_states,
-            "max_solutions": self.max_solutions,
-            "allow_unknown": self._allow_unknown(problem),
-            "allow_reuse": self.allow_reuse,
-            "mode": "partial_unknown",
-            "stop_at_first": bool(stop_at_first),
-            "mass_pruning": self.use_mass_pruning,
-            "mass_decimals": self.mass_decimals,
-            "use_frequency": self.use_frequency,
-            "poset_pruning": bool(
-                self.use_poset_pruning and getattr(problem, "mass_poset", None) is not None
-            ),
-            "poset_lt_edges": (
-                len(problem.mass_poset.lt_edges)
-                if getattr(problem, "mass_poset", None) is not None
-                else 0
-            ),
-            "poset_eq_classes": (
-                len(problem.mass_poset.eq_classes)
-                if getattr(problem, "mass_poset", None) is not None
-                else 0
-            ),
             "frontier_remaining": len(frontier),
-            "elapsed_sec": elapsed,
+            "allow_reuse": self.allow_reuse,
+            "require_all_pool_used": self.require_all_pool_used,
+            "pool_size": len(problem.fpool),
+            "used_pool_count_in_best_solution": (
+                len({v for v in solutions[0].values() if v in problem.fpool})
+                if solutions
+                else 0
+            ),
+            "rejected_complete_solutions_by_pool_coverage": rejected_by_pool_coverage,
         }
+        if self.use_poset_pruning and getattr(problem, "mass_poset", None):
+            info["poset_pruning"] = True
+            info["poset_lt_edges"] = (
+                len(problem.mass_poset.lt_edges)
+                if problem.mass_poset is not None
+                else 0
+            )
+            info["poset_eq_classes"] = (
+                len(problem.mass_poset.eq_classes)
+                if problem.mass_poset is not None
+                else 0
+            )
 
-        logger.info(
-            "Finished PartialUnknownSolver: %d solution(s) in %.3f s after exploring %d state(s)",
-            len(solutions),
-            elapsed,
-            explored,
+        log_finish_solver(
+            logger,
+            solver_name="PartialUnknownSolver",
+            solutions_n=len(solutions),
+            elapsed=elapsed,
+            explored=explored,
         )
-        self._log_result_info(info, solutions)
+        log_result_info(logger, info, solutions)
 
         base = SolveResult(
             solutions=solutions,
@@ -987,7 +1011,7 @@ class PartialUnknownSolver:
         )
         result = PartialUnknownSolveResult.from_base(base)
 
-        self._log_result_info(result.info, result.solutions)
-        self._log_partial_unknown_result(result)
+        log_result_info(logger, result.info, result.solutions)
+        log_partial_unknown_result(logger, result)
 
         return result
