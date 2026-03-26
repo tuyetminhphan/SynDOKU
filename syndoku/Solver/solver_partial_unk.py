@@ -1001,7 +1001,6 @@ class PartialUnknownSolver:
             elapsed=elapsed,
             explored=explored,
         )
-        log_result_info(logger, info, solutions)
 
         base = SolveResult(
             solutions=solutions,
