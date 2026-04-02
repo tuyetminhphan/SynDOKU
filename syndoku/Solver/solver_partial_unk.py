@@ -311,21 +311,6 @@ class PartialUnknownSolver:
 
         return False
 
-    def _initial_domains(self, problem: Problem) -> Dict[str, List[str]]:
-        """
-        Build initial pruned domains using the domain pruner.
-
-        :param problem: Problem instance.
-        :type problem: Problem
-        :return: Initial pruned domains.
-        :rtype: Dict[str, List[str]]
-        """
-        pruner = DomainPruner(
-            mass_pruning=self.use_mass_pruning,
-            mass_decimals=self.mass_decimals,
-        )
-        return pruner.iterative_prune(problem)
-
     def _apply_initial_poset_pruning(
         self,
         problem: Problem,
@@ -362,24 +347,6 @@ class PartialUnknownSolver:
         )
         return pruned
 
-    def _selector(
-        self,
-        problem: Problem,
-        domains: Dict[str, List[str]],
-    ) -> LetterSelector:
-        """
-        Build a letter selector for the current domains.
-
-        :param problem: Problem instance.
-        :type problem: Problem
-        :param domains: Current domains.
-        :type domains: Dict[str, List[str]]
-        :return: Letter selector.
-        :rtype: LetterSelector
-        """
-        dom_obj = Domain.from_mapping(domains)
-        return LetterSelector(problem, dom_obj, use_frequency=self.use_frequency)
-
     def _next_letter(
         self,
         problem: Problem,
@@ -401,7 +368,10 @@ class PartialUnknownSolver:
         unassigned = [L for L in problem.letters if not state.is_assigned(L)]
         if not unassigned:
             return None
-        selector = self._selector(problem, domains)
+
+        dom_obj = Domain.from_mapping(domains)
+        selector = LetterSelector(problem, dom_obj, use_frequency=self.use_frequency)
+
         chosen = selector.next_letter(set(unassigned))
         logger.debug(
             "Selected next letter: %s | unassigned=%s",
@@ -799,8 +769,13 @@ class PartialUnknownSolver:
             log_partial_unknown_result(logger, result)
             return result
 
-        init_domains = self._initial_domains(problem)
+        init_domains = DomainPruner(
+            mass_pruning=self.use_mass_pruning,
+            mass_decimals=self.mass_decimals,
+        ).iterative_prune(problem)
+
         init_domains = self._apply_initial_poset_pruning(problem, init_domains)
+
         log_domains(logger, init_domains, title="Initial domains after pruning")
 
         frontier: List[Tuple[PartialAssignment, Dict[str, List[str]]]] = [
