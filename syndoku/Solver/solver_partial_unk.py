@@ -19,7 +19,7 @@ from ..Domain.domain import Domain
 from ..Domain.domain_pruner import DomainPruner
 from ..Opt.letter_selector import LetterSelector
 from ..Opt.problem import Problem
-from ..Topo.hasse import PartialOrderPruner
+from ..PartialOrder.partial_order import PartialOrderPruner
 from ..Chem.template import rxn2temp
 
 

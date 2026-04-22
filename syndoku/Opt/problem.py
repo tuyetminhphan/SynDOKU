@@ -8,7 +8,8 @@ from typing import Dict, Tuple, Iterable, Optional, FrozenSet, Any, List, Set
 from ..Chem.formula import HillFormula
 from ..Chem.reaction import Reaction, ReactionNetwork
 from ..Chem.pool import FormulaPool, StructurePool
-from ..Topo.hasse import MassRelationGraph, MassPoset
+from ..PartialOrder.mass_relations import MassRelationGraph
+from ..PartialOrder.partial_order import MassPoset
 
 logger = logging.getLogger("syndoku.problem")
 
