@@ -21,10 +21,10 @@ class LetterSelector:
 
     Priority order:
       1) MRV (smallest domain)
-      2) Focus-path membership (best inflow→outflow path)
-      3) Articulation strength (cut-vertex effect on remaining unassigned graph)
-      4) Reaction completion gain (how many incident reactions become checkable soon)
-      5) Pattern bonus (isomer / oligomer)
+      2))Reaction completion gain (how many incident reactions become checkable soon)
+      3) Pattern bonus (isomer / oligomer)
+      4) Focus-path membership (best inflow→outflow path)
+      5) Articulation strength (cut-vertex effect on remaining unassigned graph)
       6) Reaction frequency
       7) Alphabetical
     """

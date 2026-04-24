@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import logging
+from collections import defaultdict
 from time import perf_counter
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from .solver import SolveResult, PartialAssignment, PartialUnknownSolveResult
 from ..Utils.log_helpers import (
@@ -17,6 +18,7 @@ from ..Utils.log_helpers import (
 from ..Constraint.base import Constraint
 from ..Domain.domain import Domain
 from ..Domain.domain_pruner import DomainPruner
+from ..Domain.partial_unknown_pruner_rbl import PartialUnknownPruner
 from ..Opt.letter_selector import LetterSelector
 from ..Opt.problem import Problem
 from ..PartialOrder.partial_order import PartialOrderPruner
@@ -67,6 +69,8 @@ class PartialUnknownSolver:
         poset_max_iters: int = 3,
         allow_reuse: bool = True,
         require_all_pool_used: bool = False,
+        use_rbl_structure_inference: bool = True,
+        rbl_implicit_temp: bool = False,
     ) -> None:
         """
         Initialize the solver.
@@ -109,6 +113,8 @@ class PartialUnknownSolver:
         self.poset_max_iters: int = int(poset_max_iters)
         self.allow_reuse: bool = bool(allow_reuse)
         self.require_all_pool_used: bool = bool(require_all_pool_used)
+        self.use_rbl_structure_inference: bool = bool(use_rbl_structure_inference)
+        self.rbl_implicit_temp: bool = bool(rbl_implicit_temp)
 
         self._rxn2temp_cache: Optional[Mapping[Any, Any]] = None
 
@@ -453,6 +459,42 @@ class PartialUnknownSolver:
                 out[L] = problem.fpool[cid]
         return out
 
+    def _formula_assignment_with_hints(
+        self,
+        problem: Problem,
+        state: PartialAssignment,
+        *,
+        letters: Optional[Set[str]] = None,
+        formula_hints: Optional[Mapping[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        out = self._formula_assignment_for_known(problem, state, letters=letters)
+        allowed = set(letters) if letters is not None else None
+        for L, form in dict(formula_hints or {}).items():
+            sL = str(L)
+            if allowed is not None and sL not in allowed:
+                continue
+            if sL not in out and form is not None:
+                out[sL] = form
+        return out
+
+    def _temp_assignment_with_hints(
+        self,
+        state: PartialAssignment,
+        *,
+        letters: Set[str],
+        structure_hints: Optional[Mapping[str, str]] = None,
+    ) -> Dict[str, str]:
+        out: Dict[str, str] = {
+            str(L): str(state.known[L])
+            for L in letters
+            if L in state.known
+        }
+        for L, struct in dict(structure_hints or {}).items():
+            sL = str(L)
+            if sL in letters and sL not in out and struct is not None:
+                out[sL] = str(struct)
+        return out
+
     def _get_rxn2temp(self, problem: Problem) -> Optional[Mapping[Any, Any]]:
         """
         Lazily build and cache the reaction-to-template mapping.
@@ -480,43 +522,68 @@ class PartialUnknownSolver:
         self,
         problem: Problem,
         state: PartialAssignment,
+        domains: Optional[Dict[str, List[str]]] = None,
     ) -> bool:
         """
-        Check exact constraints on reactions that are fully assigned by known
-        pool candidates.
+        Check exact constraints on reactions that are fully determined by known
+        assignments or by branch-local inferred unknown structures/formulas.
 
-        Reactions involving unknown letters are skipped.
-
-        Non-template constraints receive a formula-object assignment.
-        Template constraints receive a candidate-ID / SMILES assignment plus
-        ``rxn2temp``.
-
-        :param problem: Problem instance.
-        :type problem: Problem
-        :param state: Current assignment state.
-        :type state: PartialAssignment
-        :return: ``True`` if all applicable exact checks pass.
-        :rtype: bool
+        Reactions involving unresolved unknown letters are skipped unless the
+        partial-unknown pruner can infer a concrete structure/formula hint.
         """
         map_rxn2temp = None
+        inferred_formula_hints: Dict[str, Any] = {}
+        inferred_structure_hints: Dict[str, str] = {}
+
+        if domains is not None:
+            partial_pruner = PartialUnknownPruner(
+                unknown_token=self._unknown_token(problem),
+                use_rbl_structure_inference=self.use_rbl_structure_inference,
+                rbl_implicit_temp=self.rbl_implicit_temp,
+                allow_reuse=self.allow_reuse,
+            )
+            if getattr(problem, "tpool", None):
+                map_rxn2temp = self._get_rxn2temp(problem)
+            _, contradiction = partial_pruner.iterative_prune(
+                problem,
+                domains=domains,
+                assigned=state.as_dict(),
+                max_iters=3,
+                rxn2temp_map=map_rxn2temp,
+            )
+            if contradiction:
+                logger.debug(
+                    "Exact-check prepass contradiction from partial-unknown pruner | state=%s | detail=%s",
+                    state_repr(state),
+                    partial_pruner.last_contradiction,
+                )
+                return False
+
+            inferred_formula_hints = {
+                str(L): payload.get("hill_formula")
+                for L, payload in dict(partial_pruner.last_unknown_formula_hints).items()
+                if payload.get("hill_formula") is not None
+            }
+            inferred_structure_hints = {
+                str(L): str(payload.get("structure"))
+                for L, payload in dict(partial_pruner.last_unknown_structure_hints).items()
+                if payload.get("structure") is not None
+            }
 
         for rx in problem.reactions:
             letters_in_rx = self._reaction_letters(rx)
 
-            if not all(L in state.known for L in letters_in_rx):
-                continue
-
-            formula_assignment = self._formula_assignment_for_known(
+            formula_assignment = self._formula_assignment_with_hints(
                 problem,
                 state,
                 letters=letters_in_rx,
+                formula_hints=inferred_formula_hints,
             )
-
-            temp_assignment: Dict[str, str] = {
-                str(L): str(state.known[L])
-                for L in letters_in_rx
-                if L in state.known
-            }
+            temp_assignment = self._temp_assignment_with_hints(
+                state,
+                letters=letters_in_rx,
+                structure_hints=inferred_structure_hints,
+            )
 
             for cons in self.constraints:
                 cons_name = getattr(cons, "name", cons.__class__.__name__)
@@ -537,6 +604,9 @@ class PartialUnknownSolver:
                             )
                             return False
 
+                        if not all(L in temp_assignment for L in letters_in_rx):
+                            continue
+
                         ok = bool(
                             cons.check(
                                 rx,
@@ -545,6 +615,8 @@ class PartialUnknownSolver:
                             )
                         )
                     else:
+                        if not all(L in formula_assignment for L in letters_in_rx):
+                            continue
                         ok = bool(cons.check(rx, formula_assignment))
 
                 except Exception as exc:
@@ -558,10 +630,11 @@ class PartialUnknownSolver:
 
                 if not ok:
                     logger.debug(
-                        "Exact constraint failed | constraint=%s | reaction=%r | state=%s",
+                        "Exact constraint failed | constraint=%s | reaction=%r | state=%s | inferred_structures=%s",
                         cons_name,
                         rx,
                         state_repr(state),
+                        inferred_structure_hints,
                     )
                     return False
 
@@ -659,8 +732,29 @@ class PartialUnknownSolver:
                 max_iters=self.poset_max_iters,
             )
 
+        partial_pruner = PartialUnknownPruner(
+            unknown_token=self._unknown_token(problem),
+            use_rbl_structure_inference=self.use_rbl_structure_inference,
+            rbl_implicit_temp=self.rbl_implicit_temp,
+            allow_reuse=self.allow_reuse,
+        )
+        pruned_domains, contradiction = partial_pruner.iterative_prune(
+            problem,
+            domains=pruned_domains,
+            assigned=assigned_map,
+            max_iters=3,
+            rxn2temp_map=self._get_rxn2temp(problem) if getattr(problem, "tpool", None) else None,
+        )
+        if contradiction:
+            logger.debug(
+                "Propagation contradiction in partial-unknown pruner | state=%s | detail=%s",
+                state_repr(state),
+                partial_pruner.last_contradiction,
+            )
+            return None
+
         for L in problem.letters:
-            if not state.is_assigned(L) and not pruned_domains.get(L, []):
+            if not pruned_domains.get(L, []):
                 logger.debug(
                     "Propagation wipe-out at letter %s | state=%s",
                     L,
@@ -669,6 +763,13 @@ class PartialUnknownSolver:
                 return None
 
         for L, v in assigned_map.items():
+            if not pruned_domains.get(str(L), []):
+                logger.debug(
+                    "Assigned letter %s lost all candidates after propagation | state=%s",
+                    L,
+                    state_repr(state),
+                )
+                return None
             pruned_domains[str(L)] = [str(v)]
 
         final_domains = {k: list(v) for k, v in pruned_domains.items()}
@@ -699,6 +800,152 @@ class PartialUnknownSolver:
         assigned_n = len(state.assigned_letters())
         alpha = tuple(sorted(state.as_dict().items()))
         return (known_n, -unknown_n, assigned_n, alpha)
+
+    @staticmethod
+    def _solution_sort_key(
+        solution: Mapping[str, str],
+        *,
+        unknown_token: str,
+    ) -> Tuple[int, int, Tuple[Tuple[str, str], ...]]:
+        known_n = sum(1 for v in solution.values() if str(v) != str(unknown_token))
+        unknown_n = sum(1 for v in solution.values() if str(v) == str(unknown_token))
+        alpha = tuple(sorted((str(k), str(v)) for k, v in solution.items()))
+        return (known_n, -unknown_n, alpha)
+
+    @staticmethod
+    def _sorted_solution_dict(solution: Mapping[str, str]) -> Dict[str, str]:
+        return {str(k): str(v) for k, v in sorted(((str(k), str(v)) for k, v in solution.items()), key=lambda x: x[0])}
+
+
+    @staticmethod
+    def _canonical_solution_signature(
+        problem: Problem,
+        solution: Mapping[str, str],
+    ) -> Tuple[Any, ...]:
+        """
+        Canonicalize a solution modulo problem symmetry orbits.
+
+        Values inside each orbit are treated as an unordered multiset, so A/B
+        swaps in the same symmetry orbit collapse to the same signature.
+        """
+        orbit_entries: List[Tuple[Tuple[str, ...], Tuple[str, ...]]] = []
+        covered: Set[str] = set()
+
+        for orb in getattr(problem, "symmetry_orbits", tuple()) or tuple():
+            letters = tuple(sorted(str(x) for x in orb))
+            values = tuple(sorted(str(solution.get(L, "")) for L in letters))
+            orbit_entries.append((letters, values))
+            covered.update(letters)
+
+        singleton_entries = tuple(
+            sorted(
+                (str(L), str(solution.get(L, "")))
+                for L in problem.letters
+                if str(L) not in covered
+            )
+        )
+
+        return tuple(sorted(orbit_entries)) + ("__SINGLES__", singleton_entries)
+
+    def _collapse_solutions_by_orbit(
+        self,
+        problem: Problem,
+        solutions: Sequence[Mapping[str, str]],
+    ) -> List[Dict[str, Any]]:
+        if not solutions:
+            return []
+
+        buckets: Dict[Tuple[Any, ...], Dict[str, Any]] = {}
+        for idx, sol in enumerate(solutions):
+            sorted_sol = self._sorted_solution_dict(sol)
+            signature = self._canonical_solution_signature(problem, sorted_sol)
+            if signature not in buckets:
+                buckets[signature] = {
+                    "solution_indices": [],
+                    "representative_solution": dict(sorted_sol),
+                    "all_solutions": [],
+                }
+            buckets[signature]["solution_indices"].append(int(idx))
+            buckets[signature]["all_solutions"].append(dict(sorted_sol))
+
+            current_rep = buckets[signature]["representative_solution"]
+            if self._solution_sort_key(sorted_sol, unknown_token=self._unknown_token(problem)) > self._solution_sort_key(
+                current_rep,
+                unknown_token=self._unknown_token(problem),
+            ):
+                buckets[signature]["representative_solution"] = dict(sorted_sol)
+
+        groups = list(buckets.values())
+        for g in groups:
+            g["representative_solution"] = self._sorted_solution_dict(g["representative_solution"])
+            g["all_solutions"] = [self._sorted_solution_dict(sol) for sol in g["all_solutions"]]
+            g["all_solutions"].sort(
+                key=lambda sol: self._solution_sort_key(sol, unknown_token=self._unknown_token(problem)),
+                reverse=True,
+            )
+        groups.sort(
+            key=lambda g: self._solution_sort_key(
+                g["representative_solution"],
+                unknown_token=self._unknown_token(problem),
+            ),
+            reverse=True,
+        )
+        return groups
+
+    @staticmethod
+    def _collapsed_support(
+        problem: Problem,
+        grouped_solutions: Sequence[Mapping[str, Any]],
+    ) -> Dict[str, List[str]]:
+        support: Dict[str, Set[str]] = {str(L): set() for L in problem.letters}
+        for group in grouped_solutions:
+            rep = dict(group.get("representative_solution", {}))
+            for L in problem.letters:
+                if str(L) in rep:
+                    support[str(L)].add(str(rep[str(L)]))
+        return {L: sorted(vals) for L, vals in support.items()}
+
+    def _annotate_missing_species_suggestions(
+        self,
+        problem: Problem,
+        grouped_solutions: Sequence[Mapping[str, Any]],
+    ) -> List[Dict[str, Any]]:
+        annotated: List[Dict[str, Any]] = []
+        for group in grouped_solutions:
+            item = dict(group)
+            rep = dict(item.get("representative_solution", {}))
+            sugg = PartialUnknownPruner(
+                unknown_token=self._unknown_token(problem),
+                use_rbl_structure_inference=self.use_rbl_structure_inference,
+                rbl_implicit_temp=self.rbl_implicit_temp,
+                allow_reuse=self.allow_reuse,
+            ).infer_missing_species(
+                problem,
+                rep,
+                rxn2temp_map=self._get_rxn2temp(problem) if getattr(problem, "tpool", None) else None,
+            )
+            item["missing_species_suggestions"] = sugg
+            annotated.append(item)
+        return annotated
+
+    @staticmethod
+    def _collect_inferred_structure_suggestions(
+        grouped_solutions: Sequence[Mapping[str, Any]],
+    ) -> Dict[str, List[str]]:
+        support: Dict[str, Set[str]] = {}
+        for group in grouped_solutions:
+            sugg = dict(group.get("missing_species_suggestions", {}))
+            per_letter = dict(sugg.get("per_letter", {}))
+            for L, payload in per_letter.items():
+                vals = []
+                if payload.get("structure") is not None:
+                    vals.append(str(payload.get("structure")))
+                vals.extend(str(x) for x in payload.get("structures", []) if x is not None)
+                if not vals:
+                    continue
+                support.setdefault(str(L), set()).update(vals)
+        return {str(L): sorted(vs) for L, vs in sorted(support.items())}
+
 
     def solve(
         self,
@@ -775,6 +1022,26 @@ class PartialUnknownSolver:
         ).iterative_prune(problem)
 
         init_domains = self._apply_initial_poset_pruning(problem, init_domains)
+
+        init_partial_pruner = PartialUnknownPruner(
+            unknown_token=self._unknown_token(problem),
+            use_rbl_structure_inference=self.use_rbl_structure_inference,
+            rbl_implicit_temp=self.rbl_implicit_temp,
+            allow_reuse=self.allow_reuse,
+        )
+        init_domains, init_contradiction = init_partial_pruner.iterative_prune(
+            problem,
+            domains=init_domains,
+            assigned=None,
+            max_iters=3,
+            rxn2temp_map=self._get_rxn2temp(problem) if getattr(problem, "tpool", None) else None,
+        )
+        if init_contradiction:
+            logger.info(
+                "Initial partial-unknown pruning found a contradiction: %s",
+                init_partial_pruner.last_contradiction,
+            )
+            init_domains = {str(L): [] for L in problem.letters}
 
         log_domains(logger, init_domains, title="Initial domains after pruning")
 
@@ -884,7 +1151,7 @@ class PartialUnknownSolver:
                     )
                     continue
 
-                if not self._check_exact_constraints(problem, new_state):
+                if not self._check_exact_constraints(problem, new_state, propagated_domains):
                     logger.debug(
                         "Rejected %s=%s due to exact constraint failure",
                         letter,
@@ -931,30 +1198,41 @@ class PartialUnknownSolver:
                 len(frontier),
             )
 
-        solutions.sort(
-            key=lambda sol: (
-                sum(1 for v in sol.values() if v != unk),
-                -sum(1 for v in sol.values() if v == unk),
-                tuple(sorted(sol.items())),
-            ),
+        raw_solutions = [dict(sol) for sol in solutions]
+        raw_solutions.sort(
+            key=lambda sol: self._solution_sort_key(sol, unknown_token=unk),
             reverse=True,
         )
+
+        orbit_groups = self._collapse_solutions_by_orbit(problem, raw_solutions)
+        orbit_groups = self._annotate_missing_species_suggestions(problem, orbit_groups)
+        collapsed_support = self._collapsed_support(problem, orbit_groups)
+        representative_solutions = [
+            self._sorted_solution_dict(group["representative_solution"]) for group in orbit_groups
+        ]
+        inferred_structure_suggestions = self._collect_inferred_structure_suggestions(orbit_groups)
 
         elapsed = perf_counter() - start
 
         info: Dict[str, Any] = {
-            "solution_count": len(solutions),
+            "solution_count": len(representative_solutions),
+            "raw_solution_count": len(raw_solutions),
             "states_explored": explored,
             "frontier_remaining": len(frontier),
             "allow_reuse": self.allow_reuse,
             "require_all_pool_used": self.require_all_pool_used,
             "pool_size": len(problem.fpool),
             "used_pool_count_in_best_solution": (
-                len({v for v in solutions[0].values() if v in problem.fpool})
-                if solutions
+                len({v for v in representative_solutions[0].values() if v in problem.fpool})
+                if representative_solutions
                 else 0
             ),
             "rejected_complete_solutions_by_pool_coverage": rejected_by_pool_coverage,
+            "orbit_collapsed_solution_count": len(orbit_groups),
+            "orbit_solution_classes": orbit_groups,
+            "collapsed_support": collapsed_support,
+            "inferred_structure_suggestions": inferred_structure_suggestions,
+            "partial_unknown_suggestion_model": "exact_residual_formula_plus_rbl_rebalance",
         }
         if self.use_poset_pruning and getattr(problem, "mass_poset", None):
             info["poset_pruning"] = True
@@ -972,13 +1250,13 @@ class PartialUnknownSolver:
         log_finish_solver(
             logger,
             solver_name="PartialUnknownSolver",
-            solutions_n=len(solutions),
+            solutions_n=len(representative_solutions),
             elapsed=elapsed,
             explored=explored,
         )
 
         base = SolveResult(
-            solutions=solutions,
+            solutions=representative_solutions,
             elapsed_sec=elapsed,
             backend="partial_unknown",
             info=info,
