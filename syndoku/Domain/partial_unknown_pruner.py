@@ -41,11 +41,13 @@ class PartialUnknownPruner:
         use_rbl_structure_inference: bool = True,
         rbl_implicit_temp: bool = False,
         allow_reuse: bool = True,
+        allow_reverse_inference: bool = True,
     ) -> None:
         self.unknown_token = str(unknown_token)
         self.use_rbl_structure_inference = bool(use_rbl_structure_inference)
         self.rbl_implicit_temp = bool(rbl_implicit_temp)
         self.allow_reuse = bool(allow_reuse)
+        self.allow_reverse_inference = bool(allow_reverse_inference)
 
         self.last_unknown_formula_hints: Dict[str, Dict[str, Any]] = {}
         self.last_unknown_structure_hints: Dict[str, Dict[str, Any]] = {}
@@ -178,6 +180,32 @@ class PartialUnknownPruner:
             if sv in candidate_formula:
                 out.add(sv)
         return out
+
+    @staticmethod
+    def _explicit_latent_letters(
+        *,
+        working: Mapping[str, Sequence[str]],
+        assigned_full: Mapping[str, str],
+        unknown_token: str,
+    ) -> Set[str]:
+        """
+        Return letters that are explicitly assigned to the unknown token.
+
+        This is intentionally stricter than "currently unresolved". During
+        normal search, an unassigned pool letter may temporarily be the only
+        missing species in a reaction, but it should still be allowed to take a
+        molecule from the pool later. SynRBL latent-species inference should
+        therefore run only for letters that the search has explicitly assigned
+        to the unknown token, or whose branch-local domain has already been
+        collapsed to the unknown token.
+        """
+        unk = str(unknown_token)
+        latent: Set[str] = {str(L) for L, v in assigned_full.items() if str(v) == unk}
+        for L, vals in working.items():
+            vals_s = [str(v) for v in vals]
+            if vals_s and all(v == unk for v in vals_s):
+                latent.add(str(L))
+        return latent
 
     @classmethod
     def _letter_formula_if_concrete(
@@ -450,6 +478,11 @@ class PartialUnknownPruner:
 
         structure_hints: Dict[str, Dict[str, Any]] = {}
         formula_hints_counts: Dict[str, Dict[str, int]] = {}
+        explicit_latent_letters = self._explicit_latent_letters(
+            working=working,
+            assigned_full=assigned_full,
+            unknown_token=unknown_token,
+        )
 
         changed = True
         it = 0
@@ -503,6 +536,7 @@ class PartialUnknownPruner:
                     unknown_token=unknown_token,
                     implicit_temp=self.rbl_implicit_temp,
                     remove_aam=True,
+                    allow_reverse_inference=self.allow_reverse_inference,
                 )
                 new_structs, contradiction = rebalancer.infer_all_single_unknown_structures(
                     problem,
@@ -521,6 +555,18 @@ class PartialUnknownPruner:
 
                 for L, payload in new_structs.items():
                     L = str(L)
+
+                    # Critical: do not treat an ordinary unassigned pool letter
+                    # as a latent missing species. Example: in G + D >> H, H
+                    # may be unassigned while D and G are known. RBL can infer
+                    # H as a pool molecule, but that should only prune H's
+                    # formula/domain; it must not be rejected as an inferred
+                    # pool-member under allow_reuse=False. Only letters
+                    # explicitly assigned to the unknown token are eligible for
+                    # RBL latent-structure inference here.
+                    if L not in explicit_latent_letters:
+                        continue
+
                     candidates = [dict(c) for c in list(payload.get("candidates", []))]
                     if not candidates:
                         continue
@@ -536,7 +582,7 @@ class PartialUnknownPruner:
                             cand for cand in candidates
                             if not (
                                 str(cand.get("structure")) in candidate_formula
-                                and str(cand.get("structure")) in used_elsewhere
+                                or str(cand.get("structure")) in used_elsewhere
                             )
                         ]
                         if not candidates:
@@ -692,6 +738,7 @@ class PartialUnknownPruner:
                     unknown_token=unknown_token,
                     implicit_temp=self.rbl_implicit_temp,
                     remove_aam=True,
+                    allow_reverse_inference=self.allow_reverse_inference,
                 )
                 seed_structs = {
                     str(L): str(payload["structure"])
@@ -721,7 +768,7 @@ class PartialUnknownPruner:
                             cand for cand in candidates
                             if not (
                                 str(cand.get("structure")) in getattr(problem, "fpool", {})
-                                and str(cand.get("structure")) in used_elsewhere
+                                or str(cand.get("structure")) in used_elsewhere
                             )
                         ]
                         if not candidates:

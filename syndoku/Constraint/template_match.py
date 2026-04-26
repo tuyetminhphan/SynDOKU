@@ -1,11 +1,12 @@
 from __future__ import annotations
 from dataclasses import dataclass
-from typing import Mapping, Tuple, List
+from typing import Any, Mapping, Tuple, List, Optional
 from collections import Counter
 
 from .base import Constraint
 from ..Chem.reaction import Reaction, ReactionTerm
 from ..Chem.template import Template
+from ..Chem.utils import canonicalize_smiles
 from synkit.Chem.Reaction.standardize import Standardize
 from synkit.Synthesis.Reactor.syn_reactor import SynReactor
 
@@ -74,9 +75,12 @@ class TemplateMatch(Constraint):
             ]
 
         for tmpl in templates:
+            smirks = self._template_smirks(tmpl)
+            if smirks is None:
+                continue
             for synreactor_kwargs in configs:
                 reactor = SynReactor(
-                    substrate=lhs_substrate, template=tmpl.smirks, **synreactor_kwargs
+                    substrate=lhs_substrate, template=smirks, **synreactor_kwargs
                 )
                 for rsmi in reactor.smarts_list:
                     if self._equiv(exp_rsmi, rsmi):
@@ -103,15 +107,39 @@ class TemplateMatch(Constraint):
         rhs = ".".join(self._expand_side(reaction.rhs, assignment))
         return f"{lhs}>>{rhs}"
 
+    @staticmethod
+    def _template_smirks(tmpl: Any) -> Optional[str]:
+        if tmpl is None:
+            return None
+        if hasattr(tmpl, "smirks"):
+            return str(getattr(tmpl, "smirks"))
+        text = str(tmpl)
+        if ">>" in text or text.count(">") == 2:
+            return text
+        return None
+
+    @classmethod
+    def _side_counter(cls, side: str) -> Counter:
+        return Counter(
+            canonicalize_smiles(m.strip())
+            for m in str(side).split(".")
+            if m.strip()
+        )
+
     def _standardize(self, rsmi: str) -> Tuple[Counter, Counter]:
         """
-        Standardize a reaction string and return (LHS multiset, RHS multiset).
+        Standardize a reaction string and return canonical molecule multisets.
+
+        The extra molecule-level canonicalization is important for partial-unknown
+        RBL validation because equivalent butene/alcohol SMILES can be written in
+        different directions by SynRBL, SynReactor, RDKit, or the input pool.
         """
-        std_rsmi = Standardize().fit(rsmi, remove_aam=True, ignore_stereo=True)
+        try:
+            std_rsmi = Standardize().fit(rsmi, remove_aam=True, ignore_stereo=True)
+        except TypeError:
+            std_rsmi = Standardize().fit(rsmi, remove_aam=True)
         lhs_str, rhs_str = std_rsmi.split(">>", 1)
-        lhs = Counter(m.strip() for m in lhs_str.split(".") if m.strip())
-        rhs = Counter(m.strip() for m in rhs_str.split(".") if m.strip())
-        return lhs, rhs
+        return self._side_counter(lhs_str), self._side_counter(rhs_str)
 
     def _equiv(self, exp_rsmi: str, gen_rsmi: str) -> bool:
         lhs_exp, rhs_exp = self._standardize(exp_rsmi)

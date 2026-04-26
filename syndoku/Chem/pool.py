@@ -1,6 +1,7 @@
 from __future__ import annotations
 from typing import Mapping, Optional, Union, Iterable, Tuple, Dict
 from .formula import HillFormula, parse_hill
+from ..Chem.utils import canonicalize_smiles
 
 
 class FormulaPool(dict):
@@ -131,10 +132,10 @@ class StructurePool(dict):
     """
     Pool of named candidate structures.
 
-    Behaves like a ``dict[str, str]`` mapping **SMILES -> hill-string**.
+    Behaves like a ``dict[str, str]`` mapping **canonical SMILES -> hill-string**.
 
-    :param mapping: Optional mapping from SMILES -> hill-string (or HillFormula).
-    :type mapping: Optional[Mapping[str, Union[str, HillFormula]]]
+    :param mapping: Optional mapping from SMILES -> hill-string.
+    :type mapping: Optional[Mapping[str, str]]
     """
 
     def __init__(
@@ -144,23 +145,26 @@ class StructurePool(dict):
         super().__init__()
         if mapping:
             for k, v in mapping.items():
-                smiles = str(k)
                 if isinstance(v, str):
-                    self[smiles] = v
+                    self[str(k)] = v
                 else:
                     raise TypeError(
                         "StructurePool.__init__ expects values to be hill-strings."
                     )
 
-    # def __repr__(self) -> str:
-    #     items = ", ".join(f"'{k}'='{v}'" for k, v in self.items())
-    #     return f"StructurePool({{{items}}})"
+    def __setitem__(self, smiles: str, hill: str) -> None:
+        """
+        Store structures using canonical SMILES as keys.
+        """
+        canonical_smiles = canonicalize_smiles(str(smiles))
+        super().__setitem__(canonical_smiles, hill)
 
     @classmethod
     def s2h(cls, items: Iterable[str], strict: bool = False) -> "StructurePool":
         """
         Convert an iterable of SMILES to a :class:`StructurePool` mapping
-        ``SMILES -> hill-string`` using :meth:`HillFormula.s2h` (components summed).
+        ``canonical SMILES -> hill-string`` using :meth:`HillFormula.s2h`
+        with components summed.
 
         :param items: Iterable of SMILES strings.
         :type items: Iterable[str]
@@ -170,25 +174,32 @@ class StructurePool(dict):
         :rtype: StructurePool
         """
         pool = cls()
+
         for entry in items:
+            smiles = str(entry)
+            canonical_smiles = canonicalize_smiles(smiles)
+
             try:
-                pool[str(entry)] = HillFormula.s2h(str(entry), sum_comp=True)
+                pool[canonical_smiles] = HillFormula.s2h(
+                    canonical_smiles,
+                    sum_comp=True,
+                )
             except Exception:
                 if strict:
                     raise
-                # skip invalid entries in non-strict mode
                 continue
+
         return pool
 
     def to_fpool(self, key: str = "hill") -> FormulaPool:
         """
         Convert this :class:`StructurePool` into a :class:`FormulaPool`.
 
-        Keys of the resulting :class:`FormulaPool` can be either the original
+        Keys of the resulting :class:`FormulaPool` can be either the canonical
         SMILES or the canonical Hill string.
 
         :param key: Which key to use in the resulting FormulaPool. One of:
-                    ``'smiles'`` (default) or ``'hill'``.
+                    ``'smiles'`` or ``'hill'``.
         :type key: str
         :raises ValueError: If ``key`` is invalid or if duplicate keys would be
                             produced when ``key='hill'``.
@@ -206,12 +217,15 @@ class StructurePool(dict):
                 if isinstance(hill_str, HillFormula)
                 else parse_hill(str(hill_str))
             )
+
             out_key = smiles if key == "smiles" else hf.to_hill()
+
             if out_key in mapping:
                 raise ValueError(
                     f"Duplicate key '{out_key}' encountered while building FormulaPool "
                     f"with key='{key}'. Ensure uniqueness or choose key='smiles'."
                 )
+
             mapping[out_key] = hf
 
         return FormulaPool(mapping)

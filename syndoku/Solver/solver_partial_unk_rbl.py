@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import logging
-from collections import defaultdict
+from collections import defaultdict, deque
 from time import perf_counter
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Any, Deque, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from .solver import SolveResult, PartialAssignment, PartialUnknownSolveResult
 from ..Utils.log_helpers import (
@@ -18,11 +18,13 @@ from ..Utils.log_helpers import (
 from ..Constraint.base import Constraint
 from ..Domain.domain import Domain
 from ..Domain.domain_pruner import DomainPruner
-from ..Domain.partial_unknown_pruner_rbl import PartialUnknownPruner
+from ..Domain.partial_unknown_pruner import PartialUnknownPruner
+from ..Domain.partial_unknown_inference import PartialUnknownRBLInferenceEngine
 from ..Opt.letter_selector import LetterSelector
 from ..Opt.problem import Problem
 from ..PartialOrder.partial_order import PartialOrderPruner
 from ..Chem.template import rxn2temp
+from ..Chem.formula import HillFormula
 
 
 logger = logging.getLogger("syndoku.partial_unknown")
@@ -71,6 +73,14 @@ class PartialUnknownSolver:
         require_all_pool_used: bool = False,
         use_rbl_structure_inference: bool = True,
         rbl_implicit_temp: bool = False,
+        max_rbl_inference_branches: int = 200,
+        search_mode: str = "bfs",
+        infer_all_unknown: bool = False,
+        allow_reverse_inference: bool = True,
+        use_symmetry_breaking: bool = True,
+        domain_prune_max_iters: int = 5,
+        partial_unknown_prune_max_iters: int = 3,
+        enable_caching: bool = True,
     ) -> None:
         """
         Initialize the solver.
@@ -115,8 +125,19 @@ class PartialUnknownSolver:
         self.require_all_pool_used: bool = bool(require_all_pool_used)
         self.use_rbl_structure_inference: bool = bool(use_rbl_structure_inference)
         self.rbl_implicit_temp: bool = bool(rbl_implicit_temp)
+        self.max_rbl_inference_branches: int = int(max_rbl_inference_branches)
+        self.search_mode: str = self._normalize_search_mode(search_mode)
+        self.infer_all_unknown: bool = bool(infer_all_unknown)
+        self.allow_reverse_inference: bool = bool(allow_reverse_inference)
+        self.use_symmetry_breaking: bool = bool(use_symmetry_breaking)
+        self.domain_prune_max_iters: int = int(domain_prune_max_iters)
+        self.partial_unknown_prune_max_iters: int = int(partial_unknown_prune_max_iters)
+        self.enable_caching: bool = bool(enable_caching)
 
         self._rxn2temp_cache: Optional[Mapping[Any, Any]] = None
+        self._exact_check_cache: Dict[Tuple[Any, ...], bool] = {}
+        self._final_exact_cache: Dict[Tuple[Tuple[str, str], ...], bool] = {}
+        self._pool_order_cache: Dict[int, Dict[str, int]] = {}
 
     @staticmethod
     def _unknown_token(problem: Problem) -> str:
@@ -141,6 +162,23 @@ class PartialUnknownSolver:
         :rtype: bool
         """
         return bool(getattr(problem, "allow_unknown", True))
+
+    @staticmethod
+    def _normalize_search_mode(search_mode: str) -> str:
+        """Normalize the frontier policy name."""
+        mode = str(search_mode or "bfs").strip().lower().replace("-", "_")
+        aliases = {
+            "breadth_first": "bfs",
+            "queue": "bfs",
+            "depth_first": "dfs",
+            "stack": "dfs",
+            "best": "beam",
+            "best_first": "beam",
+        }
+        mode = aliases.get(mode, mode)
+        if mode not in {"bfs", "dfs", "beam"}:
+            raise ValueError("search_mode must be one of: 'bfs', 'dfs', or 'beam'")
+        return mode
 
     def _pool_ids(self, problem: Problem) -> Set[str]:
         """
@@ -453,10 +491,20 @@ class PartialUnknownSolver:
         allowed = set(letters) if letters is not None else None
 
         for L, cid in state.known.items():
-            if allowed is not None and L not in allowed:
+            sL = str(L)
+            scid = str(cid)
+            if allowed is not None and sL not in allowed:
                 continue
-            if cid in problem.fpool:
-                out[L] = problem.fpool[cid]
+            if scid in problem.fpool:
+                out[sL] = problem.fpool[scid]
+                continue
+            # SynRBL-inferred structures are concrete SMILES that may not be
+            # present in the original formula pool. Parse them on demand so
+            # exact formula constraints can still validate inferred branches.
+            try:
+                out[sL] = HillFormula.from_smiles(scid, sum_comp=True)
+            except Exception:
+                pass
         return out
 
     def _formula_assignment_with_hints(
@@ -541,6 +589,7 @@ class PartialUnknownSolver:
                 use_rbl_structure_inference=self.use_rbl_structure_inference,
                 rbl_implicit_temp=self.rbl_implicit_temp,
                 allow_reuse=self.allow_reuse,
+                allow_reverse_inference=self.allow_reverse_inference,
             )
             if getattr(problem, "tpool", None):
                 map_rxn2temp = self._get_rxn2temp(problem)
@@ -640,6 +689,136 @@ class PartialUnknownSolver:
 
         return True
 
+    def _assignment_signature(self, state: PartialAssignment) -> Tuple[Tuple[str, str], ...]:
+        return tuple(sorted((str(k), str(v)) for k, v in state.as_dict().items()))
+
+    @staticmethod
+    def _domains_signature(
+        domains: Optional[Mapping[str, Sequence[str]]],
+    ) -> Tuple[Tuple[str, Tuple[str, ...]], ...]:
+        if domains is None:
+            return tuple()
+        return tuple(
+            sorted(
+                (str(k), tuple(str(v) for v in vals))
+                for k, vals in dict(domains).items()
+            )
+        )
+
+    def _pool_value_rank(self, problem: Problem) -> Dict[str, int]:
+        key = id(problem)
+        cached = self._pool_order_cache.get(key)
+        if cached is not None:
+            return cached
+        rank: Dict[str, int] = {}
+        for idx, value in enumerate(str(k) for k in getattr(problem, "fpool", {}).keys()):
+            rank[value] = idx
+        rank[self._unknown_token(problem)] = len(rank)
+        self._pool_order_cache[key] = rank
+        return rank
+
+    def _value_rank(self, problem: Problem, value: str) -> Tuple[int, str]:
+        sval = str(value)
+        rank = self._pool_value_rank(problem)
+        if sval in rank:
+            return (rank[sval], sval)
+        return (len(rank) + 1, sval)
+
+    def _violates_symmetry_policy(
+        self,
+        problem: Problem,
+        state: PartialAssignment,
+        letter: str,
+        value: str,
+    ) -> bool:
+        """Conservative orbit symmetry breaker shared by BFS and DFS."""
+        if not self.use_symmetry_breaking:
+            return False
+
+        sletter = str(letter)
+        current_rank = self._value_rank(problem, str(value))
+        assigned = state.as_dict()
+
+        for orbit in getattr(problem, "symmetry_orbits", tuple()) or tuple():
+            members = tuple(sorted(str(x) for x in orbit))
+            if sletter not in members or len(members) < 2:
+                continue
+            pos = members.index(sletter)
+
+            for prev in members[:pos]:
+                if prev in assigned and self._value_rank(problem, assigned[prev]) > current_rank:
+                    logger.debug(
+                        "Reject %s=%s by orbit breaker: previous %s=%s has larger rank",
+                        sletter,
+                        value,
+                        prev,
+                        assigned[prev],
+                    )
+                    return True
+
+            for nxt in members[pos + 1:]:
+                if nxt in assigned and current_rank > self._value_rank(problem, assigned[nxt]):
+                    logger.debug(
+                        "Reject %s=%s by orbit breaker: next %s=%s has smaller rank",
+                        sletter,
+                        value,
+                        nxt,
+                        assigned[nxt],
+                    )
+                    return True
+
+        return False
+
+    def _ordered_candidate_values(
+        self,
+        problem: Problem,
+        letter: str,
+        domains: Dict[str, List[str]],
+        state: PartialAssignment,
+    ) -> List[str]:
+        vals = self._candidate_values(problem, letter, domains)
+        unused = self._unused_pool_ids(problem, state) if self.require_all_pool_used else set()
+        unk = self._unknown_token(problem)
+
+        def key(v: str) -> Tuple[int, int, Tuple[int, str]]:
+            sv = str(v)
+            unused_priority = 0 if sv in unused else 1
+            unknown_priority = 1 if (sv == unk and self.infer_all_unknown) else 0
+            return (unused_priority, unknown_priority, self._value_rank(problem, sv))
+
+        return sorted(vals, key=key)
+
+    def _check_exact_constraints_cached(
+        self,
+        problem: Problem,
+        state: PartialAssignment,
+        domains: Optional[Dict[str, List[str]]] = None,
+    ) -> bool:
+        if not self.enable_caching:
+            return self._check_exact_constraints(problem, state, domains)
+        key = (self._assignment_signature(state), self._domains_signature(domains))
+        cached = self._exact_check_cache.get(key)
+        if cached is not None:
+            return cached
+        ok = self._check_exact_constraints(problem, state, domains)
+        self._exact_check_cache[key] = ok
+        return ok
+
+    def _check_solution_mapping_exact_constraints_cached(
+        self,
+        problem: Problem,
+        solution: Mapping[str, str],
+    ) -> bool:
+        if not self.enable_caching:
+            return self._check_solution_mapping_exact_constraints(problem, solution)
+        key = tuple(sorted((str(k), str(v)) for k, v in solution.items()))
+        cached = self._final_exact_cache.get(key)
+        if cached is not None:
+            return cached
+        ok = self._check_solution_mapping_exact_constraints(problem, solution)
+        self._final_exact_cache[key] = ok
+        return ok
+
     def _apply_value(
         self,
         problem: Problem,
@@ -717,7 +896,7 @@ class PartialUnknownSolver:
             problem,
             domains=domains,
             assigned=assigned_map,
-            max_iters=5,
+            max_iters=self.domain_prune_max_iters,
         )
 
         if self.use_poset_pruning and getattr(problem, "mass_poset", None) is not None:
@@ -737,12 +916,13 @@ class PartialUnknownSolver:
             use_rbl_structure_inference=self.use_rbl_structure_inference,
             rbl_implicit_temp=self.rbl_implicit_temp,
             allow_reuse=self.allow_reuse,
+            allow_reverse_inference=self.allow_reverse_inference,
         )
         pruned_domains, contradiction = partial_pruner.iterative_prune(
             problem,
             domains=pruned_domains,
             assigned=assigned_map,
-            max_iters=3,
+            max_iters=self.partial_unknown_prune_max_iters,
             rxn2temp_map=self._get_rxn2temp(problem) if getattr(problem, "tpool", None) else None,
         )
         if contradiction:
@@ -778,28 +958,38 @@ class PartialUnknownSolver:
 
     def _state_score(
         self,
+        problem: Problem,
         state: PartialAssignment,
-    ) -> Tuple[int, int, int, Tuple[Tuple[str, str], ...]]:
+    ) -> Tuple[int, int, int, int, Tuple[Tuple[str, str], ...]]:
         """
         Return a ranking key for beam search.
 
+        Partial-unknown mode must not blindly penalize ``__UNKNOWN__`` branches:
+        when ``require_all_pool_used=True`` and there are more letters than pool
+        molecules, some unknown/latent species are expected and may later be
+        resolved by SynRBL.  The previous score preferred known pool assignments
+        first, which can drop the only recoverable branch under a finite beam.
+
         Preference order:
 
-        1. more known assignments
-        2. fewer unknown assignments
-        3. more total assigned letters
-        4. deterministic alphabetical tie-break
-
-        :param state: Current assignment state.
-        :type state: PartialAssignment
-        :return: Sort key suitable for reverse ranking.
-        :rtype: Tuple[int, int, int, Tuple[Tuple[str, str], ...]]
+        1. more assigned letters;
+        2. unknown count up to the expected latent-species budget;
+        3. more distinct used pool values;
+        4. fewer unknowns beyond that budget;
+        5. deterministic alphabetical tie-break.
         """
-        known_n = len(state.known)
-        unknown_n = len(state.unknown)
         assigned_n = len(state.assigned_letters())
+        unknown_n = len(state.unknown)
+        used_pool_n = len(self._used_pool_ids(problem, state))
+        target_unknown_n = (
+            max(0, len(problem.letters) - len(problem.fpool))
+            if self.require_all_pool_used
+            else 0
+        )
+        useful_unknown_n = min(unknown_n, target_unknown_n)
+        excess_unknown_n = max(0, unknown_n - target_unknown_n)
         alpha = tuple(sorted(state.as_dict().items()))
-        return (known_n, -unknown_n, assigned_n, alpha)
+        return (assigned_n, useful_unknown_n, used_pool_n, -excess_unknown_n, alpha)
 
     @staticmethod
     def _solution_sort_key(
@@ -919,6 +1109,7 @@ class PartialUnknownSolver:
                 use_rbl_structure_inference=self.use_rbl_structure_inference,
                 rbl_implicit_temp=self.rbl_implicit_temp,
                 allow_reuse=self.allow_reuse,
+                allow_reverse_inference=self.allow_reverse_inference,
             ).infer_missing_species(
                 problem,
                 rep,
@@ -947,43 +1138,328 @@ class PartialUnknownSolver:
         return {str(L): sorted(vs) for L, vs in sorted(support.items())}
 
 
+    def _check_solution_mapping_exact_constraints(
+        self,
+        problem: Problem,
+        solution: Mapping[str, str],
+    ) -> bool:
+        """Check exact constraints on a concrete/partially concrete solution map.
+
+        Unlike ``_check_exact_constraints``, this helper accepts final SynRBL
+        inference branches whose values may be concrete SMILES absent from the
+        original pool.  Formula constraints parse those SMILES on demand through
+        ``HillFormula.from_smiles(value, sum_comp=True)``; template constraints
+        receive the SMILES directly.
+        """
+        unk = self._unknown_token(problem)
+        map_rxn2temp = self._get_rxn2temp(problem) if getattr(problem, "tpool", None) else None
+
+        for rx in problem.reactions:
+            letters_in_rx = self._reaction_letters(rx)
+            formula_assignment: Dict[str, Any] = {}
+            temp_assignment: Dict[str, str] = {}
+
+            for L in letters_in_rx:
+                val = str(solution.get(str(L), unk))
+                if val == unk:
+                    continue
+                temp_assignment[str(L)] = val
+                if val in problem.fpool:
+                    formula_assignment[str(L)] = problem.fpool[val]
+                else:
+                    try:
+                        formula_assignment[str(L)] = HillFormula.from_smiles(val, sum_comp=True)
+                    except Exception:
+                        pass
+
+            for cons in self.constraints:
+                cons_name = getattr(cons, "name", cons.__class__.__name__)
+                try:
+                    is_temp = "temp" in str(cons_name).lower()
+                    if is_temp:
+                        if not getattr(problem, "tpool", None):
+                            continue
+                        if map_rxn2temp is None:
+                            return False
+                        if not all(L in temp_assignment for L in letters_in_rx):
+                            continue
+                        ok = bool(cons.check(rx, temp_assignment, rxn2temp=map_rxn2temp))
+                    else:
+                        if not all(L in formula_assignment for L in letters_in_rx):
+                            continue
+                        ok = bool(cons.check(rx, formula_assignment))
+                except Exception as exc:
+                    logger.debug(
+                        "Constraint %s raised %r during inferred-solution validation; treated as pass",
+                        cons_name,
+                        exc,
+                    )
+                    ok = True
+                if not ok:
+                    logger.debug(
+                        "Exact constraint failed for inferred solution | constraint=%s | reaction=%r | solution=%s",
+                        cons_name,
+                        rx,
+                        solution_repr(dict(solution)),
+                    )
+                    return False
+        return True
+
+    def _expand_solution_by_rbl_inference(
+        self,
+        problem: Problem,
+        solution: Mapping[str, str],
+        domains: Optional[Mapping[str, Sequence[str]]] = None,
+    ) -> List[Dict[str, Any]]:
+        """Run finalization-time SynRBL unknown inference and return certificates."""
+        unk = self._unknown_token(problem)
+        if not self.use_rbl_structure_inference or not any(str(v) == unk for v in solution.values()):
+            return [{
+                "raw_assignment": self._sorted_solution_dict(solution),
+                "final_assignment": self._sorted_solution_dict(solution),
+                "inferred_smiles": {},
+                "inference_candidates": {},
+                "inferable_unknowns": [],
+                "uninferable_unknowns": [str(k) for k, v in solution.items() if str(v) == unk],
+                "unreachable_unknowns": [],
+                "unknown_diagnostics": {},
+                "steps": [],
+                "exact_constraints_ok": self._check_solution_mapping_exact_constraints_cached(problem, solution),
+                "truncated": False,
+            }]
+
+        engine = PartialUnknownRBLInferenceEngine(
+            unknown_token=unk,
+            allow_reuse=self.allow_reuse,
+            implicit_temp=self.rbl_implicit_temp,
+            remove_aam=True,
+            max_branches=self.max_rbl_inference_branches,
+            exact_checker=lambda sol: self._check_solution_mapping_exact_constraints_cached(problem, sol),
+            search_mode=self.search_mode,
+            allow_reverse_inference=self.allow_reverse_inference,
+        )
+        return engine.expand_assignment(
+            problem,
+            solution,
+            domains=domains,
+            rxn2temp_map=self._get_rxn2temp(problem) if getattr(problem, "tpool", None) else None,
+        )
+
+
+    def _empty_result(
+        self,
+        *,
+        start: float,
+        info: Dict[str, Any],
+        backend: str = "partial_unknown",
+    ) -> PartialUnknownSolveResult:
+        elapsed = perf_counter() - start
+        base = SolveResult(
+            solutions=[],
+            elapsed_sec=elapsed,
+            backend=backend,
+            info=info,
+        )
+        result = PartialUnknownSolveResult.from_base(base)
+        log_result_info(logger, result.info, result.solutions)
+        log_partial_unknown_result(logger, result)
+        return result
+
+    def _initial_domains(self, problem: Problem) -> Optional[Dict[str, List[str]]]:
+        init_domains = DomainPruner(
+            mass_pruning=self.use_mass_pruning,
+            mass_decimals=self.mass_decimals,
+        ).iterative_prune(problem, max_iters=self.domain_prune_max_iters)
+
+        init_domains = self._apply_initial_poset_pruning(problem, init_domains)
+
+        init_partial_pruner = PartialUnknownPruner(
+            unknown_token=self._unknown_token(problem),
+            use_rbl_structure_inference=self.use_rbl_structure_inference,
+            rbl_implicit_temp=self.rbl_implicit_temp,
+            allow_reuse=self.allow_reuse,
+            allow_reverse_inference=self.allow_reverse_inference,
+        )
+        init_domains, init_contradiction = init_partial_pruner.iterative_prune(
+            problem,
+            domains=init_domains,
+            assigned=None,
+            max_iters=self.partial_unknown_prune_max_iters,
+            rxn2temp_map=self._get_rxn2temp(problem) if getattr(problem, "tpool", None) else None,
+        )
+        if init_contradiction:
+            logger.info(
+                "Initial partial-unknown pruning found a contradiction: %s",
+                init_partial_pruner.last_contradiction,
+            )
+            return None
+
+        for L in problem.letters:
+            if not init_domains.get(str(L), []):
+                logger.info("Initial pruning produced an empty domain for %s", L)
+                return None
+
+        log_domains(logger, init_domains, title="Initial domains after pruning")
+        return {str(k): list(v) for k, v in init_domains.items()}
+
+    def _expand_branch(
+        self,
+        problem: Problem,
+        state: PartialAssignment,
+        domains: Dict[str, List[str]],
+        letter: str,
+    ) -> List[Tuple[PartialAssignment, Dict[str, List[str]]]]:
+        candidate_values = self._ordered_candidate_values(problem, letter, domains, state)
+        logger.debug(
+            "Branching on letter %s with %d candidate(s)",
+            letter,
+            len(candidate_values),
+        )
+
+        branch_items: List[Tuple[PartialAssignment, Dict[str, List[str]]]] = []
+        for value in candidate_values:
+            logger.debug("Trying assignment %s=%s", letter, value)
+
+            if self._violates_reuse_policy(problem, state, letter, value):
+                logger.debug("Rejected %s=%s by reuse policy", letter, value)
+                continue
+
+            if self._violates_symmetry_policy(problem, state, letter, value):
+                logger.debug("Rejected %s=%s by symmetry-breaking policy", letter, value)
+                continue
+
+            new_state, new_domains = self._apply_value(
+                problem,
+                state,
+                domains,
+                letter,
+                value,
+            )
+
+            if not self._pool_usage_possible(problem, new_state):
+                logger.debug(
+                    "Rejected %s=%s by pool-coverage feasibility check",
+                    letter,
+                    value,
+                )
+                continue
+
+            propagated_domains = self._propagate(
+                problem,
+                new_state,
+                new_domains,
+            )
+            if propagated_domains is None:
+                logger.debug(
+                    "Rejected %s=%s due to propagation failure",
+                    letter,
+                    value,
+                )
+                continue
+
+            if not self._check_exact_constraints_cached(problem, new_state, propagated_domains):
+                logger.debug(
+                    "Rejected %s=%s due to exact constraint failure",
+                    letter,
+                    value,
+                )
+                continue
+
+            logger.debug(
+                "Accepted branch %s=%s | resulting state: %s",
+                letter,
+                value,
+                state_repr(new_state),
+            )
+            branch_items.append((new_state, propagated_domains))
+
+        branch_items.sort(
+            key=lambda item: self._state_score(problem, item[0]),
+            reverse=True,
+        )
+        if self.beam_width > 0:
+            branch_items = branch_items[: self.beam_width]
+        return branch_items
+
+    def _push_frontier(
+        self,
+        frontier: Deque[Tuple[PartialAssignment, Dict[str, List[str]]]],
+        items: Sequence[Tuple[PartialAssignment, Dict[str, List[str]]]],
+    ) -> None:
+        if self.search_mode == "dfs":
+            # Items are sorted best-first. Reverse them before pushing so the best
+            # item is popped first from the stack.
+            for item in reversed(list(items)):
+                frontier.append(item)
+        else:
+            for item in items:
+                frontier.append(item)
+
+    def _pop_frontier(
+        self,
+        problem: Problem,
+        frontier: Deque[Tuple[PartialAssignment, Dict[str, List[str]]]],
+    ) -> Tuple[PartialAssignment, Dict[str, List[str]]]:
+        if self.search_mode == "dfs":
+            return frontier.pop()
+        if self.search_mode == "beam":
+            best_idx = 0
+            best_score = None
+            for idx, (state, _) in enumerate(frontier):
+                score = self._state_score(problem, state)
+                if best_score is None or score > best_score:
+                    best_idx = idx
+                    best_score = score
+            frontier.rotate(-best_idx)
+            item = frontier.popleft()
+            frontier.rotate(best_idx)
+            return item
+        return frontier.popleft()
+
     def solve(
         self,
         problem: Problem,
         stop_at_first: bool = False,
     ) -> SolveResult:
         """
-        Solve a problem in partial / unknown mode.
+        Solve a partial-unknown instance with a shared propagation core and a
+        selectable frontier policy.
 
-        This solver supports optional many-to-one reuse control and optional
-        enforcement that all molecules in the pool must be used at least once.
-
-        :param problem: Problem instance.
-        :type problem: Problem
-        :param stop_at_first: Whether to stop after the first complete solution.
-        :type stop_at_first: bool
-        :return: Solve result containing complete assignments.
-        :rtype: SolveResult
+        ``search_mode='bfs'`` uses queue expansion, ``search_mode='dfs'`` uses
+        stack/backtracking expansion, and ``search_mode='beam'`` keeps the older
+        score-prioritized frontier behavior.  All modes use the same exact checks,
+        mass/poset pruning, partial-unknown residual pruning, orbit symmetry
+        breaker, and SynRBL/SynReactor final inference path.
         """
         start = perf_counter()
+        self._rxn2temp_cache = None
+        self._exact_check_cache = {}
+        self._final_exact_cache = {}
+        self._pool_order_cache = {}
 
         logger.info(
             (
                 "Starting PartialUnknownSolver | letters=%d reactions=%d "
-                "beam=%d max_states=%d max_solutions=%d "
-                "mass_pruning=%s poset=%s allow_unknown=%s allow_reuse=%s "
-                "require_all_pool_used=%s"
+                "search_mode=%s beam_width=%d max_states=%d max_solutions=%d "
+                "mass_pruning=%s poset=%s symmetry_breaking=%s allow_unknown=%s "
+                "allow_reuse=%s require_all_pool_used=%s infer_all_unknown=%s "
+                "rbl=%s reverse_inference=%s"
             ),
             len(problem.letters),
             len(problem.reactions),
+            self.search_mode,
             self.beam_width,
             self.max_states,
             self.max_solutions,
             self.use_mass_pruning,
             self.use_poset_pruning,
+            self.use_symmetry_breaking,
             self._allow_unknown(problem),
             self.allow_reuse,
             self.require_all_pool_used,
+            self.infer_all_unknown,
+            self.use_rbl_structure_inference,
+            self.allow_reverse_inference,
         )
 
         if self.require_all_pool_used and len(problem.fpool) > len(problem.letters):
@@ -995,178 +1471,122 @@ class PartialUnknownSolver:
                 len(problem.fpool),
                 len(problem.letters),
             )
-            elapsed = perf_counter() - start
-            info: Dict[str, Any] = {
-                "solution_count": 0,
-                "states_explored": 0,
-                "frontier_remaining": 0,
-                "require_all_pool_used": True,
-                "pool_coverage_impossible": True,
-                "pool_size": len(problem.fpool),
-                "letter_count": len(problem.letters),
-            }
-            base = SolveResult(
-                solutions=[],
-                elapsed_sec=elapsed,
-                backend="partial_unknown",
-                info=info,
+            return self._empty_result(
+                start=start,
+                info={
+                    "solution_count": 0,
+                    "states_explored": 0,
+                    "frontier_remaining": 0,
+                    "search_mode": self.search_mode,
+                    "require_all_pool_used": True,
+                    "pool_coverage_impossible": True,
+                    "pool_size": len(problem.fpool),
+                    "letter_count": len(problem.letters),
+                },
             )
-            result = PartialUnknownSolveResult.from_base(base)
-            log_result_info(logger, result.info, result.solutions)
-            log_partial_unknown_result(logger, result)
-            return result
 
-        init_domains = DomainPruner(
-            mass_pruning=self.use_mass_pruning,
-            mass_decimals=self.mass_decimals,
-        ).iterative_prune(problem)
-
-        init_domains = self._apply_initial_poset_pruning(problem, init_domains)
-
-        init_partial_pruner = PartialUnknownPruner(
-            unknown_token=self._unknown_token(problem),
-            use_rbl_structure_inference=self.use_rbl_structure_inference,
-            rbl_implicit_temp=self.rbl_implicit_temp,
-            allow_reuse=self.allow_reuse,
-        )
-        init_domains, init_contradiction = init_partial_pruner.iterative_prune(
-            problem,
-            domains=init_domains,
-            assigned=None,
-            max_iters=3,
-            rxn2temp_map=self._get_rxn2temp(problem) if getattr(problem, "tpool", None) else None,
-        )
-        if init_contradiction:
-            logger.info(
-                "Initial partial-unknown pruning found a contradiction: %s",
-                init_partial_pruner.last_contradiction,
+        init_domains = self._initial_domains(problem)
+        if init_domains is None:
+            return self._empty_result(
+                start=start,
+                info={
+                    "solution_count": 0,
+                    "states_explored": 0,
+                    "frontier_remaining": 0,
+                    "search_mode": self.search_mode,
+                    "initial_contradiction": True,
+                    "allow_reuse": self.allow_reuse,
+                    "require_all_pool_used": self.require_all_pool_used,
+                },
             )
-            init_domains = {str(L): [] for L in problem.letters}
 
-        log_domains(logger, init_domains, title="Initial domains after pruning")
-
-        frontier: List[Tuple[PartialAssignment, Dict[str, List[str]]]] = [
+        frontier: Deque[Tuple[PartialAssignment, Dict[str, List[str]]]] = deque([
             (PartialAssignment(), {k: list(v) for k, v in init_domains.items()})
-        ]
+        ])
         solutions: List[Dict[str, str]] = []
+        solution_signatures: Set[Tuple[Tuple[str, str], ...]] = set()
+        unknown_inference_certificates: List[Dict[str, Any]] = []
+        rbl_rejected_inference_certificates: List[Dict[str, Any]] = []
         explored = 0
         rejected_by_pool_coverage = 0
+        rejected_by_unresolved_unknown = 0
         unk = self._unknown_token(problem)
 
         logger.info("Initial frontier size: %d", len(frontier))
 
         while frontier and explored < self.max_states:
-            frontier.sort(
-                key=lambda item: self._state_score(item[0]),
-                reverse=True,
-            )
-            state, domains = frontier.pop(0)
+            state, domains = self._pop_frontier(problem, frontier)
             explored += 1
 
             logger.debug(
-                "Explore state #%d | frontier_after_pop=%d | %s",
+                "Explore state #%d | frontier_after_pop=%d | mode=%s | %s",
                 explored,
                 len(frontier),
+                self.search_mode,
                 state_repr(state),
             )
-            logger.debug(
-                "Current domain sizes: %s",
-                domains_summary(domains),
-            )
+            logger.debug("Current domain sizes: %s", domains_summary(domains))
 
             if not self._pool_usage_possible(problem, state):
                 continue
 
             letter = self._next_letter(problem, state, domains)
             if letter is None:
-                sol = state.finalize(problem.letters, unk)
-
-                if not self._final_solution_uses_all_pool(problem, sol):
-                    rejected_by_pool_coverage += 1
-                    continue
-
-                solutions.append(sol)
-
-                logger.info(
-                    "Found solution #%d at explored state %d: %s",
-                    len(solutions),
-                    explored,
-                    solution_repr(sol),
+                raw_sol = state.finalize(problem.letters, unk)
+                inference_certs = self._expand_solution_by_rbl_inference(
+                    problem,
+                    raw_sol,
+                    domains=domains,
                 )
 
-                if len(solutions) > self.max_solutions:
-                    logger.info(
-                        "Solution list exceeded max_solutions=%d; truncating stored solutions",
-                        self.max_solutions,
-                    )
-                    solutions = solutions[: self.max_solutions]
+                accepted_any = False
+                for cert in inference_certs:
+                    final_assignment = dict(cert.get("final_assignment", raw_sol))
+                    has_unknown = any(str(v) == unk for v in final_assignment.values())
 
-                if stop_at_first:
+                    if self.infer_all_unknown and has_unknown:
+                        rejected_by_unresolved_unknown += 1
+                        rbl_rejected_inference_certificates.append(dict(cert))
+                        continue
+
+                    if not bool(cert.get("exact_constraints_ok", True)):
+                        rbl_rejected_inference_certificates.append(dict(cert))
+                        continue
+
+                    sol = self._sorted_solution_dict(final_assignment)
+
+                    if not self._final_solution_uses_all_pool(problem, sol):
+                        rejected_by_pool_coverage += 1
+                        continue
+
+                    sig = tuple(sorted(sol.items()))
+                    if sig not in solution_signatures:
+                        solution_signatures.add(sig)
+                        solutions.append(sol)
+                        unknown_inference_certificates.append(dict(cert))
+                        accepted_any = True
+                        logger.info(
+                            "Found solution #%d at explored state %d: %s",
+                            len(solutions),
+                            explored,
+                            solution_repr(sol),
+                        )
+
+                    if len(solutions) >= self.max_solutions:
+                        logger.info(
+                            "Reached max_solutions=%d; truncating search output",
+                            self.max_solutions,
+                        )
+                        break
+
+                if stop_at_first and accepted_any:
                     logger.info("Stopping at first solution as requested")
+                    break
+                if len(solutions) >= self.max_solutions:
                     break
                 continue
 
-            candidate_values = self._candidate_values(problem, letter, domains)
-            logger.debug(
-                "Branching on letter %s with %d candidate(s)",
-                letter,
-                len(candidate_values),
-            )
-
-            branch_items: List[Tuple[PartialAssignment, Dict[str, List[str]]]] = []
-
-            for value in candidate_values:
-                logger.debug("Trying assignment %s=%s", letter, value)
-
-                if self._violates_reuse_policy(problem, state, letter, value):
-                    logger.debug("Rejected %s=%s by reuse policy", letter, value)
-                    continue
-
-                new_state, new_domains = self._apply_value(
-                    problem,
-                    state,
-                    domains,
-                    letter,
-                    value,
-                )
-
-                if not self._pool_usage_possible(problem, new_state):
-                    logger.debug(
-                        "Rejected %s=%s by pool-coverage feasibility check",
-                        letter,
-                        value,
-                    )
-                    continue
-
-                propagated_domains = self._propagate(
-                    problem,
-                    new_state,
-                    new_domains,
-                )
-                if propagated_domains is None:
-                    logger.debug(
-                        "Rejected %s=%s due to propagation failure",
-                        letter,
-                        value,
-                    )
-                    continue
-
-                if not self._check_exact_constraints(problem, new_state, propagated_domains):
-                    logger.debug(
-                        "Rejected %s=%s due to exact constraint failure",
-                        letter,
-                        value,
-                    )
-                    continue
-
-                logger.debug(
-                    "Accepted branch %s=%s | resulting state: %s",
-                    letter,
-                    value,
-                    state_repr(new_state),
-                )
-                branch_items.append((new_state, propagated_domains))
-
+            branch_items = self._expand_branch(problem, state, domains, letter)
             if not branch_items:
                 logger.debug(
                     "Dead end at state #%d while branching on %s | state=%s",
@@ -1176,18 +1596,11 @@ class PartialUnknownSolver:
                 )
                 continue
 
-            branch_items.sort(
-                key=lambda item: self._state_score(item[0]),
-                reverse=True,
-            )
-            kept = branch_items[: self.beam_width]
-            frontier.extend(kept)
-
+            self._push_frontier(frontier, branch_items)
             logger.debug(
-                "Expanded %s into %d valid branch(es); kept %d; frontier_now=%d",
+                "Expanded %s into %d valid branch(es); frontier_now=%d",
                 letter,
                 len(branch_items),
-                len(kept),
                 len(frontier),
             )
 
@@ -1212,6 +1625,21 @@ class PartialUnknownSolver:
         ]
         inferred_structure_suggestions = self._collect_inferred_structure_suggestions(orbit_groups)
 
+        inferable_unknown_letters = sorted({
+            str(L)
+            for cert in unknown_inference_certificates
+            for L in dict(cert.get("inferred_smiles", {})).keys()
+        })
+        uninferable_unknown_letters = sorted({
+            str(L)
+            for cert in unknown_inference_certificates + rbl_rejected_inference_certificates
+            for L in cert.get("uninferable_unknowns", [])
+        })
+        unreachable_unknown_letters = sorted({
+            str(L)
+            for cert in unknown_inference_certificates + rbl_rejected_inference_certificates
+            for L in cert.get("unreachable_unknowns", [])
+        })
         elapsed = perf_counter() - start
 
         info: Dict[str, Any] = {
@@ -1219,8 +1647,13 @@ class PartialUnknownSolver:
             "raw_solution_count": len(raw_solutions),
             "states_explored": explored,
             "frontier_remaining": len(frontier),
+            "search_mode": self.search_mode,
+            "beam_width": self.beam_width,
             "allow_reuse": self.allow_reuse,
             "require_all_pool_used": self.require_all_pool_used,
+            "infer_all_unknown": self.infer_all_unknown,
+            "allow_reverse_inference": self.allow_reverse_inference,
+            "use_symmetry_breaking": self.use_symmetry_breaking,
             "pool_size": len(problem.fpool),
             "used_pool_count_in_best_solution": (
                 len({v for v in representative_solutions[0].values() if v in problem.fpool})
@@ -1228,10 +1661,19 @@ class PartialUnknownSolver:
                 else 0
             ),
             "rejected_complete_solutions_by_pool_coverage": rejected_by_pool_coverage,
+            "rejected_complete_solutions_by_unresolved_unknown": rejected_by_unresolved_unknown,
             "orbit_collapsed_solution_count": len(orbit_groups),
             "orbit_solution_classes": orbit_groups,
             "collapsed_support": collapsed_support,
             "inferred_structure_suggestions": inferred_structure_suggestions,
+            "unknown_inference_certificates": unknown_inference_certificates,
+            "rbl_rejected_inference_certificates": rbl_rejected_inference_certificates,
+            "inferable_unknown_letters": inferable_unknown_letters,
+            "uninferable_unknown_letters": uninferable_unknown_letters,
+            "unreachable_unknown_letters": unreachable_unknown_letters,
+            "max_rbl_inference_branches": self.max_rbl_inference_branches,
+            "exact_check_cache_size": len(self._exact_check_cache),
+            "final_exact_check_cache_size": len(self._final_exact_cache),
             "partial_unknown_suggestion_model": "exact_residual_formula_plus_rbl_rebalance",
         }
         if self.use_poset_pruning and getattr(problem, "mass_poset", None):
@@ -1265,5 +1707,4 @@ class PartialUnknownSolver:
 
         log_result_info(logger, result.info, result.solutions)
         log_partial_unknown_result(logger, result)
-
         return result
