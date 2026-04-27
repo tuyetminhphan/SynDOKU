@@ -53,7 +53,7 @@ class Reaction:
         (ReactionTerm(coeff=1, letter='B'),)
 
     """
-
+    rxn_str: str
     lhs: Tuple[ReactionTerm, ...]
     rhs: Tuple[ReactionTerm, ...]
 
@@ -70,8 +70,14 @@ class Reaction:
         t = text.strip().replace(" ", "")
         if ">>" not in t:
             raise ValueError(f"Bad reaction: {text}")
+
         l, r = t.split(">>", 1)
-        return Reaction(tuple(_parse_side(l)), tuple(_parse_side(r)))
+
+        return Reaction(
+            rxn_str=t,
+            lhs=tuple(_parse_side(l)),
+            rhs=tuple(_parse_side(r)),
+        )
 
     @property
     def arity(self) -> Tuple[int, int]:

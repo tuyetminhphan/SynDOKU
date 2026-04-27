@@ -17,7 +17,7 @@ from .mass_index import (
     compute_candidate_masses,
     build_mass_index_for_letter
 )
-from ..Chem.formula_ops import element_counts, counts_to_key, scale_counts
+from ..Chem.utils import element_counts, counts_to_key, scale_counts
 from .domain import Domain
 
 
@@ -476,7 +476,7 @@ class DomainPruner:
 
         Unknown candidates are supported conservatively.
 
-        :param problem: Problem-like object exposing reactions, fpool, and
+        :param problem: Problem-like object exposing reactions, formulas, and
             optionally ``unknown_token``.
         :type problem: Any
         :param domains: Initial domain mapping. If ``None``, use
@@ -516,7 +516,7 @@ class DomainPruner:
                     dom.add_candidates(str(L), [unknown_token])
 
         working = dom.as_dict()
-        candidate_formula = problem.fpool
+        candidate_formula = problem.formulas
 
         elem_set: Set[str] = set()
         for form in candidate_formula.values():
