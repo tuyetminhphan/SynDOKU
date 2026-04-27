@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import Iterable, Tuple, List, Dict
+from typing import Iterable, Tuple, List, Dict, Mapping, Union
 from collections import defaultdict
 from .reaction import Reaction, ReactionTerm
 
@@ -9,11 +9,28 @@ class Template:
     """
     Reaction template wrapper.
 
-    Stores:
-      - template ID
-      - raw SMIRKS
-      - parsed LHS and RHS strings
-      - provides arity and convenience properties
+    Stores the template ID, raw SMIRKS, parsed left-hand side, and parsed
+    right-hand side.
+
+    :param tid: Template identifier.
+    :type tid: str
+    :param smirks: Raw SMIRKS string.
+    :type smirks: str
+    :param lhs: Left-hand side of the SMIRKS.
+    :type lhs: str
+    :param rhs: Right-hand side of the SMIRKS.
+    :type rhs: str
+
+    **Example**
+
+    .. code-block:: python
+
+        >>> tmpl = Template.from_smirks("T1", "[C:1].[O:2]>>[C:1][O:2]")
+        >>> tmpl.tid
+        'T1'
+
+        >>> tmpl.arity
+        (2, 1)
     """
 
     tid: str
@@ -43,76 +60,146 @@ class Template:
     @staticmethod
     def _count_side(side: str) -> int:
         """
-        Count number of dot-separated components on a SMIRKS side.
+        Count dot-separated molecular components on one SMIRKS side.
 
-        Example:
-          '[C:1]#[C:2].[H:3][H:4]' -> 2
+        :param side: One side of a SMIRKS string.
+        :type side: str
+        :return: Number of dot-separated components.
+        :rtype: int
+
+        **Example**
+
+        .. code-block:: python
+
+            >>> Template._count_side("[C:1].[O:2]")
+            2
         """
         return sum(1 for mol in side.split(".") if mol.strip())
 
     @property
     def arity(self) -> Tuple[int, int]:
         """
-        (n_reactants, n_products) based on dot-separated components.
+        Return ``(n_reactants, n_products)`` for this template.
 
-        :return: (n_lhs, n_rhs)
+        Counts dot-separated components on each side of the SMIRKS.
+
+        :return: Template arity.
         :rtype: Tuple[int, int]
+
+        **Example**
+
+        .. code-block:: python
+
+            >>> tmpl = Template.from_smirks("T1", "[C:1].[O:2]>>[C:1][O:2]")
+            >>> tmpl.arity
+            (2, 1)
         """
-        return self._count_side(self.lhs), self._count_side(self.rhs)
+        return self.n_reactants, self.n_products
 
     @property
     def n_reactants(self) -> int:
-        """Number of reactant components (dot-separated) on LHS."""
+        """
+        Number of reactant components on the template LHS.
+
+        :return: Number of reactants.
+        :rtype: int
+        """
         return self._count_side(self.lhs)
 
     @property
     def n_products(self) -> int:
-        """Number of product components (dot-separated) on RHS."""
+        """
+        Number of product components on the template RHS.
+
+        :return: Number of products.
+        :rtype: int
+        """
         return self._count_side(self.rhs)
 
 
 def rxn2temp(
-    reactions: Iterable[Reaction], tpool: Dict[str, str], *, relaxed: bool = True
-) -> Dict[Reaction, List[str]]:
+    reactions: Iterable[Union[Reaction, str]],
+    tpool: Mapping[str, str],
+    *,
+    relaxed: bool = True,
+) -> Dict[str, List[Template]]:
     """
-    Map each Reaction to applicable template IDs using either:
+    Map each reaction string to applicable Template objects.
 
-    - strict arity match (relaxed=False):
-        arity(τ) == arity(r)
-      where arity is counted by dot-separated components on both sides.
+    The returned dictionary uses ``Reaction.rxn_str`` as the key and returns
+    full :class:`Template` objects as values.
 
-    - relaxed arity compatibility (relaxed=True):
-        n_L(τ) >= n_L(r)  and  n_R(τ) == n_R(r)
-      where:
-        * n_L(τ), n_R(τ): dot-separated components in template SMIRKS
-        * n_L(r), n_R(r): expanded stoichiometric molecule-terms in reaction
+    Matching can be done in two modes:
+
+    - strict arity match, when ``relaxed=False``:
+
+      ``arity(template) == arity(reaction)``
+
+    - relaxed arity compatibility, when ``relaxed=True``:
+
+      ``n_L(template) >= n_L(reaction)`` and ``n_R(template) == n_R(reaction)``
+
+    Here, template arity is counted using dot-separated SMIRKS components,
+    while reaction arity is counted using expanded stoichiometric coefficients.
+
+    :param reactions: Reactions to match.
+    :type reactions: Iterable[Reaction]
+    :param tpool: Mapping from template ID to SMIRKS string.
+    :type tpool: Mapping[str, str]
+    :param relaxed: Whether to use relaxed arity compatibility.
+    :type relaxed: bool
+    :return: Mapping from reaction string to matching Template objects.
+    :rtype: Dict[str, List[Template]]
+
+    **Example**
+
+    .. code-block:: python
+
+        >>> rxns = [Reaction.parse("2A>>B")]
+        >>> tpool = {
+        ...     "T1": "[C:1].[C:2]>>[C:1][C:2]",
+        ...     "T2": "[C:1]>>[C:1]",
+        ... }
+        >>> matches = rxn2temp(rxns, tpool, relaxed=True)
+        >>> [tmpl.tid for tmpl in matches["2A>>B"]]
+        ['T1']
     """
-    # Parse templates once
-    templates = [Template.from_smirks(tid, smirks) for tid, smirks in tpool.items()]
+    rxn_objs = [
+        Reaction.parse(rxn) if isinstance(rxn, str) else rxn
+        for rxn in reactions
+    ]
+
+    templates = [
+        Template.from_smirks(tid, smirks)
+        for tid, smirks in tpool.items()
+    ]
 
     if not relaxed:
-        # ----- Old / strict method -----
-        # Index: (n_L(τ), n_R(τ)) -> [Template]
         arity_index: Dict[Tuple[int, int], List[Template]] = defaultdict(list)
+
         for tmpl in templates:
             arity_index[tmpl.arity].append(tmpl)
 
-        mapping: Dict[Reaction, List[str]] = {}
-        for rxn in reactions:
-            mapping[rxn] = arity_index.get(rxn.arity, [])
+        return {
+            rxn.rxn_str: list(arity_index.get(rxn.arity, []))
+            for rxn in rxn_objs
+        }
 
-        return mapping
-
-    # ----- Relaxed method -----
-    # Index by RHS arity since n_R must match exactly
     rhs_index: Dict[int, List[Template]] = defaultdict(list)
+
     for tmpl in templates:
         rhs_index[tmpl.n_products].append(tmpl)
 
-    mapping: Dict[Reaction, List[str]] = {}
-    for rxn in reactions:
+    mapping: Dict[str, List[Template]] = {}
+
+    for rxn in rxn_objs:
         n_l, n_r = rxn.arity
         candidates = rhs_index.get(n_r, [])
-        mapping[rxn] = [t for t in candidates if t.n_reactants >= n_l]
+
+        mapping[rxn.rxn_str] = [
+            tmpl
+            for tmpl in candidates
+            if tmpl.n_reactants >= n_l
+        ]
 
     return mapping
