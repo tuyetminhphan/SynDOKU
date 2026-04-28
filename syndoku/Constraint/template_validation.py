@@ -6,7 +6,7 @@ from collections import Counter
 from .base import Constraint
 from ..Chem.reaction import Reaction, ReactionTerm
 from ..Chem.template import Template
-from ..Chem.utils import canonicalize_smiles
+from ..Chem.utils import canonicalize_smiles, standardize_rsmi
 from synkit.Chem.Reaction.standardize import Standardize
 from synkit.Synthesis.Reactor.syn_reactor import SynReactor
 
@@ -207,7 +207,7 @@ class TemplateValidation(Constraint):
             if m.strip()
         )
 
-    def _standardize(self, rsmi: str) -> Tuple[Counter, Counter]:
+    def _rxn_counter(self, rsmi: str) -> Tuple[Counter, Counter]:
         """
         Standardize a reaction string and return canonical molecule multisets.
 
@@ -220,17 +220,8 @@ class TemplateValidation(Constraint):
         :return: Canonical LHS and RHS molecule counters.
         :rtype: Tuple[Counter, Counter]
         """
-        try:
-            std_rsmi = Standardize().fit(
-                rsmi,
-                remove_aam=True,
-                ignore_stereo=True,
-            )
-        except TypeError:
-            std_rsmi = Standardize().fit(rsmi, remove_aam=True)
-
+        std_rsmi = standardize_rsmi(rsmi, remove_aam=True, ignore_stereo=True)
         lhs_str, rhs_str = std_rsmi.split(">>", 1)
-
         return self._side_counter(lhs_str), self._side_counter(rhs_str)
 
     def _equiv(self, exp_rsmi: str, gen_rsmi: str) -> bool:
@@ -244,7 +235,7 @@ class TemplateValidation(Constraint):
         :return: ``True`` if equivalent.
         :rtype: bool
         """
-        lhs_exp, rhs_exp = self._standardize(exp_rsmi)
-        lhs_gen, rhs_gen = self._standardize(gen_rsmi)
+        lhs_exp, rhs_exp = self._rxn_counter(exp_rsmi)
+        lhs_gen, rhs_gen = self._rxn_counter(gen_rsmi)
 
         return lhs_exp == lhs_gen and rhs_exp == rhs_gen

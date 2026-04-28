@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from typing import Dict, Mapping, Optional, Any, List, Tuple, Iterable
 from rdkit import Chem
-from rdkit.Chem import Descriptors, rdMolDescriptors
+from rdkit.Chem import Descriptors
+from collections import Counter
 from functools import lru_cache
 from .formula import HillFormula
 
@@ -690,3 +691,141 @@ def is_concrete(
         False
     """
     return bool(value) and value != unknown_token
+
+
+def standardize_rsmi(
+    rsmi: str,
+    *,
+    remove_aam: bool = True,
+    ignore_stereo: bool = True,
+) -> str:
+    """
+    Standardize a reaction SMILES string using SynKit.
+
+    This function intentionally delegates reaction standardization to
+    ``synkit.Chem.Reaction.standardize.Standardize`` only. Atom-map removal and
+    stereo handling are controlled by SynKit's standardizer.
+
+    :param rsmi: Reaction SMILES string.
+    :type rsmi: str
+    :param remove_aam: Whether to remove atom-mapping numbers.
+    :type remove_aam: bool
+    :param ignore_stereo: Whether to ignore stereochemistry during
+        standardization.
+    :type ignore_stereo: bool
+    :return: Standardized reaction SMILES string.
+    :rtype: str
+
+    **Example**
+
+    .. code-block:: python
+
+        >>> standardize_rsmi("[CH3:1][OH:2]>>[CH2:1]=[O:2]")
+        'CO>>C=O'
+    """
+    from synkit.Chem.Reaction.standardize import Standardize
+
+    rsmi = str(rsmi).strip()
+
+    if not rsmi:
+        return rsmi
+
+    return Standardize().fit(
+        rsmi,
+        remove_aam=remove_aam,
+        ignore_stereo=ignore_stereo,
+    )
+
+
+def extract_rule_smirks(rule: Any) -> str:
+    """
+    Extract a SMIRKS string from a SynDOKU Template-like object.
+
+    :param rule: Template-like object or raw SMIRKS string.
+    :type rule: Any
+    :return: Rule SMIRKS string.
+    :rtype: str
+    :raises TypeError: If no SMIRKS string can be extracted.
+    """
+    if isinstance(rule, str):
+        smirks = rule
+    else:
+        smirks = None
+
+        for attr in ("smirks", "template", "rxn_smarts", "reaction_smarts"):
+            if hasattr(rule, attr):
+                value = getattr(rule, attr)
+                smirks = value() if callable(value) else value
+                break
+
+    if not smirks:
+        raise TypeError(
+            "rule must be a raw SMIRKS string or an object exposing "
+            "a non-empty 'smirks' attribute"
+        )
+
+    return str(smirks).strip()
+
+
+def side_to_tuple(
+    side: str, 
+    remove_hs: bool = True,
+    clear_atom_maps: bool = True,
+    strict: bool = False,
+    ) -> Optional[Tuple[str, ...]]:
+    """
+    Convert one reaction side into a tuple of canonical molecules.
+
+    :param side: Dot-separated reaction side.
+    :type side: str
+    :return: Molecule tuple, or ``None`` if canonicalization fails.
+    :rtype: Optional[Tuple[str, ...]]
+    """
+    # Pre-process to extract and clean individual valid chemical strings
+    parts = [part.strip() for part in str(side).split(".") if part.strip()]
+
+    if not parts:
+        return None
+
+    try:
+        return canonicalize_many(
+            parts,
+            remove_hs=remove_hs,
+            clear_atom_maps=clear_atom_maps,
+            strict=strict
+        )
+    except Exception:
+        return None
+
+
+def side_counter(
+    side: str, 
+    remove_hs: bool = True,
+    clear_atom_maps: bool = True,
+    strict: bool = False,
+    ) -> Counter:
+    """
+    Convert one side of a reaction SMILES into a canonical molecule multiset.
+
+    :param side: Dot-separated reaction side string.
+    :type side: str
+    :return: Canonical molecule counter.
+    :rtype: Counter
+    """
+    side_tuple = side_to_tuple(
+            side,
+            remove_hs=remove_hs,
+            clear_atom_maps=clear_atom_maps,
+            strict=strict
+    )
+    return Counter(side_tuple)
+
+
+def side_equiv(
+    a: str, 
+    b: str,
+    # remove_hs: bool = True,
+    # clear_atom_maps: bool = True,
+    # strict: bool = False
+    ):
+    return side_counter(a) == side_counter(b)
