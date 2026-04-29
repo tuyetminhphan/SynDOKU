@@ -11,7 +11,7 @@ from ..Domain.domain_pruner import DomainPruner
 from ..Opt.letter_selector import LetterSelector
 from ..Opt.problem import Problem
 from ..Chem.reaction import Reaction, ReactionTerm
-from ..Chem.template import rxn2temp
+from ..TempConstraint.applicability import rxn2temp
 from ..Constraint.base import Constraint
 
 logger = logging.getLogger("syndoku.backtrack")

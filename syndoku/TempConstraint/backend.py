@@ -1,5 +1,5 @@
 from __future__ import annotations
-
+from abc import ABC, abstractmethod
 from collections import Counter
 import logging
 from typing import Any, Iterable, List, Optional, Sequence, Set, Tuple
@@ -13,6 +13,34 @@ from ..Chem.utils import (
     standardize_rsmi,
     extract_rule_smirks
 )
+
+
+class ReactionBackend(ABC):
+    """
+    Backend interface for SynReactor-like rule execution.
+    """
+
+    @abstractmethod
+    def apply(
+        self,
+        rule: Any,
+        reactants: Sequence[str],
+        direction: str = "forward",
+    ) -> Set[Tuple[str, ...]]:
+        """
+        Apply one concrete rule/template to concrete input molecules.
+
+        :param rule: Template-like object or raw SMIRKS string.
+        :type rule: Any
+        :param reactants: Input molecule SMILES strings.
+        :type reactants: Sequence[str]
+        :param direction: Reaction direction, either ``"forward"`` or
+            ``"reverse"``. Aliases ``"backward"`` and ``"inverse"`` are also
+            accepted.
+        :type direction: str
+        :return: Candidate generated molecule tuples.
+        :rtype: Set[Tuple[str, ...]]
+        """
 
 
 class SynReactorBackend:
