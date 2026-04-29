@@ -48,31 +48,37 @@ class DomainPruner:
     that depend on unresolved unknown species.
     """
 
-    def __init__(
-        self,
-        mass_pruning: bool = True,
-        mass_decimals: int = 2,
-        formula_balance_pruning: bool = False,
-        max_formula_sums: int = 200_000,
-    ) -> None:
-        """
-        Initialize the pruner.
+def __init__(
+    self,
+    mass_pruning: bool = True,
+    mass_decimals: int = 2,
+    formula_balance_pruning: bool = False,
+    split_merge_pruning: bool = True,
+    max_formula_sums: int = 200_000,
+) -> None:
+    """
+    Initialize the pruner.
 
-        :param mass_pruning: Whether to enable mass-based propagation.
-        :type mass_pruning: bool
-        :param mass_decimals: Decimal precision used for quantized mass pruning.
-        :type mass_decimals: int
-        :param formula_balance_pruning: Whether to enable general atom-balance
-            formula pruning before pattern and mass pruning.
-        :type formula_balance_pruning: bool
-        :param max_formula_sums: Maximum number of possible formula sums to build
-            for one reaction side before skipping conservatively.
-        :type max_formula_sums: int
-        """
-        self.mass_pruning = bool(mass_pruning)
-        self.mass_scale = int(10 ** int(mass_decimals))
-        self.formula_balance_pruning = bool(formula_balance_pruning)
-        self.max_formula_sums = int(max_formula_sums)
+    :param mass_pruning: Whether to enable mass-based propagation.
+    :type mass_pruning: bool
+    :param mass_decimals: Decimal precision used for quantized mass pruning.
+    :type mass_decimals: int
+    :param formula_balance_pruning: Whether to enable general atom-balance
+        formula pruning after isomer/oligomer pruning.
+    :type formula_balance_pruning: bool
+    :param split_merge_pruning: Whether to enable explicit split/merge pattern
+        pruning.
+    :type split_merge_pruning: bool
+    :param max_formula_sums: Maximum number of possible formula sums to build
+        for one reaction side before skipping conservatively.
+    :type max_formula_sums: int
+    """
+    self.mass_pruning = bool(mass_pruning)
+    self.mass_scale = int(10 ** int(mass_decimals))
+    self.formula_balance_pruning = bool(formula_balance_pruning)
+    self.split_merge_pruning = bool(split_merge_pruning)
+    self.max_formula_sums = int(max_formula_sums)
+    
 
     @staticmethod
     def _build_indexes(
