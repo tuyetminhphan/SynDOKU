@@ -353,11 +353,15 @@ class ExhaustiveFormulaPruner:
     Exhaustive formula-balance pruning for one reaction.
 
     This pruner does not require a detected pattern. It checks the necessary
-    condition:
+    atom-balance condition:
 
     .. math::
 
         \\sum_i c_i F(L_i) = \\sum_j c_j F(R_j)
+
+    The implementation enumerates possible formula sums on each reaction side
+    up to ``max_side_formula_sums``. If the number of sums becomes too large,
+    pruning is skipped conservatively.
 
     It is intended to run after cheaper isomer/oligomer pruning and before
     optional split/merge pruning.
