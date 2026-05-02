@@ -3,13 +3,13 @@ from __future__ import annotations
 import logging
 import networkx as nx
 from dataclasses import dataclass, field
-from typing import Dict, Tuple, Iterable, Optional, FrozenSet, Any, List, Set
+from typing import Dict, Tuple, Iterable, Optional, FrozenSet, Any, Set
 
 from ..Chem.formula import HillFormula
 from ..Chem.reaction import Reaction, ReactionNetwork
 from ..Chem.pool import FormulaPool, StructurePool
-from ..PartialOrder.mass_relations import MassRelationGraph
-from ..PartialOrder.partial_order import MassPoset
+from ..PartialOrder.mass_relations import MassRelationBuilder, MassPoset
+
 
 logger = logging.getLogger("syndoku.problem")
 
@@ -253,8 +253,8 @@ class Problem:
         mass_poset: Optional[MassPoset] = None
         if build_mass_poset:
             logger.info("Building mass poset from reactions")
-            rel = MassRelationGraph.from_reactions(rxns)
-            mass_poset = rel.to_hasse()
+            rel = MassRelationBuilder.from_reactions(rxns)
+            mass_poset = rel.to_poset(return_graph=False, use_fallback_transitive_reduction=False)
             logger.debug("Mass poset constructed")
         else:
             logger.info("Mass poset construction disabled")
@@ -419,7 +419,7 @@ class Problem:
         sub_poset = None
         if rebuild_mass_poset and sub_rxns:
             try:
-                rel = MassRelationGraph.from_reactions(sub_rxns)
+                rel = MassRelationBuilder.from_reactions(sub_rxns)
                 sub_poset = rel.to_hasse()
             except Exception as e:
                 logger.warning("induced_subproblem: mass_poset rebuild failed: %r", e)

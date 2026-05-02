@@ -376,7 +376,7 @@ class DomainPruner:
                     dom.add_candidates(sletter, [unknown_token])
 
         working = dom.as_dict()
-        candidate_formula = problem.formulas
+        candidate_formula = problem.fpool
 
         elem_set: Set[str] = set()
         for formula in candidate_formula.values():

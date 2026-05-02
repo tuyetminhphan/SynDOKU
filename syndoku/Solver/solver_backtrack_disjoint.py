@@ -13,7 +13,7 @@ from ..Chem.reaction import Reaction, ReactionTerm
 from ..TempConstraint.applicability import rxn2temp
 from ..Constraint.base import Constraint
 from ..Symmetry import SymmetryBreaking
-from ..Topo.hasse import PartialOrderPruner
+from ..PartialOrder.partial_order_pruner import PartialOrderPruner
 
 logger = logging.getLogger("syndoku.backtrack")
 
