@@ -1,5 +1,5 @@
 from __future__ import annotations
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Mapping, Tuple, List, Optional
 from collections import Counter
 
@@ -7,7 +7,7 @@ from .base import Constraint
 from ..Chem.reaction import Reaction, ReactionTerm
 from ..Chem.template import Template
 from ..Chem.utils import canonicalize_smiles, standardize_rsmi
-from synkit.Chem.Reaction.standardize import Standardize
+from ..Utils.trace import PruningTrace
 from synkit.Synthesis.Reactor.syn_reactor import SynReactor
 
 
@@ -57,12 +57,20 @@ class TemplateValidation(Constraint):
     """
 
     name: str = "TemplateValidation"
+    last_traces: List[PruningTrace] = field(
+        default_factory=list,
+        compare=False,
+        repr=False,
+    )
 
     def check(
         self,
         reaction: Reaction,
         assignment: Mapping[str, str],
         rxn2temp: Mapping[Reaction, List[Template]],
+        *,
+        traces: bool = False,
+        depth: Optional[int] = None,
         **kwargs,
     ) -> bool:
         """
@@ -75,19 +83,62 @@ class TemplateValidation(Constraint):
         :type assignment: Mapping[str, str]
         :param rxn2temp: Mapping from ``Reaction.rxn_str`` to candidate Templates.
         :type rxn2temp: Mapping[str, List[Template]]
+        :param traces: Whether to record pruning trace events.
+        :type traces: bool
+        :param depth: Optional search depth for trace events.
+        :type depth: Optional[int]
         :param kwargs: Additional options passed to SynReactor.
         :type kwargs: Any
         :return: ``True`` if the reaction is valid or not fully assigned.
         :rtype: bool
         """
+        if traces:
+            self.last_traces.clear()
+
         # If any letter in the reaction is unassigned -> non-restrictive
         # (guard in case caller passes partial assignments)
         for term in (*reaction.lhs, *reaction.rhs):
             if term.letter not in assignment:
+                if traces:
+                    self.last_traces.append(
+                        PruningTrace.exact(
+                            event="template_validation_skipped",
+                            reaction=reaction,
+                            constraint=self.name,
+                            assignment={
+                                str(letter): str(value)
+                                for letter, value in assignment.items()
+                            },
+                            result=True,
+                            depth=depth,
+                            reason="reaction is not fully assigned",
+                            meta={
+                                "missing_letter": str(term.letter),
+                            },
+                        )
+                    )
                 return True
 
         templates = rxn2temp.get(reaction.rxn_str, [])
         if not templates:
+            if traces:
+                self.last_traces.append(
+                    PruningTrace.exact(
+                        event="template_validation_failed",
+                        reaction=reaction,
+                        constraint=self.name,
+                        assignment={
+                            str(letter): str(value)
+                            for letter, value in assignment.items()
+                        },
+                        result=False,
+                        depth=depth,
+                        reason="no candidate templates for reaction",
+                        meta={
+                            "template_count": 0,
+                        },
+                    )
+                )
             return False
 
         exp_rsmi = self._exp_rsmi(reaction, assignment)
@@ -110,17 +161,74 @@ class TemplateValidation(Constraint):
                 dict(base_kwargs, explicit_h=False, implicit_temp=True, **kwargs),
             ]
 
+        checked_templates = 0
+        checked_reactions = 0
+
         for tmpl in templates:
             smirks = self._template_smirks(tmpl)
             if smirks is None:
                 continue
+
+            checked_templates += 1
+
             for synreactor_kwargs in configs:
                 reactor = SynReactor(
                     substrate=lhs_substrate, template=smirks, **synreactor_kwargs
                 )
+
                 for rsmi in reactor.smarts_list:
+                    checked_reactions += 1
+
                     if self._equiv(exp_rsmi, rsmi):
+                        if traces:
+                            self.last_traces.append(
+                                PruningTrace.exact(
+                                    event="template_validation_passed",
+                                    reaction=reaction,
+                                    constraint=self.name,
+                                    assignment={
+                                        str(letter): str(value)
+                                        for letter, value in assignment.items()
+                                    },
+                                    result=True,
+                                    depth=depth,
+                                    reason=None,
+                                    meta={
+                                        "expected_rsmi": exp_rsmi,
+                                        "matched_rsmi": rsmi,
+                                        "matched_template": getattr(
+                                            tmpl,
+                                            "tid",
+                                            str(tmpl),
+                                        ),
+                                        "checked_templates": checked_templates,
+                                        "checked_reactions": checked_reactions,
+                                    },
+                                )
+                            )
                         return True
+
+        if traces:
+            self.last_traces.append(
+                PruningTrace.exact(
+                    event="template_validation_failed",
+                    reaction=reaction,
+                    constraint=self.name,
+                    assignment={
+                        str(letter): str(value)
+                        for letter, value in assignment.items()
+                    },
+                    result=False,
+                    depth=depth,
+                    reason="no generated reaction matched expected reaction",
+                    meta={
+                        "expected_rsmi": exp_rsmi,
+                        "template_count": len(templates),
+                        "checked_templates": checked_templates,
+                        "checked_reactions": checked_reactions,
+                    },
+                )
+            )
 
         return False
 

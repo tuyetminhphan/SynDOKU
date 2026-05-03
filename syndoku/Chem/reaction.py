@@ -227,6 +227,7 @@ class Reaction:
             >>> rxn.rhs_expanded
             ['C', 'C']
         """
+        return self._expand_side(self.rhs)
 
     def side(self, side: str) -> Tuple[ReactionTerm, ...]:
         """

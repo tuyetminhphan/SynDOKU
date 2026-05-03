@@ -8,11 +8,12 @@ from ..Opt.problem import Problem
 
 from ..Chem.reaction import Reaction, ReactionNetwork
 from ..Chem.formula import HillFormula
-from ..Chem.template import Template, rxn2temp
+from ..Chem.template import Template
+from ..TempConstraint.applicability import rxn2temp
 
 from ..Constraint.atom_balance import AtomBalance
 from ..Constraint.dbe_identity import DBEIdentity
-from ..Constraint.template_match import TemplateMatch
+from ..Constraint.template_validation import TemplateValidation
 
 
 def formula_assignment_from_abstract(
@@ -159,9 +160,9 @@ def check_template_match_abstract(
     )
 
     if map_rxn2temp is None:
-        map_rxn2temp = rxn2temp(prob.reactions, prob.tpool)
+        map_rxn2temp = rxn2temp(prob.reactions, prob.tpool, relaxed=True)
 
-    tm = TemplateMatch()
+    tm = TemplateValidation()
     tm_kwargs = dict(kwargs)
     if explicit_h is not None:
         tm_kwargs["explicit_h"] = explicit_h
@@ -173,7 +174,7 @@ def check_template_match_abstract(
     not_pass: List[str] = []
 
     for rxn in prob.reactions:
-        templates = map_rxn2temp.get(rxn, [])
+        templates = map_rxn2temp.get(rxn.rxn_str, "")
         key = _rxn_to_rsmi_from_ground_truth(rxn, gt) if return_rsmi else rxn
 
         if not templates:

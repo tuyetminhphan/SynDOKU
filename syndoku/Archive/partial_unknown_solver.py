@@ -1,14 +1,15 @@
 from __future__ import annotations
 
 import logging
-from collections import Counter, deque
-from dataclasses import dataclass, field
 from time import perf_counter
-from typing import Any, Deque, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from .solver import SolveResult
+from .partial_unknown_certificate import PartialUnknownCertificate
+from .partial_unknown_formula_cache import CandidateFormulaCache, ProblemFPoolView
+from .partial_unknown_options import PartialUnknownOptions
 from .partial_unknown_pruner import RuleSupportPruner
-from ..Chem.formula import HillFormula
+from .partial_unknown_state import PartialUnknownState
 from ..Chem.reaction import Reaction
 from ..Chem.utils import formulas_equal
 from ..Constraint.base import Constraint
@@ -24,501 +25,6 @@ from ..TempConstraint.backend import ReactionBackend
 from ..Utils.trace import PruningTrace
 
 logger = logging.getLogger("syndoku.partial_unknown.solver")
-
-
-@dataclass(frozen=True)
-class PartialUnknownOptions:
-    """
-    Options for :class:`PartialUnknownSolver`.
-
-    The defaults are conservative for generated-value solving. Domain-level
-    template-support pruning and domain-level poset pruning stay disabled or
-    safe unless explicitly requested.
-
-    :param max_solutions: Maximum number of solutions to return.
-    :type max_solutions: int
-    :param max_states: Maximum number of search states to explore.
-    :type max_states: int
-    :param allow_reuse: Whether different letters may share the same candidate.
-    :type allow_reuse: bool
-    :param require_all_pool_used: Whether every original pool candidate must be
-        used in a complete solution.
-    :type require_all_pool_used: bool
-    :param prune_pool_coverage: Whether to reject states that cannot cover the
-        required original pool.
-    :type prune_pool_coverage: bool
-    :param allow_generated: Whether template-generated structures outside the
-        original pool may be added to domains.
-    :type allow_generated: bool
-    :param allow_partial_solutions: Whether unresolved labels may be emitted as
-        ``unknown_token``.
-    :type allow_partial_solutions: bool
-    :param allow_rule_gaps: Whether unsupported complete-side applications may
-        create unknown outputs instead of immediate contradictions.
-    :type allow_rule_gaps: bool
-    :param stop_when_frontier_exhausted: Whether partial search should stop when
-        no remaining letter can activate a template frontier.
-    :type stop_when_frontier_exhausted: bool
-    :param unknown_token: Token used for unresolved labels.
-    :type unknown_token: str
-    :param keep_traces: Whether to keep human-readable and structured traces.
-    :type keep_traces: bool
-    :param use_domain_pruning: Whether to use :class:`DomainPruner`.
-    :type use_domain_pruning: bool
-    :param domain_pruning_max_iters: Maximum initial domain-pruning rounds.
-    :type domain_pruning_max_iters: int
-    :param domain_pruning_incremental_max_iters: Maximum incremental pruning
-        rounds after a domain/assignment revision. A value of ``1`` gives an
-        incremental scheduler: each revision receives one cheap pruning pass.
-    :type domain_pruning_incremental_max_iters: int
-    :param formula_balance_pruning: Whether exhaustive formula-balance pruning is
-        enabled inside :class:`DomainPruner`.
-    :type formula_balance_pruning: bool
-    :param max_formula_sums: Maximum formula sums for exhaustive formula pruning.
-    :type max_formula_sums: int
-    :param use_mass_pruning: Whether mass pruning is enabled in
-        :class:`DomainPruner`.
-    :type use_mass_pruning: bool
-    :param mass_decimals: Decimal precision for mass quantization.
-    :type mass_decimals: int
-    :param use_poset_pruning: Whether partial-order pruning/validation is used.
-    :type use_poset_pruning: bool
-    :param partial_order_mode: One of ``"safe"``, ``"domain"``, or ``"off"``.
-    :type partial_order_mode: str
-    :param use_rule_support_pruning: Whether to use closed-domain template
-        support pruning.
-    :type use_rule_support_pruning: bool
-    :param rule_support_pruning_mode: One of ``"auto"``, ``"off"``, or
-        ``"domain"``.
-    :type rule_support_pruning_mode: str
-    :param closed_pool_mode: One of ``"auto"``, ``"off"``, or ``"on"``.
-    :type closed_pool_mode: str
-    :param relaxed_templates: Whether to use relaxed template arity matching.
-    :type relaxed_templates: bool
-    :param invert_template: Whether template reverse execution is allowed.
-    :type invert_template: bool
-    :param map_backwards: Whether explicit inverse templates may map RHS to LHS.
-    :type map_backwards: bool
-
-    **Example**
-
-    .. code-block:: python
-
-        >>> opts = PartialUnknownOptions(max_solutions=1)
-        >>> opts.allow_partial_solutions
-        True
-    """
-
-    max_solutions: int = 100
-    max_states: int = 100_000
-
-    allow_reuse: bool = False
-    require_all_pool_used: bool = False
-    prune_pool_coverage: bool = True
-
-    allow_generated: bool = True
-    allow_partial_solutions: bool = True
-    allow_rule_gaps: bool = True
-    stop_when_frontier_exhausted: bool = True
-    unknown_token: str = "__UNKNOWN__"
-
-    auto_assign_singletons: bool = True
-    keep_traces: bool = False
-    trace_preview_limit: int = 10
-
-    use_domain_pruning: bool = True
-    domain_pruning_max_iters: int = 5
-    domain_pruning_incremental_max_iters: int = 1
-    formula_balance_pruning: bool = False
-    max_formula_sums: int = 200_000
-    use_mass_pruning: bool = True
-    mass_decimals: int = 5
-
-    use_poset_pruning: bool = True
-    partial_order_mode: str = "safe"
-    poset_max_iters: int = 3
-
-    use_rule_support_pruning: bool = False
-    rule_support_pruning_mode: str = "auto"
-    closed_pool_mode: str = "auto"
-    max_rule_support_domain_product: int = 20_000
-    rule_support_formula_prefilter: bool = True
-
-    relaxed_templates: bool = True
-    invert_template: bool = True
-    map_backwards: bool = False
-    allow_output_permutations: bool = True
-    max_generated_tuples_per_application: int = 200
-    enforce_forward_validation: bool = True
-    check_formula_balance: bool = True
-
-    use_symmetry: bool = True
-    use_symmetry_no_good: bool = True
-    use_symmetry_dominance: bool = True
-    use_symmetry_lex_leader: bool = True
-    symmetry_require_equal_init_domains: bool = True
-
-    use_frequency: bool = True
-    branch_variable_width: int = 2
-    branch_only_frontier_letters: bool = False
-    include_constrained_letters_in_frontier: bool = True
-
-    max_certificate_events: int = 10_000
-
-
-@dataclass
-class CertificateEvent:
-    """
-    One diagnostic event stored in :class:`PartialUnknownCertificate`.
-
-    :param kind: Event category.
-    :type kind: str
-    :param message: Human-readable event message.
-    :type message: str
-    :param payload: Structured event payload.
-    :type payload: Dict[str, Any]
-    """
-
-    kind: str
-    message: str
-    payload: Dict[str, Any] = field(default_factory=dict)
-
-    def to_dict(self) -> Dict[str, Any]:
-        """
-        Convert the event to a JSON-friendly dictionary.
-
-        :return: Serializable event dictionary.
-        :rtype: Dict[str, Any]
-        """
-        return {"kind": self.kind, "message": self.message, **self.payload}
-
-
-@dataclass
-class PartialUnknownCertificate:
-    """
-    Lightweight certificate-style diagnostics for partial-unknown solving.
-
-    The certificate mirrors the role of PartialUnk's certificate object but uses
-    simple dictionaries and :class:`PruningTrace` objects so it fits SynDOKU's
-    current code style.
-
-    :param max_events: Maximum number of detailed events to retain.
-    :type max_events: int
-    :param events: Stored diagnostic events.
-    :type events: List[CertificateEvent]
-    :param event_counts: Event counts by kind.
-    :type event_counts: Counter[str]
-    :param finalized: Whether :meth:`finalize` has been called.
-    :type finalized: bool
-    """
-
-    max_events: int = 10_000
-    events: List[CertificateEvent] = field(default_factory=list)
-    event_counts: Counter[str] = field(default_factory=Counter)
-    finalized: bool = False
-
-    def add(self, kind: str, message: str, **payload: Any) -> None:
-        """
-        Add a diagnostic event.
-
-        :param kind: Event category.
-        :type kind: str
-        :param message: Human-readable event message.
-        :type message: str
-        :param payload: Structured event payload.
-        :type payload: Any
-        :return: None.
-        :rtype: None
-        """
-        skind = str(kind)
-        self.event_counts[skind] += 1
-        if len(self.events) < self.max_events:
-            self.events.append(CertificateEvent(skind, str(message), dict(payload)))
-
-    def add_trace(self, trace: PruningTrace, message: str = "pruning trace") -> None:
-        """
-        Add a :class:`PruningTrace` as a certificate event.
-
-        :param trace: Trace object to store.
-        :type trace: PruningTrace
-        :param message: Human-readable message.
-        :type message: str
-        :return: None.
-        :rtype: None
-        """
-        payload = trace.to_dict()
-        kind = str(payload.get("kind", "trace"))
-        event = str(payload.get("event", "trace"))
-        self.add(f"{kind}:{event}", message, trace=payload)
-
-    def finalize(self, status: str, reason: str, **payload: Any) -> None:
-        """
-        Store a final status event.
-
-        :param status: Final status label.
-        :type status: str
-        :param reason: Final reason label.
-        :type reason: str
-        :param payload: Additional final metadata.
-        :type payload: Any
-        :return: None.
-        :rtype: None
-        """
-        if self.finalized:
-            return
-        self.finalized = True
-        self.add("final", "solve finished", status=status, reason=reason, **payload)
-
-    def to_dict(self) -> Dict[str, Any]:
-        """
-        Convert the certificate to a JSON-friendly dictionary.
-
-        :return: Serializable certificate dictionary.
-        :rtype: Dict[str, Any]
-        """
-        return {
-            "event_counts": dict(self.event_counts),
-            "events": [event.to_dict() for event in self.events],
-            "truncated": sum(self.event_counts.values()) > len(self.events),
-            "max_events": self.max_events,
-            "finalized": self.finalized,
-        }
-
-
-class CandidateFormulaCache:
-    """
-    Formula cache for original and generated candidates.
-
-    Original candidates are read from ``problem.fpool``. Generated candidates are
-    interpreted as SMILES and converted once with :meth:`HillFormula.from_smiles`.
-    The merged mapping is exposed to formula, mass, and poset pruners through a
-    lightweight problem view.
-
-    :param base_fpool: Original candidate formula mapping.
-    :type base_fpool: Mapping[str, Any]
-    :param unknown_token: Token used for unknown assignments.
-    :type unknown_token: str
-
-    **Example**
-
-    .. code-block:: python
-
-        >>> cache = CandidateFormulaCache({"H2": HillFormula.parse("H2")})
-        >>> cache.get("H2") is not None
-        True
-    """
-
-    def __init__(
-        self,
-        base_fpool: Mapping[str, Any],
-        *,
-        unknown_token: str = "__UNKNOWN__",
-    ) -> None:
-        self.base_fpool: Dict[str, Any] = {str(k): v for k, v in base_fpool.items()}
-        self.generated_fpool: Dict[str, Any] = {}
-        self.unknown_token = str(unknown_token)
-        self.hits = 0
-        self.misses = 0
-        self.failures = 0
-
-    def mapping(self) -> Dict[str, Any]:
-        """
-        Return a merged formula mapping.
-
-        :return: Mapping containing original and generated formulas.
-        :rtype: Dict[str, Any]
-        """
-        out = dict(self.base_fpool)
-        out.update(self.generated_fpool)
-        return out
-
-    def get(self, value: str) -> Optional[Any]:
-        """
-        Look up a formula without trying to create one.
-
-        :param value: Candidate ID.
-        :type value: str
-        :return: Formula-like object or ``None``.
-        :rtype: Optional[Any]
-        """
-        key = str(value)
-        if key in self.base_fpool:
-            self.hits += 1
-            return self.base_fpool[key]
-        if key in self.generated_fpool:
-            self.hits += 1
-            return self.generated_fpool[key]
-        self.misses += 1
-        return None
-
-    def ensure(self, value: str) -> Optional[Any]:
-        """
-        Ensure that a candidate has a cached formula if possible.
-
-        :param value: Candidate ID or generated SMILES.
-        :type value: str
-        :return: Formula-like object or ``None`` if formula creation failed.
-        :rtype: Optional[Any]
-        """
-        key = str(value)
-        if key == self.unknown_token:
-            return None
-        existing = self.get(key)
-        if existing is not None:
-            return existing
-        try:
-            formula = HillFormula.from_smiles(key)
-        except Exception:
-            self.failures += 1
-            logger.debug("could not compute formula for generated candidate %s", key, exc_info=True)
-            return None
-        self.generated_fpool[key] = formula
-        return formula
-
-
-@dataclass
-class PartialUnknownState:
-    """
-    Mutable search state for partial-unknown solving.
-
-    :param assignment: Current letter-to-candidate assignment.
-    :type assignment: Dict[str, str]
-    :param domains: Current domains as sets.
-    :type domains: Dict[str, Set[str]]
-    :param constraints: Active generated tuple constraints.
-    :type constraints: List[TupleConstraint]
-    :param rule_support: Template labels supporting each reaction.
-    :type rule_support: Dict[str, Set[str]]
-    :param generated_by: Provenance labels for generated candidates.
-    :type generated_by: Dict[str, Set[str]]
-    :param rule_gaps: Complete-side applications that could not be supported.
-    :type rule_gaps: Set[Tuple[str, str, Tuple[str, ...]]]
-    :param trace: Human-readable branch trace.
-    :type trace: List[str]
-    :param frontier_queue: Queue of reaction sides to revisit.
-    :type frontier_queue: Deque[Tuple[str, str]]
-    :param queued_frontier: Set of queued reaction-side keys.
-    :type queued_frontier: Set[Tuple[str, str]]
-    :param applied_apps: Complete-side applications already processed.
-    :type applied_apps: Set[Tuple[str, str, Tuple[str, ...]]]
-    :param dirty_letters: Letters whose assignment/domain changed since the
-        last stable propagation point.
-    :type dirty_letters: Set[str]
-    :param revision: Monotone revision counter incremented on domain changes.
-    :type revision: int
-    :param domain_prune_revision: Last revision seen by domain pruning.
-    :type domain_prune_revision: int
-    :param rule_support_revision: Last revision seen by rule-support pruning.
-    :type rule_support_revision: int
-    :param poset_revision: Last revision seen by poset pruning.
-    :type poset_revision: int
-    """
-
-    assignment: Dict[str, str]
-    domains: Dict[str, Set[str]]
-    constraints: List[TupleConstraint] = field(default_factory=list)
-    rule_support: Dict[str, Set[str]] = field(default_factory=dict)
-    generated_by: Dict[str, Set[str]] = field(default_factory=dict)
-    rule_gaps: Set[Tuple[str, str, Tuple[str, ...]]] = field(default_factory=set)
-    trace: List[str] = field(default_factory=list)
-    frontier_queue: Deque[Tuple[str, str]] = field(default_factory=deque)
-    queued_frontier: Set[Tuple[str, str]] = field(default_factory=set)
-    applied_apps: Set[Tuple[str, str, Tuple[str, ...]]] = field(default_factory=set)
-    dirty_letters: Set[str] = field(default_factory=set)
-    revision: int = 0
-    domain_prune_revision: int = -1
-    rule_support_revision: int = -1
-    poset_revision: int = -1
-
-    def clone(self) -> "PartialUnknownState":
-        """
-        Return a deep-enough copy for branching.
-
-        :return: Cloned state.
-        :rtype: PartialUnknownState
-        """
-        return PartialUnknownState(
-            assignment=dict(self.assignment),
-            domains={letter: set(values) for letter, values in self.domains.items()},
-            constraints=[
-                TupleConstraint(c.name, c.letters, set(c.tuples), c.provenance)
-                for c in self.constraints
-            ],
-            rule_support={k: set(v) for k, v in self.rule_support.items()},
-            generated_by={k: set(v) for k, v in self.generated_by.items()},
-            rule_gaps=set(self.rule_gaps),
-            trace=list(self.trace),
-            frontier_queue=deque(self.frontier_queue),
-            queued_frontier=set(self.queued_frontier),
-            applied_apps=set(self.applied_apps),
-            dirty_letters=set(self.dirty_letters),
-            revision=int(self.revision),
-            domain_prune_revision=int(self.domain_prune_revision),
-            rule_support_revision=int(self.rule_support_revision),
-            poset_revision=int(self.poset_revision),
-        )
-
-
-class _ProblemFPoolView:
-    """
-    Lightweight problem view with an extended ``fpool``.
-
-    :param problem: Original SynDOKU problem.
-    :type problem: Problem
-    :param fpool: Candidate formula mapping to expose to pruners.
-    :type fpool: Mapping[str, Any]
-    :param allow_unknown: Whether to append the unknown token in domains.
-    :type allow_unknown: bool
-    :param unknown_token: Token used for unknown assignments.
-    :type unknown_token: str
-    """
-
-    def __init__(
-        self,
-        problem: Problem,
-        fpool: Mapping[str, Any],
-        *,
-        allow_unknown: bool,
-        unknown_token: str,
-    ) -> None:
-        self._problem = problem
-        self.fpool: Dict[str, Any] = {str(k): v for k, v in fpool.items()}
-        self.allow_unknown = bool(allow_unknown)
-        self.unknown_token = str(unknown_token)
-
-    def __getattr__(self, name: str) -> Any:
-        """
-        Forward missing attributes to the wrapped problem.
-
-        :param name: Attribute name.
-        :type name: str
-        :return: Attribute value from the wrapped problem.
-        :rtype: Any
-        """
-        return getattr(self._problem, name)
-
-    def domain(self) -> Domain:
-        """
-        Build a full domain over the extended ``fpool``.
-
-        :return: Domain containing all current candidate IDs for every letter.
-        :rtype: Domain
-        """
-        values = list(self.fpool.keys())
-        if self.allow_unknown and self.unknown_token not in values:
-            values.append(self.unknown_token)
-        return Domain.from_mapping({str(L): values for L in self._problem.letters})
-
-    def domain_from_mapping(self, mapping: Mapping[str, Iterable[str]]) -> Domain:
-        """
-        Build a :class:`Domain` from an explicit mapping.
-
-        :param mapping: Letter-to-candidates mapping.
-        :type mapping: Mapping[str, Iterable[str]]
-        :return: Domain instance.
-        :rtype: Domain
-        """
-        return Domain.from_mapping(mapping)
 
 
 class PartialUnknownSolver:
@@ -593,7 +99,7 @@ class PartialUnknownSolver:
             self.template_index = TemplateUseIndex(
                 self.problem.reactions,
                 self.problem.tpool,
-                relaxed=self.options.relaxed_templates,
+                relaxed=self._template_matching_relaxed(),
                 invert_template=self.options.invert_template,
                 map_backwards=self.options.map_backwards,
             )
@@ -610,6 +116,7 @@ class PartialUnknownSolver:
                 preserve_unknown=True,
                 formula_prefilter=self.options.rule_support_formula_prefilter,
                 unknown_token=self.unknown_token,
+                template_arity_mode=self.options.template_arity_mode,
             )
 
         self.symmetry: Optional[SymmetryBreaking] = None
@@ -659,6 +166,7 @@ class PartialUnknownSolver:
             reaction_count=len(self.problem.reactions),
             pool_size=len(self.pool_set),
             template_count=len(self.problem.tpool),
+            template_arity_mode=self.options.template_arity_mode,
         )
 
         domains = self._initial_domains()
@@ -722,14 +230,14 @@ class PartialUnknownSolver:
                 for letter in set(self._expanded_side_letters(reaction, side)):
                     self._frontier_by_letter.setdefault(letter, set()).add(key)
 
-    def _problem_view(self) -> _ProblemFPoolView:
+    def _problem_view(self) -> ProblemFPoolView:
         """
         Return a problem view whose ``fpool`` includes generated candidates.
 
         :return: Problem-like object exposing the current dynamic ``fpool``.
-        :rtype: _ProblemFPoolView
+        :rtype: ProblemFPoolView
         """
-        return _ProblemFPoolView(
+        return ProblemFPoolView(
             self.problem,
             self.formula_cache.mapping(),
             allow_unknown=(
@@ -810,7 +318,7 @@ class PartialUnknownSolver:
         :return: None.
         :rtype: None
         """
-        if not self.options.use_symmetry:
+        if not self._symmetry_enabled():
             return
         if not getattr(self.problem, "symmetry_orbits", None):
             return
@@ -1010,7 +518,7 @@ class PartialUnknownSolver:
                     return False
                 progress = progress or changed
 
-            if self.options.use_poset_pruning and self.poset_pruner is not None:
+            if self.options.partial_order_mode != "off" and self.poset_pruner is not None:
                 ok, changed = self._enforce_poset(state, depth=depth)
                 if not ok:
                     return False
@@ -1940,7 +1448,7 @@ class PartialUnknownSolver:
                 self.certificate.add("final_reuse_failed", "duplicate candidate in final assignment", depth=depth)
                 return False
 
-        if self.poset_pruner is not None and self.options.use_poset_pruning:
+        if self.poset_pruner is not None and self.options.partial_order_mode != "off":
             result = self.poset_pruner.validate_assigned(
                 self._problem_view(),
                 state.assignment,
@@ -2363,6 +1871,41 @@ class PartialUnknownSolver:
             return False
         return all(any(mol in state.domains[L] for L in unassigned) for mol in missing_pool)
 
+    def _template_matching_relaxed(self) -> bool:
+        """
+        Return whether template matching should use relaxed arity indexing.
+
+        ``"exact"`` maps to strict arity equality.
+        ``"relaxed_intramolecular"`` maps to relaxed input/output arity
+        indexing, while generated outputs are still required to match the
+        abstract reaction side exactly.
+
+        :return: Whether relaxed template indexing is enabled.
+        :rtype: bool
+        """
+        mode = self.options.template_arity_mode
+        if mode == "exact":
+            return False
+        if mode == "relaxed_intramolecular":
+            return True
+        raise ValueError(
+            "template_arity_mode must be one of: 'exact', "
+            "'relaxed_intramolecular'"
+        )
+
+    def _symmetry_enabled(self) -> bool:
+        """
+        Return whether any symmetry-breaking mechanism is active.
+
+        :return: Whether symmetry helpers should be initialized.
+        :rtype: bool
+        """
+        return (
+            bool(self.options.use_symmetry_no_good)
+            or bool(self.options.use_symmetry_dominance)
+            or bool(self.options.use_symmetry_lex_leader)
+        )
+
     def _closed_pool_effective(self) -> bool:
         """
         Return whether closed-pool assumptions should be treated as active.
@@ -2390,8 +1933,6 @@ class PartialUnknownSolver:
         :return: Whether to run :class:`RuleSupportPruner`.
         :rtype: bool
         """
-        if not self.options.use_rule_support_pruning:
-            return False
         mode = self.options.rule_support_pruning_mode
         if mode not in {"auto", "off", "domain"}:
             raise ValueError("rule_support_pruning_mode must be one of: auto, off, domain")
@@ -2411,8 +1952,7 @@ class PartialUnknownSolver:
         :rtype: bool
         """
         return (
-            self.options.use_poset_pruning
-            and self.options.partial_order_mode == "domain"
+            self.options.partial_order_mode == "domain"
             and self.poset_pruner is not None
         )
 
@@ -2500,7 +2040,7 @@ class PartialUnknownSolver:
                     template_map = rxn2temp(
                         self.problem.reactions,
                         self.problem.tpool,
-                        relaxed=self.options.relaxed_templates,
+                        relaxed=self._template_matching_relaxed(),
                     )
                 if not constraint.check(reaction, value_mapping, rxn2temp=template_map):
                     return False
@@ -2631,6 +2171,7 @@ class PartialUnknownSolver:
             "species_count": len(self.problem.letters),
             "reaction_count": len(self.problem.reactions),
             "template_count": len(self.problem.tpool),
+            "template_arity_mode": self.options.template_arity_mode,
             "allow_generated": self.options.allow_generated,
             "allow_partial_solutions": self.options.allow_partial_solutions,
             "allow_rule_gaps": self.options.allow_rule_gaps,

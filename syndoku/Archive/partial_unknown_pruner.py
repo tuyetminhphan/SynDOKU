@@ -44,6 +44,11 @@ class RuleSupportPruner:
     :type formula_prefilter: bool
     :param unknown_token: Token used for unknown assignments.
     :type unknown_token: str
+    :param template_arity_mode: Template arity mode used by the upstream
+        :class:`TemplateUseIndex`. Supported values are ``"exact"`` and
+        ``"relaxed_intramolecular"``. This pruner never slices generated
+        outputs; generated tuples must exactly match the abstract output side.
+    :type template_arity_mode: str
 
     **Example**
 
@@ -63,6 +68,7 @@ class RuleSupportPruner:
         preserve_unknown: bool = True,
         formula_prefilter: bool = True,
         unknown_token: str = "__UNKNOWN__",
+        template_arity_mode: str = "relaxed_intramolecular",
     ) -> None:
         self.template_index = template_index
         self.template_cache = template_cache
@@ -71,6 +77,12 @@ class RuleSupportPruner:
         self.preserve_unknown = bool(preserve_unknown)
         self.formula_prefilter = bool(formula_prefilter)
         self.unknown_token = str(unknown_token)
+        if template_arity_mode not in {"exact", "relaxed_intramolecular"}:
+            raise ValueError(
+                "template_arity_mode must be one of: 'exact', "
+                "'relaxed_intramolecular'"
+            )
+        self.template_arity_mode = str(template_arity_mode)
         self._formula_tuple_cache: Dict[Tuple[int, Tuple[str, ...]], Optional[Tuple[Any, ...]]] = {}
 
     @staticmethod

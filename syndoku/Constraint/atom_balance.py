@@ -1,17 +1,12 @@
 from __future__ import annotations
-from typing import Mapping
+
+from typing import Mapping, Optional, List, Sequence
+
 from .base import Constraint
-from ..Chem.reaction import Reaction
+from ..Chem.reaction import Reaction, ReactionTerm
 from ..Chem.formula import HillFormula
+from ..Utils.trace import PruningTrace
 
-
-def _sum_side(side, assignment) -> dict[str, int]:
-    totals: dict[str, int] = {}
-    for t in side:
-        f = assignment[t.letter]
-        for el, n in f.elements.items():
-            totals[el] = totals.get(el, 0) + t.coeff * n
-    return totals
 
 
 class AtomBalance(Constraint):
@@ -41,9 +36,66 @@ class AtomBalance(Constraint):
 
     name = "AtomBalance"
 
-    def check(self, reaction: Reaction, assignment: Mapping[str, HillFormula]) -> bool:
-        left = _sum_side(reaction.lhs, assignment)
-        right = _sum_side(reaction.rhs, assignment)
+    def __init__(self) -> None:
+        self.last_traces: List[PruningTrace] = []
+
+
+    @staticmethod
+    def _sum_side(side: Sequence[ReactionTerm], assignment: Mapping[str, HillFormula]) -> dict[str, int]:
+        totals: dict[str, int] = {}
+        for t in side:
+            f = assignment[t.letter]
+            for el, n in f.elements.items():
+                totals[el] = totals.get(el, 0) + t.coeff * n
+        return totals
+
+    def check(
+        self,
+        reaction: Reaction,
+        assignment: Mapping[str, HillFormula],
+        *,
+        traces: bool = False,
+        depth: Optional[int] = None,
+    ) -> bool:
+        if traces:
+            self.last_traces = []
+
+        left = self._sum_side(reaction.lhs, assignment)
+        right = self._sum_side(reaction.rhs, assignment)
+
         # ensure identical keys and counts
         keys = set(left) | set(right)
-        return all(left.get(k, 0) == right.get(k, 0) for k in keys)
+        result = all(left.get(k, 0) == right.get(k, 0) for k in keys)
+
+        if traces:
+            imbalance = {
+                k: {
+                    "lhs": left.get(k, 0),
+                    "rhs": right.get(k, 0),
+                    "delta_lhs_minus_rhs": left.get(k, 0) - right.get(k, 0),
+                }
+                for k in sorted(keys)
+                if left.get(k, 0) != right.get(k, 0)
+            }
+
+            self.last_traces.append(
+                PruningTrace.exact(
+                    event="atom_balance_passed" if result else "atom_balance_failed",
+                    reaction=reaction,
+                    constraint=self.name,
+                    assignment={
+                        str(letter): str(formula)
+                        for letter, formula in assignment.items()
+                    },
+                    result=result,
+                    depth=depth,
+                    reason=None if result else "left and right element counts differ",
+                    meta={
+                        "left": left,
+                        "right": right,
+                        "imbalance": imbalance,
+                    },
+                )
+            )
+
+        return result

@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Callable, Dict, Iterable, List, Optional, Tuple
+from typing import Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from .base import Assignment, Candidate, Domains, Letter, Orbit, _default_value_key
 from .orbits import OrbitBucketModel
 from .nogood import SBDSNoGoodStore
 from .dominance import SBDDDominance
+from ..Utils.trace import PruningTrace
 
 
 @dataclass
@@ -25,29 +26,28 @@ class SymmetryBreaking:
 
     Additionally, it can enforce an optional *lex-leader / orbit-order* rule:
 
-    For an orbit ``(L1 < L2 < ...)`` (in canonical letter order), enforce::
+    For an orbit ``(L1 < L2 < ...)`` in canonical letter order, enforce::
 
         value_key(val(L1)) < value_key(val(L2)) < ...
 
-    This is typically safe for one-to-one assignments when orbit letters start
-    with the same initial domain. You can optionally require that this condition
-    holds (see :attr:`require_equal_init_domains`).
+    If ``traces=True`` is passed to lifecycle methods, trace events are stored in
+    :attr:`last_traces`.
 
-    :param bucket: Orbit bucketing utilities (shared orbits and ``value_key``).
+    :param bucket: Orbit bucketing utilities.
     :type bucket: OrbitBucketModel
     :param sbds: SBDS no-good store for learning/pruning symmetric failures.
     :type sbds: SBDSNoGoodStore
     :param sbdd: SBDD dominance detector based on canonical visited states.
     :type sbdd: SBDDDominance
-    :param enforce_orbit_order: Whether to enable the orbit-order (lex-leader)
-                               constraint and its forward pruning.
+    :param enforce_orbit_order: Whether to enable the orbit-order rule.
     :type enforce_orbit_order: bool
     :param require_equal_init_domains: If ``True``, only enforce orbit-order on
-                                      orbits whose letters had identical initial
-                                      domains in ``domains_at_init``.
+        orbits whose letters had identical initial domains.
     :type require_equal_init_domains: bool
-    :param _active_orbits: Orbits for which orbit-order is active (internal).
+    :param _active_orbits: Orbits for which orbit-order is active.
     :type _active_orbits: Tuple[Orbit, ...]
+    :param last_traces: Most recent collected pruning traces.
+    :type last_traces: List[PruningTrace]
     """
 
     bucket: OrbitBucketModel
@@ -55,11 +55,10 @@ class SymmetryBreaking:
     sbdd: SBDDDominance
 
     enforce_orbit_order: bool = True
-
-    # Safety: only enable orbit-order constraints for orbits whose letters had
-    # identical initial domains (after your pruning/unary filtering)
     require_equal_init_domains: bool = True
+
     _active_orbits: Tuple[Orbit, ...] = field(default_factory=tuple)
+    last_traces: List[PruningTrace] = field(default_factory=list)
 
     @classmethod
     def from_orbits(
@@ -77,22 +76,13 @@ class SymmetryBreaking:
         """
         Construct a :class:`~SymmetryBreaking` instance from raw orbit iterables.
 
-        This creates internal :class:`~.base.Orbit` objects, then instantiates:
-
-        - :class:`~.orbits.OrbitBucketModel`
-        - :class:`~.nogood.SBDSNoGoodStore`
-        - :class:`~.dominance.SBDDDominance`
-
-        It also selects which orbits are eligible for orbit-order constraints
-        based on ``enforce_orbit_order`` and ``require_equal_init_domains``.
-
         :param orbits: Iterable of orbits, each orbit an iterable of letters.
         :type orbits: Iterable[Iterable[Letter]]
         :param domains_at_init: Domains snapshot used to validate orbit-order
-                               safety (optional).
+            safety.
         :type domains_at_init: Optional[Domains]
         :param value_key: Key function used for deterministic ordering of
-                          candidate values (sorting within orbits).
+            candidate values.
         :type value_key: Callable[[Candidate], Tuple]
         :param enforce_orbit_order: Enable lex-leader orbit-order constraints.
         :type enforce_orbit_order: bool
@@ -100,13 +90,12 @@ class SymmetryBreaking:
         :type sbds_enabled: bool
         :param sbdd_enabled: Enable SBDD dominance pruning.
         :type sbdd_enabled: bool
-        :param sbds_max_permutations: Cap on permutations considered by SBDS for
-                                      large orbits.
+        :param sbds_max_permutations: Cap on permutations considered by SBDS.
         :type sbds_max_permutations: int
         :param require_equal_init_domains: If ``True``, only enforce orbit-order
-                                          for orbits whose initial domains match.
+            for orbits whose initial domains match.
         :type require_equal_init_domains: bool
-        :return: A configured :class:`~SymmetryBreaking` instance.
+        :return: Configured symmetry-breaking instance.
         :rtype: SymmetryBreaking
         """
         orb_objs = tuple(Orbit.from_any(o) for o in orbits)
@@ -130,27 +119,93 @@ class SymmetryBreaking:
             enforce_orbit_order=enforce_orbit_order,
             require_equal_init_domains=require_equal_init_domains,
         )
-
         inst._active_orbits = inst._choose_active_orbits(domains_at_init)
         return inst
 
+    @staticmethod
+    def _snapshot(
+        domains: Domains,
+        letters: Iterable[Letter],
+    ) -> Dict[str, List[Candidate]]:
+        """
+        Build a domain snapshot for selected letters.
+
+        :param domains: Current domains.
+        :type domains: Domains
+        :param letters: Letters to include.
+        :type letters: Iterable[Letter]
+        :return: Snapshot mapping.
+        :rtype: Dict[str, List[Candidate]]
+        """
+        return {
+            str(letter): list(domains.get(letter, []))
+            for letter in letters
+        }
+
+    @staticmethod
+    def _assignment_to_str_dict(assigned: Assignment) -> Dict[str, str]:
+        """
+        Convert an assignment to ``dict[str, str]`` for trace output.
+
+        :param assigned: Assignment mapping.
+        :type assigned: Assignment
+        :return: Stringified assignment.
+        :rtype: Dict[str, str]
+        """
+        return {str(k): str(v) for k, v in assigned.items()}
+
+    @staticmethod
+    def _orbit_to_tuple(orbit: Orbit) -> Tuple[str, ...]:
+        """
+        Convert an orbit to a trace-friendly tuple.
+
+        :param orbit: Orbit object.
+        :type orbit: Orbit
+        :return: Tuple of orbit letters.
+        :rtype: Tuple[str, ...]
+        """
+        return tuple(str(letter) for letter in orbit.letters)
+
+    def _safe_bucket_key(self, assigned: Assignment) -> object:
+        """
+        Compute a serializable bucket key for trace metadata.
+
+        :param assigned: Assignment mapping.
+        :type assigned: Assignment
+        :return: Bucket key or ``None`` if unavailable.
+        :rtype: object
+        """
+        try:
+            return [
+                [list(orbit_letters), list(values)]
+                for orbit_letters, values in self.bucket.bucket_key(assigned)
+            ]
+        except Exception:
+            return None
+
+    def _safe_canonical_key(self, assigned: Assignment) -> object:
+        """
+        Compute a serializable SBDD canonical key for trace metadata.
+
+        :param assigned: Assignment mapping.
+        :type assigned: Assignment
+        :return: Canonical key or ``None`` if unavailable.
+        :rtype: object
+        """
+        try:
+            return [
+                [str(letter), str(value)]
+                for letter, value in self.sbdd.canonical_key(assigned)
+            ]
+        except Exception:
+            return None
+
     def _choose_active_orbits(
-        self, domains_at_init: Optional[Domains]
+        self,
+        domains_at_init: Optional[Domains],
     ) -> Tuple[Orbit, ...]:
         """
         Select which orbits should participate in orbit-order constraints.
-
-        If orbit-order is disabled, returns an empty tuple.
-
-        If :attr:`require_equal_init_domains` is ``False``, all bucket orbits are
-        active.
-
-        If :attr:`require_equal_init_domains` is ``True``:
-        - If ``domains_at_init`` is provided, only orbits whose letters have the
-          same initial domain (as sets) are enabled.
-        - If ``domains_at_init`` is missing, this implementation is conservative
-          *in the direction of enabling* orbit-order anyway (you can change this
-          policy if you prefer).
 
         :param domains_at_init: Optional initial domains snapshot.
         :type domains_at_init: Optional[Domains]
@@ -164,53 +219,76 @@ class SymmetryBreaking:
             return tuple(self.bucket.orbits)
 
         if domains_at_init is None:
-            # If we cannot verify, be conservative: still enable (you can flip this)
             return tuple(self.bucket.orbits)
 
         active: List[Orbit] = []
         for orb in self.bucket.orbits:
             sig0 = None
             ok = True
-            for L in orb.letters:
-                s = frozenset(domains_at_init.get(L, []))
+
+            for letter in orb.letters:
+                sig = frozenset(domains_at_init.get(letter, []))
                 if sig0 is None:
-                    sig0 = s
-                elif s != sig0:
+                    sig0 = sig
+                elif sig != sig0:
                     ok = False
                     break
+
             if ok:
                 active.append(orb)
+
         return tuple(active)
 
-    def _consistent_orbit_order(self, assigned: Assignment) -> bool:
+    def _orbit_order_violation(
+        self,
+        assigned: Assignment,
+    ) -> Optional[Tuple[Orbit, Letter, Letter]]:
         """
-        Check local consistency of orbit-order constraints on the current assignment.
-
-        This is a fast reject: for each active orbit, if two neighboring letters
-        in the orbit are both assigned, enforce strictly increasing ordering under
-        ``value_key``:
-
-        ``value_key(assigned[a]) < value_key(assigned[b])``.
+        Return the first orbit-order violation, if any.
 
         :param assigned: Partial or complete assignment mapping.
         :type assigned: Assignment
-        :return: ``True`` if all checked neighbor constraints are satisfied;
-                 otherwise ``False``.
-        :rtype: bool
+        :return: ``(orbit, left_letter, right_letter)`` if violated; otherwise
+            ``None``.
+        :rtype: Optional[Tuple[Orbit, Letter, Letter]]
         """
         if not self.enforce_orbit_order or not self._active_orbits:
-            return True
+            return None
 
-        vk = self.bucket.value_key
+        value_key = self.bucket.value_key
+
         for orb in self._active_orbits:
             for i in range(len(orb.letters) - 1):
-                a, b = orb.letters[i], orb.letters[i + 1]
-                if a in assigned and b in assigned:
-                    if not (vk(assigned[a]) < vk(assigned[b])):
-                        return False
-        return True
+                left = orb.letters[i]
+                right = orb.letters[i + 1]
 
-    def forward_prune_orbit_order(self, domains: Domains, assigned: Assignment) -> None:
+                if left in assigned and right in assigned:
+                    if not (value_key(assigned[left]) < value_key(assigned[right])):
+                        return orb, left, right
+
+        return None
+
+    def _consistent_orbit_order(self, assigned: Assignment) -> bool:
+        """
+        Check local consistency of orbit-order constraints.
+
+        :param assigned: Partial or complete assignment mapping.
+        :type assigned: Assignment
+        :return: ``True`` if all checked neighbor constraints are satisfied.
+        :rtype: bool
+        """
+        return self._orbit_order_violation(assigned) is None
+
+    def forward_prune_orbit_order(
+        self,
+        domains: Domains,
+        assigned: Assignment,
+        *,
+        traces: bool = False,
+        depth: Optional[int] = None,
+        focus_letter: Optional[Letter] = None,
+        trace_preview_limit: int = 10,
+    ) -> None:
         """
         Forward-prune domains using orbit-order implied bounds.
 
@@ -222,10 +300,11 @@ class SymmetryBreaking:
 
         A candidate ``v`` remains feasible for ``L`` only if::
 
-            value_key(v) > lower_bound   (if present)
-            value_key(v) < upper_bound   (if present)
+            value_key(v) > lower_bound
+            value_key(v) < upper_bound
 
-        This is typically cheap and very effective for 2-letter orbits.
+        If ``traces=True``, changed domains are recorded in
+        :attr:`last_traces`.
 
         .. warning::
            This method mutates ``domains`` in-place.
@@ -234,48 +313,104 @@ class SymmetryBreaking:
         :type domains: Domains
         :param assigned: Current partial assignment mapping.
         :type assigned: Assignment
+        :param traces: Whether to collect pruning trace events.
+        :type traces: bool
+        :param depth: Optional search depth for trace events.
+        :type depth: Optional[int]
+        :param focus_letter: Optional currently focused letter.
+        :type focus_letter: Optional[Letter]
+        :param trace_preview_limit: Maximum number of removed candidates shown
+            per letter.
+        :type trace_preview_limit: int
         :return: ``None``.
         :rtype: None
         """
         if not self.enforce_orbit_order or not self._active_orbits:
             return
 
-        vk = self.bucket.value_key
+        value_key = self.bucket.value_key
+        trace_enabled = bool(traces)
 
         for orb in self._active_orbits:
+            before = (
+                self._snapshot(domains, orb.letters)
+                if trace_enabled
+                else {}
+            )
+
             # left-to-right lower bounds
-            last = None
+            last_lower = None
             lower: Dict[Letter, Optional[Tuple]] = {}
-            for L in orb.letters:
-                lower[L] = last
-                if L in assigned:
-                    last = vk(assigned[L])
+
+            for letter in orb.letters:
+                lower[letter] = last_lower
+                if letter in assigned:
+                    last_lower = value_key(assigned[letter])
 
             # right-to-left upper bounds
-            last = None
+            last_upper = None
             upper: Dict[Letter, Optional[Tuple]] = {}
-            for L in reversed(orb.letters):
-                upper[L] = last
-                if L in assigned:
-                    last = vk(assigned[L])
 
-            # prune
-            for L in orb.letters:
-                if L in assigned:
+            for letter in reversed(orb.letters):
+                upper[letter] = last_upper
+                if letter in assigned:
+                    last_upper = value_key(assigned[letter])
+
+            changed = False
+            changed_letters: List[str] = []
+
+            for letter in orb.letters:
+                if letter in assigned:
                     continue
-                lo = lower[L]
-                hi = upper[L]
+
+                lo = lower[letter]
+                hi = upper[letter]
+
+                old_values = list(domains.get(letter, []))
                 kept: List[Candidate] = []
-                for v in domains.get(L, []):
-                    kv = vk(v)
+
+                for value in old_values:
+                    key = value_key(value)
                     ok = True
+
                     if lo is not None:
-                        ok = ok and (kv > lo)
+                        ok = ok and (key > lo)
+
                     if hi is not None:
-                        ok = ok and (kv < hi)
+                        ok = ok and (key < hi)
+
                     if ok:
-                        kept.append(v)
-                domains[L] = kept
+                        kept.append(value)
+
+                if len(kept) < len(old_values):
+                    domains[letter] = kept
+                    changed = True
+                    changed_letters.append(str(letter))
+                else:
+                    domains[letter] = old_values
+
+            if changed and trace_enabled:
+                after = self._snapshot(domains, orb.letters)
+                self.last_traces.append(
+                    PruningTrace.symmetry(
+                        event="orbit_order_forward_prune",
+                        rule="LEX_LEADER",
+                        assignment=assigned,
+                        before=before,
+                        after=after,
+                        depth=depth,
+                        focus_letter=str(focus_letter)
+                        if focus_letter is not None
+                        else None,
+                        orbit=self._orbit_to_tuple(orb),
+                        result=True,
+                        reason="orbit-order bounds removed infeasible candidates",
+                        meta={
+                            "changed_letters": changed_letters,
+                        },
+                        preview_limit=trace_preview_limit,
+                    )
+                )
 
     def pre_branch(
         self,
@@ -283,27 +418,21 @@ class SymmetryBreaking:
         assigned: Assignment,
         *,
         focus_letter: Optional[Letter] = None,
+        traces: bool = False,
+        depth: Optional[int] = None,
+        trace_preview_limit: int = 10,
     ) -> bool:
         """
         Apply symmetry-breaking checks right before branching continues.
 
-        This should be called immediately after:
-
-        1. performing the assignment step (e.g., ``assigned[L] = val``), and
-        2. running any all-different forward checking / constraint propagation.
-
         The method applies, in order:
 
         - SBDS learned no-good pruning
-        - Orbit-order fast reject + orbit-order forward pruning (if enabled)
+        - orbit-order fast reject
+        - orbit-order forward pruning
         - SBDD dominance pruning
 
-        Returning ``False`` indicates the branch should be pruned immediately.
-
-        Notes
-        -----
-        ``focus_letter`` is currently unused here, but included to match the
-        symmetry-breaking lifecycle and allow future optimizations.
+        If ``traces=True``, events are stored in :attr:`last_traces`.
 
         .. warning::
            This method may mutate ``domains`` in-place via
@@ -313,55 +442,211 @@ class SymmetryBreaking:
         :type domains: Domains
         :param assigned: Current partial assignment mapping.
         :type assigned: Assignment
-        :param focus_letter: Optional focus letter for future selective updates.
+        :param focus_letter: Optional focus letter.
         :type focus_letter: Optional[Letter]
+        :param traces: Whether to collect pruning trace events.
+        :type traces: bool
+        :param depth: Optional search depth for trace events.
+        :type depth: Optional[int]
+        :param trace_preview_limit: Maximum number of removed candidates shown
+            per letter.
+        :type trace_preview_limit: int
         :return: ``True`` if the branch remains feasible; ``False`` to prune.
         :rtype: bool
         """
-        # SBDS learned nogoods
+        trace_enabled = bool(traces)
+
+        if trace_enabled:
+            self.last_traces = []
+
+        # SBDS learned no-goods
         if self.sbds.violated(assigned):
+            if trace_enabled:
+                self.last_traces.append(
+                    PruningTrace(
+                        kind="symmetry",
+                        event="sbds_prune",
+                        depth=depth,
+                        assignment=self._assignment_to_str_dict(assigned),
+                        result=False,
+                        reason="SBDS learned no-good violated",
+                        rule="SBDS",
+                        focus_letter=str(focus_letter)
+                        if focus_letter is not None
+                        else None,
+                        meta={
+                            "nogood_count": len(self.sbds.nogoods),
+                            "bucket_key": self._safe_bucket_key(assigned),
+                        },
+                    )
+                )
             return False
 
-        # Orbit-order fast reject + forward pruning
-        if not self._consistent_orbit_order(assigned):
+        # Orbit-order fast reject
+        violation = self._orbit_order_violation(assigned)
+        if violation is not None:
+            orb, left, right = violation
+
+            if trace_enabled:
+                self.last_traces.append(
+                    PruningTrace(
+                        kind="symmetry",
+                        event="orbit_order_reject",
+                        letters=(str(left), str(right)),
+                        depth=depth,
+                        assignment=self._assignment_to_str_dict(assigned),
+                        result=False,
+                        reason=(
+                            "orbit-order requires "
+                            f"value_key({left}) < value_key({right})"
+                        ),
+                        rule="LEX_LEADER",
+                        focus_letter=str(focus_letter)
+                        if focus_letter is not None
+                        else None,
+                        orbit=self._orbit_to_tuple(orb),
+                    )
+                )
             return False
-        self.forward_prune_orbit_order(domains, assigned)
+
+        self.forward_prune_orbit_order(
+            domains,
+            assigned,
+            traces=trace_enabled,
+            depth=depth,
+            focus_letter=focus_letter,
+            trace_preview_limit=trace_preview_limit,
+        )
 
         # SBDD dominance pruning
         if self.sbdd.should_prune(assigned):
+            if trace_enabled:
+                self.last_traces.append(
+                    PruningTrace(
+                        kind="symmetry",
+                        event="sbdd_prune",
+                        depth=depth,
+                        assignment=self._assignment_to_str_dict(assigned),
+                        result=False,
+                        reason="SBDD canonical state was already explored",
+                        rule="SBDD",
+                        focus_letter=str(focus_letter)
+                        if focus_letter is not None
+                        else None,
+                        meta={
+                            "visited_count": len(self.sbdd.visited),
+                            "canonical_key": self._safe_canonical_key(assigned),
+                        },
+                    )
+                )
             return False
 
         return True
 
     def post_failure(
-        self, assigned: Assignment, *, focus_letter: Optional[Letter] = None
+        self,
+        assigned: Assignment,
+        *,
+        focus_letter: Optional[Letter] = None,
+        traces: bool = False,
+        depth: Optional[int] = None,
     ) -> None:
         """
         Update SBDS state after a branch is proven impossible.
 
-        This should be called when the solver concludes that the current partial
-        assignment cannot be extended to a solution (before undoing assignments).
+        If ``traces=True``, learned no-good statistics are stored in
+        :attr:`last_traces`.
 
         :param assigned: Partial assignment at failure time.
         :type assigned: Assignment
-        :param focus_letter: If provided, SBDS only learns from orbits containing
-                             this letter to limit growth.
+        :param focus_letter: If provided, SBDS only learns from orbits
+            containing this letter.
+        :type focus_letter: Optional[Letter]
+        :param traces: Whether to collect pruning trace events.
+        :type traces: bool
+        :param depth: Optional search depth for trace events.
+        :type depth: Optional[int]
+        :return: ``None``.
+        :rtype: None
+        """
+        before_count = len(self.sbds.nogoods)
+        self.sbds.on_failure(assigned, focus_letter=focus_letter)
+        after_count = len(self.sbds.nogoods)
+
+        if traces:
+            learned = after_count - before_count
+            self.last_traces.append(
+                PruningTrace(
+                    kind="symmetry",
+                    event="sbds_learn",
+                    depth=depth,
+                    assignment=self._assignment_to_str_dict(assigned),
+                    result=True,
+                    reason=f"SBDS learned {learned} symmetric no-good(s)",
+                    rule="SBDS",
+                    focus_letter=str(focus_letter)
+                    if focus_letter is not None
+                    else None,
+                    meta={
+                        "nogoods_before": before_count,
+                        "nogoods_after": after_count,
+                        "learned": learned,
+                        "bucket_key": self._safe_bucket_key(assigned),
+                    },
+                )
+            )
+
+    def mark_done(
+        self,
+        assigned: Assignment,
+        *,
+        traces: bool = False,
+        depth: Optional[int] = None,
+        focus_letter: Optional[Letter] = None,
+    ) -> None:
+        """
+        Mark the subtree rooted at ``assigned`` as fully explored.
+
+        If ``traces=True``, SBDD visited-state statistics are stored in
+        :attr:`last_traces`.
+
+        :param assigned: Partial assignment whose subtree has been fully
+            explored.
+        :type assigned: Assignment
+        :param traces: Whether to collect pruning trace events.
+        :type traces: bool
+        :param depth: Optional search depth for trace events.
+        :type depth: Optional[int]
+        :param focus_letter: Optional currently focused letter.
         :type focus_letter: Optional[Letter]
         :return: ``None``.
         :rtype: None
         """
-        self.sbds.on_failure(assigned, focus_letter=focus_letter)
+        before_count = len(self.sbdd.visited)
+        canonical_key = self._safe_canonical_key(assigned)
 
-    def mark_done(self, assigned: Assignment) -> None:
-        """
-        Mark the subtree rooted at ``assigned`` as fully explored for dominance pruning.
-
-        This records the canonical form of ``assigned`` in the SBDD visited set,
-        allowing symmetric states to be pruned later.
-
-        :param assigned: Partial assignment whose subtree has been fully explored.
-        :type assigned: Assignment
-        :return: ``None``.
-        :rtype: None
-        """
         self.sbdd.mark_done(assigned)
+
+        after_count = len(self.sbdd.visited)
+
+        if traces:
+            self.last_traces.append(
+                PruningTrace(
+                    kind="symmetry",
+                    event="sbdd_mark_done",
+                    depth=depth,
+                    assignment=self._assignment_to_str_dict(assigned),
+                    result=True,
+                    reason="SBDD marked canonical state as fully explored",
+                    rule="SBDD",
+                    focus_letter=str(focus_letter)
+                    if focus_letter is not None
+                    else None,
+                    meta={
+                        "visited_before": before_count,
+                        "visited_after": after_count,
+                        "added": after_count > before_count,
+                        "canonical_key": canonical_key,
+                    },
+                )
+            )

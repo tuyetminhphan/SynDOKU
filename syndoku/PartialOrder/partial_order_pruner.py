@@ -1,10 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from enum import Enum
-from fractions import Fraction
-from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
-from collections import defaultdict
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
 import networkx as nx
 
@@ -33,6 +29,22 @@ class PartialOrderPruner:
 
     EQ pruning and EQ validation are intentionally omitted because equal-mass
     relations are expected to be handled through symmetry orbits elsewhere.
+
+    Frontier pruning
+    ----------------
+    If ``affected_only=True`` and ``affected_letters`` is provided, only poset
+    constraints touching the current frontier are processed. Any letter whose
+    domain is reduced becomes part of the next frontier.
+
+    **Example**
+
+    .. code-block:: python
+
+        # If C was just assigned, start with:
+        affected_letters = {"C"}
+
+        # Only LT/SCALE/swap constraints touching C are processed first.
+        # If this prunes A or D, next frontier becomes {"A", "D"}.
     """
 
     def __init__(self, poset: MassPoset, *, mass_decimals: int = 2) -> None:
@@ -46,6 +58,7 @@ class PartialOrderPruner:
         """
         self.poset = poset
         self.mass_scale = int(10 ** int(mass_decimals))
+        self.last_traces: List[PruningTrace] = []
 
         G = poset.to_digraph()
         self._lt_desc: Dict[str, Set[str]] = {
@@ -142,7 +155,7 @@ class PartialOrderPruner:
     @staticmethod
     def _candidate_mass_of(
         value: Any,
-        candidate_mass: Mapping[Any, int],
+        candidate_mass: Mapping[Any, Optional[int]],
     ) -> Optional[int]:
         """
         Look up a candidate mass robustly.
@@ -150,19 +163,41 @@ class PartialOrderPruner:
         :param value: Candidate value.
         :type value: Any
         :param candidate_mass: Candidate mass map.
-        :type candidate_mass: Mapping[Any, int]
+        :type candidate_mass: Mapping[Any, Optional[int]]
         :return: Scaled integer mass if available.
         :rtype: Optional[int]
         """
         if value in candidate_mass:
-            return int(candidate_mass[value])
+            mass = candidate_mass[value]
+            return None if mass is None else int(mass)
 
         text = str(value)
 
         if text in candidate_mass:
-            return int(candidate_mass[text])
+            mass = candidate_mass[text]
+            return None if mass is None else int(mass)
 
         return None
+
+    @staticmethod
+    def _touches_frontier(
+        letters: Iterable[str],
+        frontier: Optional[Set[str]],
+    ) -> bool:
+        """
+        Return whether a constraint should be processed under frontier pruning.
+
+        :param letters: Letters involved in the constraint.
+        :type letters: Iterable[str]
+        :param frontier: Current affected frontier. ``None`` means global mode.
+        :type frontier: Optional[Set[str]]
+        :return: Whether the constraint touches the frontier.
+        :rtype: bool
+        """
+        if frontier is None:
+            return True
+
+        return bool(set(str(x) for x in letters) & frontier)
 
     def _known_lt(self, U: str, V: str) -> bool:
         """
@@ -228,7 +263,8 @@ class PartialOrderPruner:
         edge: Optional[Tuple[str, str]] = None,
         reason: Optional[str] = None,
         meta: Optional[Mapping[str, Any]] = None,
-        preview_limit: int = 10,
+        trace_preview_limit: int = 10,
+        changed_letters: Optional[Set[str]] = None,
     ) -> bool:
         """
         Enforce ``U < V`` by strict interval pruning.
@@ -259,11 +295,16 @@ class PartialOrderPruner:
         :type reason: Optional[str]
         :param meta: Optional metadata.
         :type meta: Optional[Mapping[str, Any]]
-        :param preview_limit: Removed-candidate preview limit.
-        :type preview_limit: int
+        :param trace_preview_limit: Removed-candidate preview limit.
+        :type trace_preview_limit: int
+        :param changed_letters: Optional frontier accumulator.
+        :type changed_letters: Optional[Set[str]]
         :return: Whether any domain changed.
         :rtype: bool
         """
+        U = str(U)
+        V = str(V)
+
         if U not in working or V not in working:
             return False
 
@@ -295,12 +336,18 @@ class PartialOrderPruner:
                 working[U] = kept_U
                 changed = True
 
+                if changed_letters is not None:
+                    changed_letters.add(U)
+
         if lb_v is not None:
             kept_V = self._restrict_current(working[V], keep_geq(v_entry, lb_v))
 
             if len(kept_V) < len(working[V]):
                 working[V] = kept_V
                 changed = True
+
+                if changed_letters is not None:
+                    changed_letters.add(V)
 
         if changed and trace_events is not None:
             after = self._snapshot(working, [U, V])
@@ -316,7 +363,7 @@ class PartialOrderPruner:
                     assignment=assigned,
                     reason=reason or f"enforced strict mass order {U} < {V}",
                     meta=dict(meta or {}),
-                    preview_limit=preview_limit,
+                    preview_limit=trace_preview_limit,
                 )
             )
 
@@ -377,6 +424,9 @@ class PartialOrderPruner:
             mass_by_letter[L] = mass
 
         for U, V, ratio in self.poset.scale_edges:
+            U = str(U)
+            V = str(V)
+
             p = int(ratio.numerator)
             q = int(ratio.denominator)
 
@@ -410,6 +460,9 @@ class PartialOrderPruner:
                 return (False, trace_events) if traces else False
 
         for U, V in self.poset.lt_edges:
+            U = str(U)
+            V = str(V)
+
             if U not in mass_by_letter or V not in mass_by_letter:
                 continue
 
@@ -439,6 +492,11 @@ class PartialOrderPruner:
                 return (False, trace_events) if traces else False
 
         for A, B, C, D in self.poset.swap_constraints:
+            A = str(A)
+            B = str(B)
+            C = str(C)
+            D = str(D)
+
             if not all(L in mass_by_letter for L in (A, B, C, D)):
                 continue
 
@@ -479,7 +537,9 @@ class PartialOrderPruner:
         *,
         traces: bool = False,
         depth: Optional[int] = None,
-        preview_limit: int = 10,
+        trace_preview_limit: int = 10,
+        affected_letters: Optional[Iterable[str]] = None,
+        affected_only: bool = True,
     ) -> Union[Dict[str, List[str]], Tuple[Dict[str, List[str]], List[PruningTrace]]]:
         """
         Iteratively prune domains using the mass poset.
@@ -492,18 +552,36 @@ class PartialOrderPruner:
         :type assigned: Optional[Mapping[str, str]]
         :param max_iters: Maximum pruning iterations.
         :type max_iters: int
-        :param traces: If ``True``, return :class:`PruningTrace` events.
+        :param traces: If ``True``, return :class:`PruningTrace` events and store
+            them in :attr:`last_traces`.
         :type traces: bool
         :param depth: Optional search depth for trace events.
         :type depth: Optional[int]
-        :param preview_limit: Removed-candidate preview limit.
-        :type preview_limit: int
+        :param trace_preview_limit: Removed-candidate preview limit.
+        :type trace_preview_limit: int
+        :param affected_letters: Initial frontier of changed letters.
+        :type affected_letters: Optional[Iterable[str]]
+        :param affected_only: Whether to restrict pruning to constraints touched
+            by the current affected frontier.
+        :type affected_only: bool
         :return: Pruned domains, optionally with trace events.
         :rtype: Union[Dict[str, List[str]], Tuple[Dict[str, List[str]], List[PruningTrace]]]
         """
+        self.last_traces = []
+
         working = {str(k): list(v) for k, v in domains.items()}
         assigned_dict = {str(k): str(v) for k, v in dict(assigned or {}).items()}
         trace_events: Optional[List[PruningTrace]] = [] if traces else None
+
+        if affected_only and affected_letters is not None:
+            frontier: Optional[Set[str]] = {
+                str(letter)
+                for letter in affected_letters
+            }
+        elif affected_only and assigned_dict:
+            frontier = set(assigned_dict)
+        else:
+            frontier = None
 
         for L, v in assigned_dict.items():
             working[L] = [v]
@@ -517,11 +595,25 @@ class PartialOrderPruner:
         it = 0
 
         while changed and it < max_iters:
+            if frontier is not None and not frontier:
+                break
+
             it += 1
             changed = False
+            next_frontier: Set[str] = set()
+
             mass_index = build_mass_index(working, candidate_mass)
 
+            # ------------------------------------------------------------
+            # 1. SCALE edges
+            # ------------------------------------------------------------
             for U, V, ratio in self.poset.scale_edges:
+                U = str(U)
+                V = str(V)
+
+                if not self._touches_frontier((U, V), frontier):
+                    continue
+
                 p = int(ratio.numerator)
                 q = int(ratio.denominator)
 
@@ -565,6 +657,7 @@ class PartialOrderPruner:
                     working[V] = kept_V
                     pair_changed = True
                     changed = True
+                    next_frontier.add(V)
 
                 u_lo = self._ceil_div(q * int(v_min), p)
                 u_hi = (q * int(v_max)) // p
@@ -577,6 +670,7 @@ class PartialOrderPruner:
                     working[U] = kept_U
                     pair_changed = True
                     changed = True
+                    next_frontier.add(U)
 
                 if pair_changed and trace_events is not None:
                     after = self._snapshot(working, [U, V])
@@ -592,11 +686,20 @@ class PartialOrderPruner:
                             assignment=assigned_dict,
                             reason=f"propagated scale relation m({V}) = {ratio} * m({U})",
                             meta={"ratio": str(ratio)},
-                            preview_limit=preview_limit,
+                            preview_limit=trace_preview_limit,
                         )
                     )
 
+            # ------------------------------------------------------------
+            # 2. LT edges
+            # ------------------------------------------------------------
             for U, V in self.poset.lt_edges:
+                U = str(U)
+                V = str(V)
+
+                if not self._touches_frontier((U, V), frontier):
+                    continue
+
                 if self._enforce_lt(
                     U,
                     V,
@@ -610,11 +713,23 @@ class PartialOrderPruner:
                     relation="lt",
                     edge=(U, V),
                     reason=f"enforced inferred LT relation {U} < {V}",
-                    preview_limit=preview_limit,
+                    trace_preview_limit=trace_preview_limit,
+                    changed_letters=next_frontier,
                 ):
                     changed = True
 
+            # ------------------------------------------------------------
+            # 3. Swap constraints
+            # ------------------------------------------------------------
             for A, B, C, D in self.poset.swap_constraints:
+                A = str(A)
+                B = str(B)
+                C = str(C)
+                D = str(D)
+
+                if not self._touches_frontier((A, B, C, D), frontier):
+                    continue
+
                 if (
                     A not in working
                     or B not in working
@@ -645,7 +760,8 @@ class PartialOrderPruner:
                             **constraint_meta,
                             "trigger": (A, C),
                         },
-                        preview_limit=preview_limit,
+                        trace_preview_limit=trace_preview_limit,
+                        changed_letters=next_frontier,
                     ):
                         changed = True
 
@@ -667,7 +783,8 @@ class PartialOrderPruner:
                             **constraint_meta,
                             "trigger": (A, D),
                         },
-                        preview_limit=preview_limit,
+                        trace_preview_limit=trace_preview_limit,
+                        changed_letters=next_frontier,
                     ):
                         changed = True
 
@@ -689,7 +806,8 @@ class PartialOrderPruner:
                             **constraint_meta,
                             "trigger": (B, C),
                         },
-                        preview_limit=preview_limit,
+                        trace_preview_limit=trace_preview_limit,
+                        changed_letters=next_frontier,
                     ):
                         changed = True
 
@@ -711,14 +829,19 @@ class PartialOrderPruner:
                             **constraint_meta,
                             "trigger": (B, D),
                         },
-                        preview_limit=preview_limit,
+                        trace_preview_limit=trace_preview_limit,
+                        changed_letters=next_frontier,
                     ):
                         changed = True
 
             for L, v in assigned_dict.items():
                 working[L] = [v]
 
+            if frontier is not None:
+                frontier = next_frontier
+
         if traces:
-            return working, list(trace_events or [])
+            self.last_traces = list(trace_events or [])
+            return working, self.last_traces
 
         return working

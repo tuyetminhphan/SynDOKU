@@ -44,6 +44,7 @@ class DomainPruner:
     - optional mass propagation
     - conservative handling of unknown candidates
     - optional unified pruning traces
+    - optional affected-frontier pruning
 
     Unknown handling
     ----------------
@@ -71,6 +72,26 @@ class DomainPruner:
 
     Exhaustive formula pruning is intentionally run after the pattern-specific
     formula pruners.
+
+    Affected-frontier pruning
+    -------------------------
+    If ``affected_only=True`` and an ``affected_letters`` set is provided,
+    only reactions touching the current frontier are processed. Any letter whose
+    domain is reduced becomes part of the next frontier.
+
+    **Example**
+
+    .. code-block:: python
+
+        A + B >> C
+        C >> D
+        E + H >> K
+
+        # If C is assigned, affected_letters={"C"}.
+        # Only reactions touching C are considered first:
+        # A + B >> C and C >> D.
+        # E + H >> K is skipped.
+
     """
 
     def __init__(
@@ -78,7 +99,7 @@ class DomainPruner:
         isomer_pruning: bool = True,
         oligomer_pruning: bool = True,
         split_merge_pruning: bool = True,
-        formula_balance_pruning: bool = False,
+        exhaustive_formula_pruning: bool = False,
         max_formula_sums: int = 200_000,
         mass_pruning: bool = True,
         mass_decimals: int = 2,
@@ -92,9 +113,9 @@ class DomainPruner:
         :type oligomer_pruning: bool
         :param split_merge_pruning: Whether to enable split/merge pattern pruning.
         :type split_merge_pruning: bool
-        :param formula_balance_pruning: Whether to enable exhaustive general
+        :param exhaustive_formula_pruning: Whether to enable exhaustive general
             formula-balance pruning.
-        :type formula_balance_pruning: bool
+        :type exhaustive_formula_pruning: bool
         :param max_formula_sums: Maximum number of formula sums to build before
             skipping exhaustive formula pruning conservatively.
         :type max_formula_sums: int
@@ -102,7 +123,6 @@ class DomainPruner:
         :type mass_pruning: bool
         :param mass_decimals: Decimal precision used for quantized mass pruning.
         :type mass_decimals: int
-    
         """
         self.mass_pruning = bool(mass_pruning)
         self.mass_scale = int(10 ** int(mass_decimals))
@@ -110,7 +130,7 @@ class DomainPruner:
         self.isomer_pruning = bool(isomer_pruning)
         self.oligomer_pruning = bool(oligomer_pruning)
         self.split_merge_pruning = bool(split_merge_pruning)
-        self.formula_balance_pruning = bool(formula_balance_pruning)
+        self.exhaustive_formula_pruning = bool(exhaustive_formula_pruning)
 
         self.isomer_pruner = IsomerPatternPruner()
         self.oligomer_pruner = OligomerPatternPruner()
@@ -120,6 +140,21 @@ class DomainPruner:
         )
 
         self.last_traces: List[PruningTrace] = []
+
+    @staticmethod
+    def _reaction_letters(reaction: Any) -> Set[str]:
+        """
+        Return all letters appearing in a reaction.
+
+        :param reaction: Reaction-like object with ``lhs`` and ``rhs`` terms.
+        :type reaction: Any
+        :return: Set of reaction letters.
+        :rtype: Set[str]
+        """
+        return {
+            str(term.letter)
+            for term in (*reaction.lhs, *reaction.rhs)
+        }
 
     @staticmethod
     def _build_indexes(
@@ -312,6 +347,8 @@ class DomainPruner:
         traces: bool = False,
         depth: Optional[int] = None,
         trace_preview_limit: int = 10,
+        affected_letters: Optional[Iterable[str]] = None,
+        affected_only: bool = True,
     ) -> Dict[str, List[str]]:
         """
         Iteratively prune domains until convergence or iteration limit.
@@ -320,6 +357,10 @@ class DomainPruner:
 
         If ``traces=True``, pruning trace events are automatically stored in
         ``self.last_traces``. The return value remains the pruned domain mapping.
+
+        If ``affected_only=True``, only reactions touching the current affected
+        frontier are processed. The frontier is updated with letters whose
+        domains are reduced.
 
         :param problem: Problem-like object exposing reactions, formulas, and
             optionally ``unknown_token``.
@@ -338,6 +379,11 @@ class DomainPruner:
         :param trace_preview_limit: Maximum number of removed candidates shown
             per letter in each trace.
         :type trace_preview_limit: int
+        :param affected_letters: Initial frontier of changed letters.
+        :type affected_letters: Optional[Iterable[str]]
+        :param affected_only: Whether to restrict pruning to reactions touched
+            by the current affected frontier.
+        :type affected_only: bool
         :return: Pruned working domains.
         :rtype: Dict[str, List[str]]
         """
@@ -363,6 +409,16 @@ class DomainPruner:
             if value != unknown_token
         }
 
+        if affected_only and affected_letters is not None:
+            frontier: Optional[Set[str]] = {
+                str(letter)
+                for letter in affected_letters
+            }
+        elif affected_only and assigned_full:
+            frontier = set(assigned_full)
+        else:
+            frontier = None
+
         # Enforce singleton domains for assigned letters.
         for letter, value in assigned_full.items():
             dom.set_candidates(letter, [value])
@@ -384,7 +440,7 @@ class DomainPruner:
 
         element_order = sorted(elem_set)
 
-        candidate_mass: Dict[str, int] = {}
+        candidate_mass: Dict[str, Optional[int]] = {}
         propagator: Optional[MassConstraintPropagator] = None
 
         if self.mass_pruning:
@@ -402,8 +458,12 @@ class DomainPruner:
         iteration = 0
 
         while changed and iteration < max_iters:
+            if frontier is not None and not frontier:
+                break
+
             iteration += 1
             changed = False
+            next_frontier: Set[str] = set()
 
             # Rebuild Domain object from current working mapping.
             dom = problem.domain_from_mapping(working)
@@ -450,6 +510,8 @@ class DomainPruner:
 
                 :param letter: Letter whose mass index should be refreshed.
                 :type letter: str
+                :return: None.
+                :rtype: None
                 """
                 if not self.mass_pruning:
                     return
@@ -462,7 +524,10 @@ class DomainPruner:
 
             def _apply_update(letter: str, new_list: List[str]) -> bool:
                 """
-                Apply a candidate-list update to one letter.
+                Apply a candidate-list update to one unassigned letter.
+
+                Assigned letters are fixed. They can trigger pruning of
+                neighbors, but their singleton domain is not pruned here.
 
                 :param letter: Letter to update.
                 :type letter: str
@@ -474,6 +539,10 @@ class DomainPruner:
                 nonlocal changed
 
                 sletter = str(letter)
+
+                if sletter in assigned_full:
+                    return False
+
                 old_list = working.get(sletter, [])
 
                 if len(new_list) < len(old_list):
@@ -481,6 +550,7 @@ class DomainPruner:
                     working[sletter] = dom.as_dict()[sletter]
                     _refresh_mass_letter(sletter)
                     changed = True
+                    next_frontier.add(sletter)
                     return True
 
                 return False
@@ -512,6 +582,8 @@ class DomainPruner:
                 :type meta: Optional[Mapping[str, Any]]
                 :param result: Optional result flag.
                 :type result: Optional[bool]
+                :return: None.
+                :rtype: None
                 """
                 if not trace_enabled:
                     return
@@ -536,10 +608,10 @@ class DomainPruner:
                 )
 
             for rx in problem.reactions:
-                letters_in_rx = {
-                    str(letter)
-                    for letter in problem._letters_in_reaction(rx)
-                }
+                letters_in_rx = self._reaction_letters(rx)
+
+                if frontier is not None and not (letters_in_rx & frontier):
+                    continue
 
                 # Fully assigned known reaction -> safe to prune.
                 fully_known = all(letter in assigned_known for letter in letters_in_rx)
@@ -675,7 +747,7 @@ class DomainPruner:
                 # --------------------------------------------------------
                 # 4. Exhaustive general formula-balance pruning
                 # --------------------------------------------------------
-                if self.formula_balance_pruning:
+                if self.exhaustive_formula_pruning:
                     before = self._snapshot(working, letters_in_rx)
 
                     updates, contradiction = self.exhaustive_formula_pruner.prune(
@@ -686,12 +758,17 @@ class DomainPruner:
                     )
 
                     if contradiction:
+                        emptied: List[str] = []
+
                         for letter in letters_in_rx:
                             if letter not in assigned_full:
                                 dom.set_candidates(letter, [])
                                 working[letter] = []
+                                emptied.append(letter)
 
-                        changed = True
+                        if emptied:
+                            changed = True
+                            next_frontier.update(emptied)
 
                         after = self._snapshot(working, letters_in_rx)
                         _append_domain_trace(
@@ -719,7 +796,6 @@ class DomainPruner:
                 # --------------------------------------------------------
                 # 5. Mass fallback
                 # --------------------------------------------------------
-
                 if not self.mass_pruning:
                     continue
 
@@ -737,14 +813,19 @@ class DomainPruner:
                 )
 
                 if contradiction:
+                    emptied = []
+
                     for letter in updates:
                         sletter = str(letter)
 
                         if sletter not in assigned_full:
                             dom.set_candidates(sletter, [])
                             working[sletter] = []
+                            emptied.append(sletter)
 
-                    changed = True
+                    if emptied:
+                        changed = True
+                        next_frontier.update(emptied)
 
                     after = self._snapshot(working, letters_in_rx)
                     _append_domain_trace(
@@ -781,5 +862,8 @@ class DomainPruner:
                         dom.add_candidates(sletter, [unknown_token])
 
             working = dom.as_dict()
+
+            if frontier is not None:
+                frontier = next_frontier
 
         return working

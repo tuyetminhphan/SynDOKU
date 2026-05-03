@@ -6,7 +6,7 @@ from itertools import permutations
 from typing import Dict, Iterable, List, Mapping, Sequence, Set, Tuple, Union
 from collections import defaultdict
 from ..Chem.reaction import Reaction
-from ..Chem.template import Template, rxn2temp
+from ..Chem.template import Template
 from ..Chem.utils import canonicalize_smiles
 
 from .backend import ReactionBackend
