@@ -31,7 +31,7 @@ class Problem:
     reactions: ReactionNetwork
     fpool: Dict[str, HillFormula]
     spool: Dict[str, str]
-    tpool: Dict[str, str]
+    tpool: Dict[str, Any]
     symmetry_orbits: Tuple[FrozenSet[str], ...] = field(default_factory=tuple)
     mass_poset: Optional[MassPoset] = None
     allow_unknown: bool = False
@@ -110,7 +110,7 @@ class Problem:
         letters: Optional[Iterable[str]] = None,
         spool: Optional[Iterable[str]] = None,
         fpool: Optional[Iterable[str]] = None,
-        tpool: Optional[Dict[str, str]] = None,
+        tpool: Optional[Dict[str, Any]] = None,
         detect_symmetry: bool = True,
         build_mass_poset: bool = True,
         allow_unknown: bool = False,

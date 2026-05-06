@@ -165,15 +165,17 @@ class TemplateValidation(Constraint):
         checked_reactions = 0
 
         for tmpl in templates:
-            smirks = self._template_smirks(tmpl)
-            if smirks is None:
+            template_payload = self._template_payload(tmpl)
+            if template_payload is None:
                 continue
 
             checked_templates += 1
 
             for synreactor_kwargs in configs:
                 reactor = SynReactor(
-                    substrate=lhs_substrate, template=smirks, **synreactor_kwargs
+                    substrate=lhs_substrate,
+                    template=template_payload,
+                    **synreactor_kwargs,
                 )
 
                 for rsmi in reactor.smarts_list:
@@ -277,25 +279,47 @@ class TemplateValidation(Constraint):
         return f"{lhs}>>{rhs}"
 
     @staticmethod
-    def _template_smirks(tmpl: Any) -> Optional[str]:
+    def _template_payload(tmpl: Any) -> Optional[Any]:
         """
-        Extract a SMIRKS string from a Template-like object.
+        Extract the object passed to SynReactor as ``template=...``.
+
+        Priority:
+
+        1. ``tmpl.rc`` if available
+        2. ``tmpl.template`` if available
+        3. ``tmpl.rule`` if available
+        4. ``tmpl.smirks`` for backward compatibility
+        5. raw string fallback
 
         :param tmpl: Template-like object.
         :type tmpl: Any
-        :return: SMIRKS string, if available.
-        :rtype: Optional[str]
+        :return: NetworkX graph or rule string.
+        :rtype: Optional[Any]
         """
         if tmpl is None:
             return None
 
-        if hasattr(tmpl, "smirks"):
-            return str(getattr(tmpl, "smirks"))
+        rc = getattr(tmpl, "rc", None)
+        if rc is not None:
+            return rc
 
-        text = str(tmpl)
+        if hasattr(tmpl, "template"):
+            value = getattr(tmpl, "template")
+            payload = value() if callable(value) else value
+            if payload is not None:
+                return payload
 
-        if ">>" in text or text.count(">") == 2:
-            return text
+        for attr in ("rule", "smirks"):
+            if hasattr(tmpl, attr):
+                value = getattr(tmpl, attr)
+                payload = value() if callable(value) else value
+                if payload is not None:
+                    return payload
+
+        if isinstance(tmpl, str):
+            text = tmpl.strip()
+            if ">>" in text or text.count(">") == 2:
+                return text
 
         return None
 

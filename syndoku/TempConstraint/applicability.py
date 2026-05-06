@@ -6,7 +6,7 @@ from itertools import permutations
 from typing import Dict, Iterable, List, Mapping, Sequence, Set, Tuple, Union
 from collections import defaultdict
 from ..Chem.reaction import Reaction
-from ..Chem.template import Template
+from ..Chem.template import Template, TemplateLike, _template_from_tpool_item
 from ..Chem.utils import canonicalize_smiles
 
 from .backend import ReactionBackend
@@ -36,9 +36,10 @@ def _reverse_reaction_for_template_index(reaction: Reaction) -> Reaction:
 
 def rxn2temp(
     reactions: Iterable[Union[Reaction, str]],
-    tpool: Mapping[str, str],
+    tpool: Mapping[str, TemplateLike],
     *,
     relaxed: bool = True,
+    filter: bool = True,
 ) -> Dict[str, List[Template]]:
     """
     Map each reaction string to applicable Template objects.
@@ -46,7 +47,17 @@ def rxn2temp(
     The returned dictionary uses ``Reaction.rxn_str`` as the key and returns
     full :class:`Template` objects as values.
 
-    Matching can be done in two modes:
+    ``tpool`` may contain old-style or new-style entries:
+
+    - ``tid -> rule_string``
+    - ``tid -> nx.Graph``
+    - ``tid -> Template``
+    - ``tid -> {"id": ..., "rule": ..., "rc": ...}``
+
+    If ``filter=False``, every reaction is mapped to the whole template pool,
+    without rule/arity filtering.
+
+    If ``filter=True``, matching can be done in two modes:
 
     - strict arity match, when ``relaxed=False``:
 
@@ -57,15 +68,15 @@ def rxn2temp(
       ``n_L(template) >= n_L(reaction)`` and
       ``n_R(template) >= n_R(reaction)``
 
-    Here, template arity is counted using dot-separated SMIRKS components,
-    while reaction arity is counted using expanded stoichiometric coefficients.
-
     :param reactions: Reactions to match.
     :type reactions: Iterable[Union[Reaction, str]]
-    :param tpool: Mapping from template ID to SMIRKS string.
-    :type tpool: Mapping[str, str]
+    :param tpool: Mapping from template ID to rule/template/record.
+    :type tpool: Mapping[str, TemplateLike]
     :param relaxed: Whether to use relaxed arity compatibility.
     :type relaxed: bool
+    :param filter: Whether to filter templates by rule availability and arity.
+        If ``False``, every reaction receives the whole template pool.
+    :type filter: bool
     :return: Mapping from reaction string to matching Template objects.
     :rtype: Dict[str, List[Template]]
 
@@ -81,6 +92,10 @@ def rxn2temp(
         >>> matches = rxn2temp(rxns, tpool, relaxed=True)
         >>> [tmpl.tid for tmpl in matches["2A>>B"]]
         ['T1']
+
+        >>> matches = rxn2temp(rxns, tpool, filter=False)
+        >>> [tmpl.tid for tmpl in matches["2A>>B"]]
+        ['T1', 'T2']
     """
     rxn_objs = [
         Reaction.parse(rxn) if isinstance(rxn, str) else rxn
@@ -88,8 +103,21 @@ def rxn2temp(
     ]
 
     templates = [
-        Template.from_smirks(tid, smirks)
-        for tid, smirks in tpool.items()
+        _template_from_tpool_item(str(tid), value)
+        for tid, value in tpool.items()
+    ]
+
+    if not filter:
+        return {
+            rxn.rxn_str: list(templates)
+            for rxn in rxn_objs
+        }
+
+    # Keep only templates that can be arity-matched.
+    templates = [
+        tmpl
+        for tmpl in templates
+        if tmpl.get_rule() is not None
     ]
 
     if not relaxed:
@@ -115,6 +143,7 @@ def rxn2temp(
         ]
 
     return mapping
+
 
 def template_arity_compatible(
     template_arity: Tuple[int, int],
