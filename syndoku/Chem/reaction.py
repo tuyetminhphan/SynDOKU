@@ -336,10 +336,10 @@ class Reaction:
         if not side:
             return []
 
-        if split_by and split_by not in side and len(side) > 1:
-            raise ValueError(
-                f"Expected delimiter '{split_by}' in reaction side '{side}'"
-            )
+        # if split_by and split_by not in side and len(side) > 1:
+        #     raise ValueError(
+        #         f"Expected delimiter '{split_by}' in reaction side '{side}'"
+        #     )
 
         for chunk in side.split(split_by):
             chunk = chunk.strip()
