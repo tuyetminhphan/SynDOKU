@@ -912,7 +912,7 @@ class BacktrackSolver:
                         continue
 
                     if map_rxn2temp is None:
-                        map_rxn2temp = rxn2temp(problem.reactions, problem.tpool)
+                        map_rxn2temp = rxn2temp(problem.reactions, problem.tpool, relaxed=True)
 
                     if not call_constraint_check(
                         constraint,
