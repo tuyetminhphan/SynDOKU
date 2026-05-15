@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import os
 import logging
-from typing import Any, Dict, List, Mapping, Sequence
+import json
+from typing import Any, Dict, List, Mapping, Sequence, Optional
 
 from ..Solver.solver import PartialAssignment, PartialUnknownSolveResult
 
@@ -118,16 +119,10 @@ def log_result_info(
     logger: logging.Logger,
     info: Dict[str, Any],
     solutions: Sequence[Mapping[str, str]],
+    traces: Optional[Sequence[Any]] = None,
 ) -> None:
     """
-    Log final solver info and solutions.
-
-    :param logger: Logger instance.
-    :type logger: logging.Logger
-    :param info: Result info dictionary.
-    :type info: Dict[str, Any]
-    :param solutions: Final solutions.
-    :type solutions: Sequence[Mapping[str, str]]
+    Log final solver info, solutions, and optionally pruning traces.
     """
     logger.info("Solver result info:")
     for key in sorted(info):
@@ -136,6 +131,13 @@ def log_result_info(
     logger.info("Final solutions (%d):", len(solutions))
     for idx, sol in enumerate(solutions, start=1):
         logger.info("  [%d] %s", idx, solution_repr(sol))
+
+    if traces is not None:
+        log_pruning_traces(
+            logger,
+            traces,
+            title="Solver last_traces",
+        )
 
 
 def log_partial_unknown_result(
@@ -233,4 +235,87 @@ def log_finish_solver(
             solutions_n,
             elapsed,
             explored,
+        )
+
+def trace_repr(trace: Any) -> str:
+    """
+    Return a compact JSON-like representation of a pruning trace.
+
+    :param trace: Trace object, usually PruningTrace.
+    :type trace: Any
+    :return: Compact serialized trace.
+    :rtype: str
+    """
+    if hasattr(trace, "to_dict") and callable(trace.to_dict):
+        payload = trace.to_dict()
+    elif isinstance(trace, Mapping):
+        payload = dict(trace)
+    else:
+        return repr(trace)
+
+    return json.dumps(
+        payload,
+        sort_keys=True,
+        ensure_ascii=False,
+        default=str,
+    )
+
+
+def log_pruning_traces(
+    logger: logging.Logger,
+    traces: Optional[Sequence[Any]],
+    *,
+    title: str = "Pruning traces",
+    summary_level: int = logging.INFO,
+    event_level: int = logging.DEBUG,
+    max_events: Optional[int] = None,
+) -> None:
+    """
+    Log pruning / validation trace events.
+
+    The summary is logged at ``summary_level``. Individual trace events are
+    logged at ``event_level`` so detailed traces appear when logging is set to
+    DEBUG.
+
+    :param logger: Logger instance.
+    :type logger: logging.Logger
+    :param traces: Trace events to log.
+    :type traces: Optional[Sequence[Any]]
+    :param title: Header text for the trace block.
+    :type title: str
+    :param summary_level: Logging level for the trace count.
+    :type summary_level: int
+    :param event_level: Logging level for individual events.
+    :type event_level: int
+    :param max_events: Optional maximum number of trace events to print.
+    :type max_events: Optional[int]
+    """
+    trace_list = list(traces or [])
+
+    logger.log(
+        summary_level,
+        "%s: %d event(s)",
+        title,
+        len(trace_list),
+    )
+
+    if not trace_list:
+        return
+
+    shown = trace_list if max_events is None else trace_list[:max_events]
+
+    for idx, trace in enumerate(shown, start=1):
+        logger.log(
+            event_level,
+            "  trace[%d/%d]: %s",
+            idx,
+            len(trace_list),
+            trace_repr(trace),
+        )
+
+    if max_events is not None and len(trace_list) > max_events:
+        logger.log(
+            event_level,
+            "  ... %d more trace event(s) omitted",
+            len(trace_list) - max_events,
         )

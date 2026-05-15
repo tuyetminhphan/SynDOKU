@@ -48,10 +48,10 @@ class LetterSelector:
         self._rx_letters: List[Set[str]] = []
         self._incident: Dict[str, List[int]] = defaultdict(list)
 
-        # cache: undirected + directed adjacency
-        self._und_adj: Dict[str, Set[str]] = {L: set() for L in self._letters_all}
-        self._out_adj: Dict[str, Set[str]] = {L: set() for L in self._letters_all}
-        self._in_adj: Dict[str, Set[str]] = {L: set() for L in self._letters_all}
+        # # cache: undirected + directed adjacency
+        # self._und_adj: Dict[str, Set[str]] = {L: set() for L in self._letters_all}
+        # self._out_adj: Dict[str, Set[str]] = {L: set() for L in self._letters_all}
+        # self._in_adj: Dict[str, Set[str]] = {L: set() for L in self._letters_all}
 
         # cache: pattern bonuses
         self._pattern_bonus: Dict[str, int] = Counter()
@@ -68,22 +68,22 @@ class LetterSelector:
                 self._incident[L].append(i)
 
             # undirected co-occurrence (clique projection)
-            inv = sorted(involved)
-            for a in range(len(inv)):
-                for b in range(a + 1, len(inv)):
-                    u, v = inv[a], inv[b]
-                    self._und_adj[u].add(v)
-                    self._und_adj[v].add(u)
+            # inv = sorted(involved)
+            # for a in range(len(inv)):
+            #     for b in range(a + 1, len(inv)):
+            #         u, v = inv[a], inv[b]
+            #         self._und_adj[u].add(v)
+            #         self._und_adj[v].add(u)
 
             # directed flow edges reactant -> product
-            lhs = sorted({t.letter for t in rx.lhs})
-            rhs = sorted({t.letter for t in rx.rhs})
-            for u in lhs:
-                for v in rhs:
-                    if u == v:
-                        continue
-                    self._out_adj[u].add(v)
-                    self._in_adj[v].add(u)
+            # lhs = sorted({t.letter for t in rx.lhs})
+            # rhs = sorted({t.letter for t in rx.rhs})
+            # for u in lhs:
+            #     for v in rhs:
+            #         if u == v:
+            #             continue
+            #         self._out_adj[u].add(v)
+            #         self._in_adj[v].add(u)
 
             # pattern detection boosts
             pat = PatternDetector.detect(rx)
@@ -103,145 +103,145 @@ class LetterSelector:
 
     # ------------------ articulation (Tarjan, no networkx) ------------------
 
-    def _articulation_strengths(self, nodes: Set[str]) -> Dict[str, int]:
-        if len(nodes) <= 2:
-            return {}
+    # def _articulation_strengths(self, nodes: Set[str]) -> Dict[str, int]:
+    #     if len(nodes) <= 2:
+    #         return {}
 
-        disc: Dict[str, int] = {}
-        low: Dict[str, int] = {}
-        parent: Dict[str, Optional[str]] = {v: None for v in nodes}
-        strength: Dict[str, int] = {v: 0 for v in nodes}
-        time = 0
+    #     disc: Dict[str, int] = {}
+    #     low: Dict[str, int] = {}
+    #     parent: Dict[str, Optional[str]] = {v: None for v in nodes}
+    #     strength: Dict[str, int] = {v: 0 for v in nodes}
+    #     time = 0
 
-        def neigh(u: str) -> List[str]:
-            return [v for v in self._und_adj.get(u, ()) if v in nodes]
+    #     def neigh(u: str) -> List[str]:
+    #         return [v for v in self._und_adj.get(u, ()) if v in nodes]
 
-        def dfs(u: str) -> None:
-            nonlocal time
-            time += 1
-            disc[u] = time
-            low[u] = time
-            child_count = 0
-            cut_children = 0
+    #     def dfs(u: str) -> None:
+    #         nonlocal time
+    #         time += 1
+    #         disc[u] = time
+    #         low[u] = time
+    #         child_count = 0
+    #         cut_children = 0
 
-            for v in neigh(u):
-                if v not in disc:
-                    parent[v] = u
-                    child_count += 1
-                    dfs(v)
-                    low[u] = min(low[u], low[v])
+    #         for v in neigh(u):
+    #             if v not in disc:
+    #                 parent[v] = u
+    #                 child_count += 1
+    #                 dfs(v)
+    #                 low[u] = min(low[u], low[v])
 
-                    if parent[u] is not None and low[v] >= disc[u]:
-                        cut_children += 1
-                elif v != parent[u]:
-                    low[u] = min(low[u], disc[v])
+    #                 if parent[u] is not None and low[v] >= disc[u]:
+    #                     cut_children += 1
+    #             elif v != parent[u]:
+    #                 low[u] = min(low[u], disc[v])
 
-            if parent[u] is None:
-                strength[u] = child_count if child_count > 1 else 0
-            else:
-                strength[u] = (cut_children + 1) if cut_children > 0 else 0
+    #         if parent[u] is None:
+    #             strength[u] = child_count if child_count > 1 else 0
+    #         else:
+    #             strength[u] = (cut_children + 1) if cut_children > 0 else 0
 
-        for start in sorted(nodes):
-            if start not in disc:
-                dfs(start)
+    #     for start in sorted(nodes):
+    #         if start not in disc:
+    #             dfs(start)
 
-        out = {v: s for v, s in strength.items() if s > 0}
-        logger.debug("Articulation strengths (unassigned-induced): %s", out)
-        return out
+    #     out = {v: s for v, s in strength.items() if s > 0}
+    #     logger.debug("Articulation strengths (unassigned-induced): %s", out)
+    #     return out
 
     # ------------------ flow path focus (BFS shortest path) ------------------
 
-    def _best_focus_path(
-        self, unassigned: Set[str]
-    ) -> Tuple[Set[str], Optional[List[str]]]:
-        nodes = set(self._letters_all)
-        if len(nodes) <= 1:
-            return set(), None
+    # def _best_focus_path(
+    #     self, unassigned: Set[str]
+    # ) -> Tuple[Set[str], Optional[List[str]]]:
+    #     nodes = set(self._letters_all)
+    #     if len(nodes) <= 1:
+    #         return set(), None
 
-        indeg = {v: 0 for v in nodes}
-        outdeg = {v: 0 for v in nodes}
-        for u in nodes:
-            outs = [v for v in self._out_adj.get(u, ()) if v in nodes]
-            outdeg[u] = len(outs)
-            for v in outs:
-                indeg[v] += 1
+    #     indeg = {v: 0 for v in nodes}
+    #     outdeg = {v: 0 for v in nodes}
+    #     for u in nodes:
+    #         outs = [v for v in self._out_adj.get(u, ()) if v in nodes]
+    #         outdeg[u] = len(outs)
+    #         for v in outs:
+    #             indeg[v] += 1
 
-        inflows = [v for v in nodes if indeg[v] == 0 and outdeg[v] > 0]
-        outflows = [v for v in nodes if outdeg[v] == 0 and indeg[v] > 0]
+    #     inflows = [v for v in nodes if indeg[v] == 0 and outdeg[v] > 0]
+    #     outflows = [v for v in nodes if outdeg[v] == 0 and indeg[v] > 0]
 
-        def netflow(v: str) -> int:
-            return outdeg[v] - indeg[v]
+    #     def netflow(v: str) -> int:
+    #         return outdeg[v] - indeg[v]
 
-        if not inflows or not outflows:
-            sorted_nodes = sorted(nodes, key=lambda x: (netflow(x), x))
-            pseudo_out = sorted_nodes[0]
-            pseudo_in = sorted_nodes[-1]
-            inflows = inflows or [pseudo_in]
-            outflows = outflows or [pseudo_out]
-            logger.debug(
-                "Flow: using pseudo endpoints pseudo_in=%s(net=%d) pseudo_out=%s(net=%d)",
-                pseudo_in,
-                netflow(pseudo_in),
-                pseudo_out,
-                netflow(pseudo_out),
-            )
+    #     if not inflows or not outflows:
+    #         sorted_nodes = sorted(nodes, key=lambda x: (netflow(x), x))
+    #         pseudo_out = sorted_nodes[0]
+    #         pseudo_in = sorted_nodes[-1]
+    #         inflows = inflows or [pseudo_in]
+    #         outflows = outflows or [pseudo_out]
+    #         logger.debug(
+    #             "Flow: using pseudo endpoints pseudo_in=%s(net=%d) pseudo_out=%s(net=%d)",
+    #             pseudo_in,
+    #             netflow(pseudo_in),
+    #             pseudo_out,
+    #             netflow(pseudo_out),
+    #         )
 
-        logger.debug("Flow: inflows=%s outflows=%s", sorted(inflows), sorted(outflows))
+    #     logger.debug("Flow: inflows=%s outflows=%s", sorted(inflows), sorted(outflows))
 
-        best_key: Optional[Tuple[int, int, int, Tuple[str, ...]]] = None
-        best_path: Optional[List[str]] = None
+    #     best_key: Optional[Tuple[int, int, int, Tuple[str, ...]]] = None
+    #     best_path: Optional[List[str]] = None
 
-        for s in sorted(inflows):
-            # BFS from s
-            q: List[str] = [s]
-            dist: Dict[str, int] = {s: 0}
-            parent: Dict[str, str] = {}
-            qi = 0
-            while qi < len(q):
-                u = q[qi]
-                qi += 1
-                for v in sorted(self._out_adj.get(u, ())):
-                    if v not in nodes or v in dist:
-                        continue
-                    dist[v] = dist[u] + 1
-                    parent[v] = u
-                    q.append(v)
+    #     for s in sorted(inflows):
+    #         # BFS from s
+    #         q: List[str] = [s]
+    #         dist: Dict[str, int] = {s: 0}
+    #         parent: Dict[str, str] = {}
+    #         qi = 0
+    #         while qi < len(q):
+    #             u = q[qi]
+    #             qi += 1
+    #             for v in sorted(self._out_adj.get(u, ())):
+    #                 if v not in nodes or v in dist:
+    #                     continue
+    #                 dist[v] = dist[u] + 1
+    #                 parent[v] = u
+    #                 q.append(v)
 
-            for t in sorted(outflows):
-                if t not in dist:
-                    continue
+    #         for t in sorted(outflows):
+    #             if t not in dist:
+    #                 continue
 
-                # reconstruct path s->t
-                path = [t]
-                cur = t
-                while cur != s:
-                    cur = parent[cur]
-                    path.append(cur)
-                path.reverse()
+    #             # reconstruct path s->t
+    #             path = [t]
+    #             cur = t
+    #             while cur != s:
+    #                 cur = parent[cur]
+    #                 path.append(cur)
+    #             path.reverse()
 
-                hops = dist[t]
-                unassigned_on_path = sum(1 for v in path if v in unassigned)
-                freq_sum = sum(int(self._freq.get(v, 0)) for v in path)
-                key = (unassigned_on_path, hops, -freq_sum, tuple(path))
+    #             hops = dist[t]
+    #             unassigned_on_path = sum(1 for v in path if v in unassigned)
+    #             freq_sum = sum(int(self._freq.get(v, 0)) for v in path)
+    #             key = (unassigned_on_path, hops, -freq_sum, tuple(path))
 
-                if best_key is None or key < best_key:
-                    best_key = key
-                    best_path = path
+    #             if best_key is None or key < best_key:
+    #                 best_key = key
+    #                 best_path = path
 
-        if best_path is None:
-            logger.debug("Flow: no inflow→outflow path found")
-            return set(), None
+    #     if best_path is None:
+    #         logger.debug("Flow: no inflow→outflow path found")
+    #         return set(), None
 
-        focus = set(best_path) & set(unassigned)
-        logger.debug(
-            "Flow: best_path unassigned_on_path=%d hops=%d freq_sum=%d path=%s focus=%s",
-            best_key[0],
-            best_key[1],
-            -best_key[2],
-            best_path,
-            sorted(focus),
-        )
-        return focus, best_path
+    #     focus = set(best_path) & set(unassigned)
+    #     logger.debug(
+    #         "Flow: best_path unassigned_on_path=%d hops=%d freq_sum=%d path=%s focus=%s",
+    #         best_key[0],
+    #         best_key[1],
+    #         -best_key[2],
+    #         best_path,
+    #         sorted(focus),
+    #     )
+    #     return focus, best_path
 
     # ------------------ completion gain ------------------
 
@@ -266,8 +266,8 @@ class LetterSelector:
         U = set(unassigned)
         logger.debug("LetterSelector.next_letter | unassigned=%s", sorted(U))
 
-        focus, focus_path = self._best_focus_path(U)
-        art = self._articulation_strengths(U)
+        # focus, focus_path = self._best_focus_path(U)
+        # art = self._articulation_strengths(U)
 
         scored: List[Tuple[Tuple[int, int, int, int, int, int, str], str]] = []
         for L in sorted(U):
@@ -275,29 +275,29 @@ class LetterSelector:
             freq = int(self._freq.get(L, 0)) if self._use_frequency else 0
             pat = int(self._pattern_bonus.get(L, 0))
             comp = int(self._completion_gain(U, L))
-            art_s = int(art.get(L, 0))
-            on_focus = 1 if (focus and L in focus) else 0
+            # art_s = int(art.get(L, 0))
+            # on_focus = 1 if (focus and L in focus) else 0
 
             # MRV first, then maximize others (negate), then alpha
             key = (
                 dom_size,
                 -comp,
                 -pat,
-                -on_focus,
-                -art_s,
+                # -on_focus,
+                # -art_s,
                 -freq,
                 L,
             )
             scored.append((key, L))
 
             logger.debug(
-                "Score L=%s dom=%d comp=%d pat=%d on_focus=%d art=%d freq=%d key=%s",
+                "Score L=%s dom=%d comp=%d pat=%d freq=%d key=%s",
                 L,
                 dom_size,
                 comp,
                 pat,
-                on_focus,
-                art_s,
+                # on_focus,
+                # art_s,
                 freq,
                 key,
             )
@@ -305,5 +305,5 @@ class LetterSelector:
         chosen = min(scored, key=lambda x: x[0])[1]
         top = sorted(scored, key=lambda x: x[0])[: min(10, len(scored))]
         logger.debug("Ranking top=%s", [(L, k) for k, L in top])
-        logger.debug("Selected=%s | focus_path=%s", chosen, focus_path)
+        # logger.debug("Selected=%s | focus_path=%s", chosen, focus_path)
         return chosen

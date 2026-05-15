@@ -96,11 +96,11 @@ def build_solver(use_template_validation: bool = False) -> BacktrackSolver:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--input", default="Data/formose/formose_abs.json")
-    parser.add_argument("--outdir", default="results/formose_backtrack_no_all_no_temp")
+    parser.add_argument("--input", default="Data/NOG/abstract.json")
+    parser.add_argument("--outdir", default="Data/NOG/NOG_backtrack_no_all_no_temp")
     parser.add_argument("--rounds", type=int, default=3)
-    parser.add_argument("--instance", default="medium")
-    parser.add_argument("--solver-name", default="(new)backtrack_no_all_no_temp")
+    parser.add_argument("--instance", default="NOG")
+    parser.add_argument("--solver-name", default="NOG_BT_no_all_no_temp")
     parser.add_argument("--stop-at-first", action="store_true")
     parser.add_argument("--traces", action="store_true")
     parser.add_argument("--use-template-validation", action="store_true")

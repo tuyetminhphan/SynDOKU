@@ -16,6 +16,7 @@ from ..Constraint.base import Constraint
 from ..Symmetry import SymmetryBreaking
 from ..PartialOrder.partial_order_pruner import PartialOrderPruner
 from ..Utils.trace import PruningTrace
+from ..Utils.log_helpers import log_pruning_traces
 
 
 logger = logging.getLogger("syndoku.backtrack")
@@ -563,6 +564,11 @@ class BacktrackSolver:
         if trace_enabled:
             self.last_traces = all_traces
             info["trace_count"] = len(self.last_traces)
+            log_pruning_traces(
+                logger,
+                self.last_traces,
+                title="BacktrackSolver decomposed last_traces",
+            )
 
         return SolveResult(
             solutions=solutions,
@@ -725,9 +731,15 @@ class BacktrackSolver:
                 self.last_traces = trace_events
 
                 info = {"reason": f"empty domain {letter}"}
+
                 if trace_enabled:
                     info["trace_count"] = len(trace_events)
                     info["frontier_pruning"] = self.use_frontier_pruning
+                    log_pruning_traces(
+                        logger,
+                        self.last_traces,
+                        title=f"{log_tag}BacktrackSolver single last_traces before early stop",
+                    )
 
                 return SolveResult(
                     [],
@@ -1367,6 +1379,11 @@ class BacktrackSolver:
         if trace_enabled:
             self.last_traces = trace_events
             info["trace_count"] = len(trace_events)
+            log_pruning_traces(
+                logger,
+                self.last_traces,
+                title=f"{log_tag}BacktrackSolver single last_traces",
+            )
 
         return SolveResult(
             solutions=solutions,
