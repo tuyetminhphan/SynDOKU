@@ -633,6 +633,58 @@ class DomainPruner:
                     if unknown_capable:
                         continue
 
+                # --------------------------------------------------------
+                # 1. Mass propagation
+                # --------------------------------------------------------
+                if self.mass_pruning and propagator is not None:
+                    before = self._snapshot(working, letters_in_rx)
+
+                    updates, contradiction = propagator.prune(
+                        rx,
+                        domains=working,
+                        assigned=assigned_known,
+                        candidate_mass=candidate_mass,
+                        mass_index=mass_index,
+                    )
+
+                    if contradiction:
+                        emptied = []
+
+                        for letter in updates:
+                            sletter = str(letter)
+
+                            if sletter not in assigned_full:
+                                dom.set_candidates(sletter, [])
+                                working[sletter] = []
+                                emptied.append(sletter)
+
+                        if emptied:
+                            changed = True
+                            next_frontier.update(emptied)
+
+                        after = self._snapshot(working, letters_in_rx)
+                        _append_domain_trace(
+                            event="mass_contradiction",
+                            reaction=rx,
+                            before=before,
+                            after=after,
+                            reason="mass propagation contradiction",
+                            result=False,
+                        )
+                        break
+
+                    for letter, new_list in updates.items():
+                        _apply_update(str(letter), new_list)
+
+                    after = self._snapshot(working, letters_in_rx)
+                    _append_domain_trace(
+                        event="mass",
+                        reaction=rx,
+                        before=before,
+                        after=after,
+                        reason="mass propagation pruning",
+                    )
+
                 pat = PatternDetector.detect(rx)
 
                 # --------------------------------------------------------
@@ -793,62 +845,62 @@ class DomainPruner:
                         reason="exhaustive formula-balance pruning",
                     )
 
-                # --------------------------------------------------------
-                # 5. Mass fallback
-                # --------------------------------------------------------
-                if not self.mass_pruning:
-                    continue
+                # # --------------------------------------------------------
+                # # 5. Mass fallback
+                # # --------------------------------------------------------
+                # if not self.mass_pruning:
+                #     continue
 
-                if propagator is None:
-                    continue
+                # if propagator is None:
+                #     continue
 
-                before = self._snapshot(working, letters_in_rx)
+                # before = self._snapshot(working, letters_in_rx)
 
-                updates, contradiction = propagator.prune(
-                    rx,
-                    domains=working,
-                    assigned=assigned_known,
-                    candidate_mass=candidate_mass,
-                    mass_index=mass_index,
-                )
+                # updates, contradiction = propagator.prune(
+                #     rx,
+                #     domains=working,
+                #     assigned=assigned_known,
+                #     candidate_mass=candidate_mass,
+                #     mass_index=mass_index,
+                # )
 
-                if contradiction:
-                    emptied = []
+                # if contradiction:
+                #     emptied = []
 
-                    for letter in updates:
-                        sletter = str(letter)
+                #     for letter in updates:
+                #         sletter = str(letter)
 
-                        if sletter not in assigned_full:
-                            dom.set_candidates(sletter, [])
-                            working[sletter] = []
-                            emptied.append(sletter)
+                #         if sletter not in assigned_full:
+                #             dom.set_candidates(sletter, [])
+                #             working[sletter] = []
+                #             emptied.append(sletter)
 
-                    if emptied:
-                        changed = True
-                        next_frontier.update(emptied)
+                #     if emptied:
+                #         changed = True
+                #         next_frontier.update(emptied)
 
-                    after = self._snapshot(working, letters_in_rx)
-                    _append_domain_trace(
-                        event="mass_contradiction",
-                        reaction=rx,
-                        before=before,
-                        after=after,
-                        reason="mass propagation contradiction",
-                        result=False,
-                    )
-                    break
+                #     after = self._snapshot(working, letters_in_rx)
+                #     _append_domain_trace(
+                #         event="mass_contradiction",
+                #         reaction=rx,
+                #         before=before,
+                #         after=after,
+                #         reason="mass propagation contradiction",
+                #         result=False,
+                #     )
+                #     break
 
-                for letter, new_list in updates.items():
-                    _apply_update(str(letter), new_list)
+                # for letter, new_list in updates.items():
+                #     _apply_update(str(letter), new_list)
 
-                after = self._snapshot(working, letters_in_rx)
-                _append_domain_trace(
-                    event="mass",
-                    reaction=rx,
-                    before=before,
-                    after=after,
-                    reason="mass propagation pruning",
-                )
+                # after = self._snapshot(working, letters_in_rx)
+                # _append_domain_trace(
+                #     event="mass",
+                #     reaction=rx,
+                #     before=before,
+                #     after=after,
+                #     reason="mass propagation pruning",
+                # )
 
             # Final invariant restoration.
             for letter, value in assigned_full.items():
