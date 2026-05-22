@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
+from collections import Counter
 
 
 @dataclass(frozen=True)
@@ -643,3 +644,43 @@ class PruningTrace:
             return {str(k): cls._serializable(v) for k, v in value.items()}
 
         return str(value)
+
+
+def summarize_traces(traces: Sequence[PruningTrace]) -> Dict[str, Any]:
+    event_counts = Counter()
+    removed_by_event = Counter()
+    exact_by_constraint = Counter()
+    exact_fail_by_constraint = Counter()
+    symmetry_by_rule = Counter()
+
+    for tr in traces:
+        key = f"{tr.kind}:{tr.event}"
+        event_counts[key] += 1
+
+        # Use before_sizes/after_sizes, not len(tr.removed).
+        # tr.removed is only a preview and may be truncated.
+        removed_n = 0
+        for letter, before_n in tr.before_sizes.items():
+            after_n = tr.after_sizes.get(letter, before_n)
+            removed_n += max(0, int(before_n) - int(after_n))
+
+        if removed_n:
+            removed_by_event[key] += removed_n
+
+        if tr.kind == "exact" and tr.constraint:
+            exact_by_constraint[tr.constraint] += 1
+            if tr.result is False:
+                exact_fail_by_constraint[tr.constraint] += 1
+
+        if tr.kind == "symmetry":
+            rule = tr.rule or tr.event
+            symmetry_by_rule[rule] += 1
+
+    return {
+        "trace_event_counts": dict(event_counts),
+        "removed_by_event": dict(removed_by_event),
+        "trace_exact_by_constraint": dict(exact_by_constraint),
+        "trace_exact_fail_by_constraint": dict(exact_fail_by_constraint),
+        "trace_symmetry_by_rule": dict(symmetry_by_rule),
+        "removed_total": int(sum(removed_by_event.values())),
+    }

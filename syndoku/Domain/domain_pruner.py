@@ -140,6 +140,7 @@ class DomainPruner:
         )
 
         self.last_traces: List[PruningTrace] = []
+        self.last_stats: Dict[str, int] = {}
 
     @staticmethod
     def _reaction_letters(reaction: Any) -> Set[str]:
@@ -387,9 +388,15 @@ class DomainPruner:
         :return: Pruned working domains.
         :rtype: Dict[str, List[str]]
         """
+
         self.last_traces = []
         trace_enabled = bool(traces)
         trace_events = self.last_traces
+        stats = {
+            "pruning_rounds": 0,
+            "reaction_visits": 0,
+            "changed_rounds": 0,
+            }
 
         unknown_token = str(getattr(problem, "unknown_token", "__UNKNOWN__"))
         allow_unknown = bool(getattr(problem, "allow_unknown", False))
@@ -462,8 +469,11 @@ class DomainPruner:
                 break
 
             iteration += 1
+            stats["pruning_rounds"] += 1
             changed = False
             next_frontier: Set[str] = set()
+
+
 
             # Rebuild Domain object from current working mapping.
             dom = problem.domain_from_mapping(working)
@@ -612,7 +622,9 @@ class DomainPruner:
 
                 if frontier is not None and not (letters_in_rx & frontier):
                     continue
-
+                
+                stats["reaction_visits"] += 1
+                
                 # Fully assigned known reaction -> safe to prune.
                 fully_known = all(letter in assigned_known for letter in letters_in_rx)
 
@@ -915,7 +927,11 @@ class DomainPruner:
 
             working = dom.as_dict()
 
+            if changed:
+                stats["changed_rounds"] += 1
+
             if frontier is not None:
                 frontier = next_frontier
-
+                
+        self.last_stats = stats
         return working

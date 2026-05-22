@@ -4,6 +4,7 @@ import logging
 from inspect import Parameter, signature
 from time import perf_counter
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
+from collections import Counter
 
 from .solver import SolveResult
 from ..Domain.domain import Domain
@@ -289,6 +290,33 @@ class BacktrackSolver:
 
         return result
 
+    @staticmethod
+    def _collect_pruner_stats(
+        pruner: Any,
+        stats: Dict[str, Any],
+        *,
+        prefix: str,
+    ) -> None:
+        """
+        Accumulate pruning statistics from a pruner exposing ``last_stats``.
+
+        Expected fields in ``pruner.last_stats``:
+        - pruning_rounds
+        - changed_rounds
+        - reaction_visits
+        """
+        pstats = getattr(pruner, "last_stats", {}) or {}
+
+        stats[f"{prefix}_pruner_calls"] += 1
+        stats[f"{prefix}_pruning_rounds"] += int(
+            pstats.get("pruning_rounds", 0)
+        )
+        stats[f"{prefix}_pruning_changed_rounds"] += int(
+            pstats.get("changed_rounds", 0)
+        )
+        stats[f"{prefix}_reaction_visits"] += int(
+            pstats.get("reaction_visits", 0)
+        )
     # ------------------------------------------------------------------
     # Public solve
     # ------------------------------------------------------------------
@@ -610,7 +638,6 @@ class BacktrackSolver:
         trace_events: List[PruningTrace] = []
         self.last_traces = []
 
-        # IMPORTANT: reset symmetry per solve call.
         self.symmetry = None
 
         pool_names: List[str] = list(problem.fpool.keys())
@@ -637,6 +664,7 @@ class BacktrackSolver:
             traces=trace_enabled,
             depth=0,
         )
+        self._collect_pruner_stats(pruner, stats, prefix="domain")
         self._collect_last_traces(pruner, trace_events, trace_enabled)
 
         logger.info(
@@ -802,6 +830,31 @@ class BacktrackSolver:
         solutions: List[Dict[str, str]] = []
         depth = 0
 
+        stats: Dict[str, Any] = {
+            # Search-tree size
+            "nodes": 0,                    # number of recursive states visited
+            "branches": 0,                 # number of candidate assignments tried
+
+            # Exact validation
+            "full_reaction_checks": 0,      # fully assigned reactions checked
+            "full_reaction_failures": 0,
+            "constraint_checks": Counter(), # AtomBalance, DBEIdentity, TemplateValidation, ...
+            "constraint_failures": Counter(),
+            "template_validation_calls": 0,
+
+            # Failure / pruning reasons
+            "forward_check_failures": 0,
+            "domain_wipeouts": 0,
+            "range_prune_failures": 0,
+            "symmetry_prunes": 0,
+
+            # Propagation cost
+            "domain_pruner_calls": 0,
+            "domain_pruning_rounds": 0,
+            "domain_pruning_changed_rounds": 0,
+            "domain_reaction_visits": 0,
+        }
+        
         def min_max_sum_C(letter_list: Sequence[str]) -> Tuple[int, int]:
             mn = mx = 0
 
@@ -888,18 +941,31 @@ class BacktrackSolver:
             *args: Any,
             **kwargs: Any,
         ) -> bool:
+            cname = str(getattr(constraint, "name", constraint.__class__.__name__))
+
+            stats["constraint_checks"][cname] += 1
+
+            if "temp" in cname.lower():
+                stats["template_validation_calls"] += 1
+
             if trace_enabled and self._accepts_kwarg(constraint.check, "traces"):
                 kwargs["traces"] = True
 
             if trace_enabled and self._accepts_kwarg(constraint.check, "depth"):
                 kwargs["depth"] = depth
 
-            result = constraint.check(*args, **kwargs)
+            result = bool(constraint.check(*args, **kwargs))
+
+            if not result:
+                stats["constraint_failures"][cname] += 1
+
             self._collect_last_traces(constraint, trace_events, trace_enabled)
 
-            return bool(result)
+            return result
 
         def check_full_reaction(rxn: Reaction) -> bool:
+            stats["full_reaction_checks"] += 1
+
             present = {
                 term.letter
                 for term in (*rxn.lhs, *rxn.rhs)
@@ -924,7 +990,7 @@ class BacktrackSolver:
                         continue
 
                     if map_rxn2temp is None:
-                        map_rxn2temp = rxn2temp(problem.reactions, problem.tpool, relaxed=True)
+                        map_rxn2temp = rxn2temp(problem.reactions, problem.tpool)
 
                     if not call_constraint_check(
                         constraint,
@@ -932,10 +998,12 @@ class BacktrackSolver:
                         temp_mapping,
                         rxn2temp=map_rxn2temp,
                     ):
+                        stats["full_reaction_failures"] += 1
                         return False
 
                 else:
                     if not call_constraint_check(constraint, rxn, mapping):
+                        stats["full_reaction_failures"] += 1
                         return False
 
             return True
@@ -992,6 +1060,7 @@ class BacktrackSolver:
             nonlocal depth
 
             depth += 1
+            stats["nodes"] += 1
 
             if len(assigned) == len(letters):
                 logger.info(
@@ -1019,6 +1088,7 @@ class BacktrackSolver:
             )
 
             for value in order_values(letter):
+                stats["branches"] += 1
                 logger.debug(
                     "%s%sTry %s = %s",
                     log_tag,
@@ -1068,6 +1138,7 @@ class BacktrackSolver:
                 )
 
                 if failed:
+                    stats["forward_check_failures"] += 1
                     logger.debug(
                         "%s%sForward-check failed at %s = %s",
                         log_tag,
@@ -1112,6 +1183,7 @@ class BacktrackSolver:
                     )
 
                     if not ok_sym:
+                        stats["symmetry_prunes"] += 1
                         if self.use_symmetry_no_good:
                             self._call_traced_method(
                                 self.symmetry,
@@ -1138,6 +1210,7 @@ class BacktrackSolver:
                         other not in assigned and not domains[other]
                         for other in letters
                     ):
+                        stats["domain_wipeouts"] += 1
                         if self.use_symmetry_no_good:
                             self._call_traced_method(
                                 self.symmetry,
@@ -1172,6 +1245,7 @@ class BacktrackSolver:
                     traces=trace_enabled,
                     depth=depth,
                 )
+                self._collect_pruner_stats(pruner, stats, prefix="domain")
                 self._collect_last_traces(pruner, trace_events, trace_enabled)
 
                 # Poset pruning remains global unless PartialOrderPruner also
@@ -1265,6 +1339,7 @@ class BacktrackSolver:
 
                     else:
                         if self.use_range_pruning:
+                            stats["range_prune_failures"] += 1
                             if not partial_ranges(lhs_list, rhs_list):
                                 logger.debug(
                                     "%s%sRange prune failed in %s at %s = %s",
@@ -1362,6 +1437,7 @@ class BacktrackSolver:
         info: Dict[str, Any] = {
             "solution_count": len(solutions),
             "frontier_pruning": self.use_frontier_pruning,
+            "stats": stats
         }
 
         if self.symmetry is not None:
