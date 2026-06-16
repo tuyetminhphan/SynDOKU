@@ -66,7 +66,7 @@ class BacktrackSolver:
         use_symmetry_dominance: bool = True,
         use_symmetry_lex_leader: bool = True,
         use_poset_pruning: bool = True,
-        poset_max_iters: int = 3,
+        max_iters: int = 3,
         decompose_disjoint: bool = True,
         decompose_order: str = "small_first",
         decompose_cache: bool = True,
@@ -139,7 +139,7 @@ class BacktrackSolver:
         self.symmetry: Optional[SymmetryBreaking] = None
 
         self.use_poset_pruning: bool = bool(use_poset_pruning)
-        self.poset_max_iters: int = int(poset_max_iters)
+        self.max_iters: int = int(max_iters)
 
         self.decompose_disjoint: bool = bool(decompose_disjoint)
         self.decompose_order: str = str(decompose_order)
@@ -631,15 +631,6 @@ class BacktrackSolver:
         :return: Solve result.
         :rtype: SolveResult
         """
-        start = perf_counter()
-        logger.info("%sStarting BacktrackSolver single", log_tag)
-
-        trace_enabled = bool(traces)
-        trace_events: List[PruningTrace] = []
-        self.last_traces = []
-
-        self.symmetry = None
-
         stats: Dict[str, Any] = {
             # Search-tree size
             "nodes": 0,                    # number of recursive states visited
@@ -650,7 +641,6 @@ class BacktrackSolver:
             "full_reaction_failures": 0,
             "constraint_checks": Counter(), # AtomBalance, DBEIdentity, TemplateValidation, ...
             "constraint_failures": Counter(),
-            "template_validation_calls": 0,
 
             # Failure / pruning reasons
             "forward_check_failures": 0,
@@ -665,6 +655,15 @@ class BacktrackSolver:
             "domain_reaction_visits": 0,
         }
         
+        start = perf_counter()
+        logger.info("%sStarting BacktrackSolver single", log_tag)
+
+        trace_enabled = bool(traces)
+        trace_events: List[PruningTrace] = []
+        self.last_traces = []
+
+        self.symmetry = None
+
         pool_names: List[str] = list(problem.fpool.keys())
 
         letters: List[str] = list(problem.letters)
@@ -684,6 +683,7 @@ class BacktrackSolver:
         domains = pruner.iterative_prune(
             problem,
             domains=domains,
+            max_iters=self.max_iters,
             assigned=None,
             affected_only=False,
             traces=trace_enabled,
@@ -714,7 +714,7 @@ class BacktrackSolver:
                 problem,
                 domains=domains,
                 assigned=None,
-                max_iters=self.poset_max_iters,
+                max_iters=self.max_iters,
             )
             domains = self._unpack_prune_result(
                 result,
@@ -945,9 +945,6 @@ class BacktrackSolver:
             cname = str(getattr(constraint, "name", constraint.__class__.__name__))
 
             stats["constraint_checks"][cname] += 1
-
-            if "temp" in cname.lower():
-                stats["template_validation_calls"] += 1
 
             if trace_enabled and self._accepts_kwarg(constraint.check, "traces"):
                 kwargs["traces"] = True
@@ -1236,7 +1233,7 @@ class BacktrackSolver:
                     problem,
                     domains=domains,
                     assigned=assigned,
-                    max_iters=5,
+                    max_iters=self.max_iters,
                     affected_letters=(
                         affected_letters
                         if self.use_frontier_pruning
@@ -1261,7 +1258,7 @@ class BacktrackSolver:
                         problem,
                         domains=domains,
                         assigned=assigned,
-                        max_iters=self.poset_max_iters,
+                        max_iters=self.max_iters,
                         affected_letters=(
                             affected_letters
                             if self.use_frontier_pruning
