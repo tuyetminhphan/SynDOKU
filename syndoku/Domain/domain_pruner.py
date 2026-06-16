@@ -318,21 +318,21 @@ class DomainPruner:
         """
         law = getattr(problem, "conservation_law", None)
 
-        if law is not None:
-            return law
+        # if law is not None:
+        #     return law
 
-        law = ConservationLawFinder.from_problem(
-            problem,
-            max_multiplicity=self.max_multiplicity,
-        )
+        # law = ConservationLawFinder.from_problem(
+        #     problem,
+        #     max_multiplicity=self.max_multiplicity,
+        # )
 
-        try:
-            setattr(problem, "conservation_law", law)
-        except Exception:
-            logger.debug(
-                "Could not cache conservation law on problem",
-                exc_info=True,
-            )
+        # try:
+        #     setattr(problem, "conservation_law", law)
+        # except Exception:
+        #     logger.debug(
+        #         "Could not cache conservation law on problem",
+        #         exc_info=True,
+        #     )
 
         return law
 
