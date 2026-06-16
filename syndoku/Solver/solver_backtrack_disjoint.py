@@ -640,9 +640,34 @@ class BacktrackSolver:
 
         self.symmetry = None
 
-        pool_names: List[str] = list(problem.fpool.keys())
-        letters: List[str] = list(problem.letters)
+        stats: Dict[str, Any] = {
+            # Search-tree size
+            "nodes": 0,                    # number of recursive states visited
+            "branches": 0,                 # number of candidate assignments tried
 
+            # Exact validation
+            "full_reaction_checks": 0,      # fully assigned reactions checked
+            "full_reaction_failures": 0,
+            "constraint_checks": Counter(), # AtomBalance, DBEIdentity, TemplateValidation, ...
+            "constraint_failures": Counter(),
+            "template_validation_calls": 0,
+
+            # Failure / pruning reasons
+            "forward_check_failures": 0,
+            "domain_wipeouts": 0,
+            "range_prune_failures": 0,
+            "symmetry_prunes": 0,
+
+            # Propagation cost
+            "domain_pruner_calls": 0,
+            "domain_pruning_rounds": 0,
+            "domain_pruning_changed_rounds": 0,
+            "domain_reaction_visits": 0,
+        }
+        
+        pool_names: List[str] = list(problem.fpool.keys())
+
+        letters: List[str] = list(problem.letters)
         domains: Dict[str, List[str]] = problem.domain().as_dict()
 
         pruner = DomainPruner(
@@ -830,30 +855,6 @@ class BacktrackSolver:
         solutions: List[Dict[str, str]] = []
         depth = 0
 
-        stats: Dict[str, Any] = {
-            # Search-tree size
-            "nodes": 0,                    # number of recursive states visited
-            "branches": 0,                 # number of candidate assignments tried
-
-            # Exact validation
-            "full_reaction_checks": 0,      # fully assigned reactions checked
-            "full_reaction_failures": 0,
-            "constraint_checks": Counter(), # AtomBalance, DBEIdentity, TemplateValidation, ...
-            "constraint_failures": Counter(),
-            "template_validation_calls": 0,
-
-            # Failure / pruning reasons
-            "forward_check_failures": 0,
-            "domain_wipeouts": 0,
-            "range_prune_failures": 0,
-            "symmetry_prunes": 0,
-
-            # Propagation cost
-            "domain_pruner_calls": 0,
-            "domain_pruning_rounds": 0,
-            "domain_pruning_changed_rounds": 0,
-            "domain_reaction_visits": 0,
-        }
         
         def min_max_sum_C(letter_list: Sequence[str]) -> Tuple[int, int]:
             mn = mx = 0

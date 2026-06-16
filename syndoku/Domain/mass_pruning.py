@@ -1,12 +1,8 @@
 from __future__ import annotations
 
-import logging
-from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Set, Tuple
-from collections import Counter, defaultdict
-from fractions import Fraction
+from collections import Counter
 
-from ..Chem.pattern import IsomerPattern, OligomerPattern, OtherPattern, PatternDetector
 
 from .mass_index import (
     MassIndex,

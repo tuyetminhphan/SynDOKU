@@ -6,7 +6,7 @@ from typing import Dict, List, Optional, Set, Tuple
 
 from .problem import Problem
 from ..Domain.domain import Domain
-from ..Chem.pattern import PatternDetector, IsomerPattern, OligomerPattern
+from ..Chem.conservation_law import ConservationLaw, ConservationLawFinder
 
 logger = logging.getLogger("syndoku.letter_selector")
 
@@ -54,7 +54,7 @@ class LetterSelector:
         # self._in_adj: Dict[str, Set[str]] = {L: set() for L in self._letters_all}
 
         # cache: pattern bonuses
-        self._pattern_bonus: Dict[str, int] = Counter()
+        self._relation_bonus: Dict[str, int] = Counter()
 
         self._build_cache()
 
@@ -67,40 +67,93 @@ class LetterSelector:
             for L in involved:
                 self._incident[L].append(i)
 
-            # undirected co-occurrence (clique projection)
-            # inv = sorted(involved)
-            # for a in range(len(inv)):
-            #     for b in range(a + 1, len(inv)):
-            #         u, v = inv[a], inv[b]
-            #         self._und_adj[u].add(v)
-            #         self._und_adj[v].add(u)
-
-            # directed flow edges reactant -> product
-            # lhs = sorted({t.letter for t in rx.lhs})
-            # rhs = sorted({t.letter for t in rx.rhs})
-            # for u in lhs:
-            #     for v in rhs:
-            #         if u == v:
-            #             continue
-            #         self._out_adj[u].add(v)
-            #         self._in_adj[v].add(u)
-
-            # pattern detection boosts
-            pat = PatternDetector.detect(rx)
-            if isinstance(pat, IsomerPattern):
-                self._pattern_bonus[pat.a] += 6
-                self._pattern_bonus[pat.b] += 6
-            elif isinstance(pat, OligomerPattern):
-                self._pattern_bonus[pat.monomer] += 5
-                self._pattern_bonus[pat.product] += 5
+        self._build_relation_bonus()
 
         logger.debug(
-            "LetterSelector cache built: |letters|=%d |reactions|=%d |pattern_letters|=%d",
+            "LetterSelector cache built: |letters|=%d |reactions|=%d |relation_letters|=%d",
             len(self._letters_all),
             len(self._problem.reactions),
-            sum(1 for _, v in self._pattern_bonus.items() if v),
+            sum(1 for _, v in self._relation_bonus.items() if v),
         )
 
+    def _get_conservation_law(self) -> ConservationLaw:
+        """
+        Return the conservation law associated with the current problem.
+
+        If ``problem.conservation_law`` already exists, it is reused.
+        Otherwise, the law is computed lazily from the reaction network and
+        cached back on the problem object when possible.
+
+        :return: Conservation-law summary containing inferred isomers and
+            oligomers.
+        :rtype: ConservationLaw
+        """
+        law = getattr(self._problem, "conservation_law", None)
+
+        if law is not None:
+            return law
+
+        law = ConservationLawFinder.from_problem(
+            self._problem,
+            max_multiplicity=self._max_multiplicity,
+        )
+
+        try:
+            setattr(self._problem, "conservation_law", law)
+        except Exception:
+            logger.debug(
+                "Could not cache conservation law on problem",
+                exc_info=True,
+            )
+
+        return law
+
+    def _build_relation_bonus(self) -> None:
+        """
+        Build letter-selection bonuses from conservation-law relations.
+
+        Isomer and oligomer bonuses are no longer detected from local reaction
+        patterns. They are inferred globally from the left-nullspace
+        conservation laws of the reaction network.
+
+        :return: None.
+        :rtype: None
+        """
+        try:
+            law = self._get_conservation_law()
+        except Exception:
+            logger.warning(
+                "Could not build conservation-law relation bonuses",
+                exc_info=True,
+            )
+            return
+
+        for isomer in law.isomers:
+            a = str(isomer.a)
+            b = str(isomer.b)
+
+            if a in self._letters_all:
+                self._relation_bonus[a] += 6
+
+            if b in self._letters_all:
+                self._relation_bonus[b] += 6
+
+        for oligomer in law.oligomers:
+            monomer = str(oligomer.monomer)
+            product = str(oligomer.product)
+
+            if monomer in self._letters_all:
+                self._relation_bonus[monomer] += 5
+
+            if product in self._letters_all:
+                self._relation_bonus[product] += 5
+
+        logger.debug(
+            "Conservation-law relation bonuses built: isomers=%d oligomers=%d bonus=%s",
+            len(law.isomers),
+            len(law.oligomers),
+            dict(self._relation_bonus),
+        )
     # ------------------ articulation (Tarjan, no networkx) ------------------
 
     # def _articulation_strengths(self, nodes: Set[str]) -> Dict[str, int]:
@@ -269,11 +322,11 @@ class LetterSelector:
         # focus, focus_path = self._best_focus_path(U)
         # art = self._articulation_strengths(U)
 
-        scored: List[Tuple[Tuple[int, int, int, int, int, int, str], str]] = []
+        scored: List[Tuple[Tuple[int, int, int, int, str], str]] = []
         for L in sorted(U):
             dom_size = int(self._domain.letter_size(L))
             freq = int(self._freq.get(L, 0)) if self._use_frequency else 0
-            pat = int(self._pattern_bonus.get(L, 0))
+            rel = int(self._relation_bonus.get(L, 0))
             comp = int(self._completion_gain(U, L))
             # art_s = int(art.get(L, 0))
             # on_focus = 1 if (focus and L in focus) else 0
@@ -282,7 +335,7 @@ class LetterSelector:
             key = (
                 dom_size,
                 -comp,
-                -pat,
+                -rel,
                 # -on_focus,
                 # -art_s,
                 -freq,
@@ -291,11 +344,11 @@ class LetterSelector:
             scored.append((key, L))
 
             logger.debug(
-                "Score L=%s dom=%d comp=%d pat=%d freq=%d key=%s",
+                "Score L=%s dom=%d comp=%d rel=%d freq=%d key=%s",
                 L,
                 dom_size,
                 comp,
-                pat,
+                rel,
                 # on_focus,
                 # art_s,
                 freq,

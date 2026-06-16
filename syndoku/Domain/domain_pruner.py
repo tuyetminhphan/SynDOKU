@@ -4,12 +4,8 @@ import logging
 from collections import defaultdict
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Set, Tuple
 
-from ..Chem.pattern import (
-    IsomerPattern,
-    OligomerPattern,
-    PatternDetector,
-    SplitMergePattern,
-)
+from ..Chem.conservation_law import ConservationLaw, ConservationLawFinder
+from ..Chem.pattern import PatternDetector, SplitMergePattern
 from ..Chem.utils import counts_to_key, element_counts
 
 from .domain import Domain
@@ -301,6 +297,45 @@ class DomainPruner:
 
         return letter_index
 
+
+    def _get_conservation_law(
+        self,
+        problem: Any,
+    ) -> ConservationLaw:
+        """
+        Return the conservation law associated with a problem.
+
+        If ``problem.conservation_law`` already exists, it is reused. Otherwise
+        the law is computed lazily from the reaction network and cached back on
+        the problem object when possible.
+
+        :param problem: Problem-like object exposing ``reactions`` and
+            ``letters``.
+        :type problem: Any
+        :return: Conservation-law summary containing inferred isomers and
+            oligomers.
+        :rtype: ConservationLaw
+        """
+        law = getattr(problem, "conservation_law", None)
+
+        if law is not None:
+            return law
+
+        law = ConservationLawFinder.from_problem(
+            problem,
+            max_multiplicity=self.max_multiplicity,
+        )
+
+        try:
+            setattr(problem, "conservation_law", law)
+        except Exception:
+            logger.debug(
+                "Could not cache conservation law on problem",
+                exc_info=True,
+            )
+
+        return law
+
     @staticmethod
     def _snapshot(
         working: Mapping[str, List[str]],
@@ -400,6 +435,10 @@ class DomainPruner:
             "pruning_rounds": 0,
             "reaction_visits": 0,
             "changed_rounds": 0,
+            "isomers": 0,
+            "oligomers": 0,
+            "isomer_relation_visits": 0,
+            "oligomer_relation_visits": 0
             }
 
         unknown_token = str(getattr(problem, "unknown_token", "__UNKNOWN__"))
@@ -450,6 +489,10 @@ class DomainPruner:
             elem_set |= set(element_counts(formula).keys())
 
         element_order = sorted(elem_set)
+
+        conservation_law = self._get_conservation_law(problem)
+        stats["isomers"] = len(conservation_law.isomers)
+        stats["oligomers"] = len(conservation_law.oligomers)
 
         candidate_mass: Dict[str, Optional[int]] = {}
         propagator: Optional[MassConstraintPropagator] = None
@@ -621,6 +664,93 @@ class DomainPruner:
                     )
                 )
 
+            # --------------------------------------------------------
+            # 1. Conservation-law isomer pruning
+            # --------------------------------------------------------
+            if self.isomer_pruning:
+                for isomer in conservation_law.isomers:
+                    a = str(isomer.a)
+                    b = str(isomer.b)
+                    affected = (a, b)
+
+                    if a not in working or b not in working:
+                        continue
+
+                    if frontier is not None and not (set(affected) & frontier):
+                        continue
+
+                    before = self._snapshot(working, affected)
+
+                    new_a, new_b = self.isomer_pruner.prune(
+                        isomer,
+                        working=working,
+                        letter_index=letter_index,
+                        formula_key=formula_key,
+                        unknown_token=unknown_token,
+                    )
+
+                    _apply_update(a, new_a)
+                    _apply_update(b, new_b)
+
+                    after = self._snapshot(working, affected)
+                    _append_domain_trace(
+                        event="isomer",
+                        reaction="conservation_law",
+                        before=before,
+                        after=after,
+                        reason="left-nullspace implied isomer pruning",
+                        meta={
+                            "source": "conservation_law",
+                            "a": a,
+                            "b": b,
+                        },
+                    )
+
+            # --------------------------------------------------------
+            # 2. Conservation-law oligomer pruning
+            # --------------------------------------------------------
+            if self.oligomer_pruning:
+                for oligomer in conservation_law.oligomers:
+                    monomer = str(oligomer.monomer)
+                    product = str(oligomer.product)
+                    affected = (monomer, product)
+
+                    if monomer not in working or product not in working:
+                        continue
+
+                    if frontier is not None and not (set(affected) & frontier):
+                        continue
+
+                    before = self._snapshot(working, affected)
+
+                    new_monomer, new_product = self.oligomer_pruner.prune(
+                        oligomer,
+                        working=working,
+                        formula_counts=formula_counts,
+                        formula_key=formula_key,
+                        letter_index=letter_index,
+                        element_order=element_order,
+                        unknown_token=unknown_token,
+                    )
+
+                    _apply_update(monomer, new_monomer)
+                    _apply_update(product, new_product)
+
+                    after = self._snapshot(working, affected)
+                    _append_domain_trace(
+                        event="oligomer",
+                        reaction="conservation_law",
+                        before=before,
+                        after=after,
+                        reason="left-nullspace implied oligomer pruning",
+                        meta={
+                            "source": "conservation_law",
+                            "monomer": monomer,
+                            "product": product,
+                            "multiplicity": int(oligomer.multiplicity),
+                        },
+                    )
+
             for rx in problem.reactions:
                 letters_in_rx = self._reaction_letters(rx)
 
@@ -702,71 +832,6 @@ class DomainPruner:
                     )
 
                 pat = PatternDetector.detect(rx)
-
-                # --------------------------------------------------------
-                # 1. Isomer pruning
-                # --------------------------------------------------------
-                if self.isomer_pruning and isinstance(pat, IsomerPattern):
-
-                    a = str(pat.a)
-                    b = str(pat.b)
-                    affected = (a, b)
-
-                    before = self._snapshot(working, affected)
-
-                    new_a, new_b = self.isomer_pruner.prune(
-                        pat,
-                        working=working,
-                        letter_index=letter_index,
-                        formula_key=formula_key,
-                        unknown_token=unknown_token,
-                    )
-
-                    _apply_update(a, new_a)
-                    _apply_update(b, new_b)
-
-                    after = self._snapshot(working, affected)
-                    _append_domain_trace(
-                        event="isomer",
-                        reaction=rx,
-                        before=before,
-                        after=after,
-                        reason="isomer formula support pruning",
-                    )
-
-                # --------------------------------------------------------
-                # 2. Oligomer pruning
-                # --------------------------------------------------------
-                elif self.oligomer_pruning and isinstance(pat, OligomerPattern):
-
-                    monomer = str(pat.monomer)
-                    product = str(pat.product)
-                    affected = (monomer, product)
-
-                    before = self._snapshot(working, affected)
-
-                    new_monomer, new_product = self.oligomer_pruner.prune(
-                        pat,
-                        working=working,
-                        formula_counts=formula_counts,
-                        formula_key=formula_key,
-                        letter_index=letter_index,
-                        element_order=element_order,
-                        unknown_token=unknown_token,
-                    )
-
-                    _apply_update(monomer, new_monomer)
-                    _apply_update(product, new_product)
-
-                    after = self._snapshot(working, affected)
-                    _append_domain_trace(
-                        event="oligomer",
-                        reaction=rx,
-                        before=before,
-                        after=after,
-                        reason="oligomer formula support pruning",
-                        meta={"multiplicity": int(pat.multiplicity)},
-                    )
 
                 # --------------------------------------------------------
                 # 3. Split/merge pruning
