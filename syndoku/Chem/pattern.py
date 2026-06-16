@@ -7,41 +7,41 @@ from collections import Counter, defaultdict
 from fractions import Fraction
 
 
-@dataclass(frozen=True)
-class IsomerPattern:
-    """
-    Single-to-single with equal coefficients: ``a*A -> a*B``.
+# @dataclass(frozen=True)
+# class IsomerPattern:
+#     """
+#     Single-to-single with equal coefficients: ``a*A -> a*B``.
 
-    :param a: Letter on one side.
-    :type a: str
-    :param b: Letter on the other side.
-    :type b: str
-    :param coeff: Shared stoichiometric coefficient.
-    :type coeff: int
-    """
+#     :param a: Letter on one side.
+#     :type a: str
+#     :param b: Letter on the other side.
+#     :type b: str
+#     :param coeff: Shared stoichiometric coefficient.
+#     :type coeff: int
+#     """
 
-    a: str
-    b: str
-    coeff: int = 1
+#     a: str
+#     b: str
+#     coeff: int = 1
 
 
-@dataclass(frozen=True)
-class OligomerPattern:
-    """
-    Oligomerization pattern: ``n*X -> Y`` (or reverse), with ``n > 1`` and
-    ``X != Y``.
+# @dataclass(frozen=True)
+# class OligomerPattern:
+#     """
+#     Oligomerization pattern: ``n*X -> Y`` (or reverse), with ``n > 1`` and
+#     ``X != Y``.
 
-    :param monomer: Repeated monomer letter.
-    :type monomer: str
-    :param product: Product letter.
-    :type product: str
-    :param multiplicity: Oligomerization multiplicity.
-    :type multiplicity: int
-    """
+#     :param monomer: Repeated monomer letter.
+#     :type monomer: str
+#     :param product: Product letter.
+#     :type product: str
+#     :param multiplicity: Oligomerization multiplicity.
+#     :type multiplicity: int
+#     """
 
-    monomer: str
-    product: str
-    multiplicity: int
+#     monomer: str
+#     product: str
+#     multiplicity: int
 
 
 @dataclass(frozen=True)
@@ -95,13 +95,13 @@ class PatternDetector:
                 counts[str(letter)] += int(coeff)
             return list(counts.items())
 
-        def match_oligo(side_from, side_to):
-            if len(side_from) == 1 and len(side_to) == 1:
-                lf, cf = side_from[0]
-                lt, ct = side_to[0]
-                if cf > 1 and ct == 1 and lf != lt:
-                    return OligomerPattern(monomer=lf, product=lt, multiplicity=cf)
-            return None
+        # def match_oligo(side_from, side_to):
+        #     if len(side_from) == 1 and len(side_to) == 1:
+        #         lf, cf = side_from[0]
+        #         lt, ct = side_to[0]
+        #         if cf > 1 and ct == 1 and lf != lt:
+        #             return OligomerPattern(monomer=lf, product=lt, multiplicity=cf)
+        #     return None
 
         def match_split_merge(
             side_one: List[Tuple[str, int]],
@@ -131,17 +131,17 @@ class PatternDetector:
         lhs = collapse(lhs)
         rhs = collapse(rhs)
 
-        # isomer-like
-        if len(lhs) == 1 and len(rhs) == 1:
-            la, ca = lhs[0]
-            lb, cb = rhs[0]
-            if ca == cb:
-                return IsomerPattern(a=la, b=lb, coeff=ca)
+        # # isomer-like
+        # if len(lhs) == 1 and len(rhs) == 1:
+        #     la, ca = lhs[0]
+        #     lb, cb = rhs[0]
+        #     if ca == cb:
+        #         return IsomerPattern(a=la, b=lb, coeff=ca)
 
-            else:
-                p = match_oligo(lhs, rhs) or match_oligo(rhs, lhs)
-                if p:
-                    return p
+        #     else:
+        #         p = match_oligo(lhs, rhs) or match_oligo(rhs, lhs)
+        #         if p:
+        #             return p
 
         # split/merge-like: a*A <=> sum_i b_i*P_i
         p = match_split_merge(lhs, rhs) or match_split_merge(rhs, lhs)

@@ -4,35 +4,31 @@ from collections import defaultdict
 from collections.abc import Mapping as MappingABC
 from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
 
-from ..Chem.pattern import IsomerPattern, OligomerPattern, SplitMergePattern
+from ..Chem.conservation_law import Isomer, Oligomer
+from ..Chem.pattern import SplitMergePattern
 from ..Chem.utils import counts_to_key, scale_counts
 
 
 Formula = Tuple[Tuple[str, int], ...]
 
 
-class IsomerPatternPruner:
+class IsomerPruner:
     """
-    Prune domains for an isomer pattern.
+    Prune domains using a network-implied isomer constraint.
 
-    The isomer pattern enforces that two letters must have the same molecular
-    formula.
+    The constraint is:
 
-    Unknown candidates are retained conservatively when present.
+    .. math::
 
-    **Example**
+        F(a) = F(b)
 
-    .. code-block:: python
-
-        A >> B
-
-        keep A candidate if formula(A) exists in B domain
-        keep B candidate if formula(B) exists in A domain
+    This pruner receives an :class:`~syndoku.Chem.conservation_law.Isomer` 
+    inferred from the conservation-law nullspace.
     """
 
     def prune(
         self,
-        pattern: IsomerPattern,
+        isomer: Isomer,
         working: Mapping[str, List[str]],
         letter_index: Mapping[str, Mapping[Tuple[int, ...], Set[str]]],
         formula_key: Mapping[str, Tuple[int, ...]],
@@ -40,24 +36,33 @@ class IsomerPatternPruner:
         unknown_token: str = "__UNKNOWN__",
     ) -> Tuple[List[str], List[str]]:
         """
-        Prune an isomer pattern.
+        Prune the two domains involved in an isomer constraint.
 
-        :param pattern: Detected isomer pattern.
-        :type pattern: IsomerPattern
+        A candidate for ``a`` is kept if there exists a candidate for ``b`` with
+        the same formula key. The same rule is applied symmetrically to ``b``.
+        Unknown candidates are retained conservatively.
+
+        :param isomer: Network-implied isomer constraint.
+        :type isomer: Isomer
         :param working: Current working domains.
         :type working: Mapping[str, List[str]]
-        :param letter_index: Formula-key index by letter.
+        :param letter_index: Per-letter index from formula key to candidate IDs.
         :type letter_index: Mapping[str, Mapping[Tuple[int, ...], Set[str]]]
-        :param formula_key: Formula key by candidate ID.
+        :param formula_key: Mapping from candidate ID to fixed-order formula key.
         :type formula_key: Mapping[str, Tuple[int, ...]]
-        :param unknown_token: Special token representing an unknown species.
+        :param unknown_token: Special token representing an unknown candidate.
         :type unknown_token: str
-        :return: Pruned candidate lists for the two letters.
+        :return: Pruned candidate lists ``(new_a, new_b)``.
         :rtype: Tuple[List[str], List[str]]
         """
-        a, b = str(pattern.a), str(pattern.b)
-        a_cands = working.get(a, [])
-        b_cands = working.get(b, [])
+        a, b = str(isomer.a), str(isomer.b)
+        unknown = str(unknown_token)
+
+        a_cands = [str(cid) for cid in working.get(a, [])]
+        b_cands = [str(cid) for cid in working.get(b, [])]
+
+        a_has_unknown = unknown in a_cands
+        b_has_unknown = unknown in b_cands
 
         common_keys = (
             set(letter_index.get(a, {}).keys())
@@ -66,48 +71,46 @@ class IsomerPatternPruner:
 
         new_a: List[str] = []
         for cid in a_cands:
-            scid = str(cid)
-            if scid == str(unknown_token):
-                new_a.append(scid)
-            elif formula_key.get(scid) in common_keys:
-                new_a.append(scid)
+            if cid == unknown:
+                new_a.append(cid)
+                continue
+
+            key = formula_key.get(cid)
+
+            if key in common_keys or b_has_unknown:
+                new_a.append(cid)
 
         new_b: List[str] = []
         for cid in b_cands:
-            scid = str(cid)
-            if scid == str(unknown_token):
-                new_b.append(scid)
-            elif formula_key.get(scid) in common_keys:
-                new_b.append(scid)
+            if cid == unknown:
+                new_b.append(cid)
+                continue
+
+            key = formula_key.get(cid)
+
+            if key in common_keys or a_has_unknown:
+                new_b.append(cid)
 
         return new_a, new_b
 
 
-class OligomerPatternPruner:
+class OligomerPruner:
     """
-    Prune domains for an oligomer pattern.
+    Prune domains using a network-implied oligomer constraint.
 
-    The oligomer pattern enforces:
+    The constraint is:
 
     .. math::
 
         F(product) = n F(monomer)
 
-    Unknown candidates are retained conservatively when present.
-
-    **Example**
-
-    .. code-block:: python
-
-        2A >> B
-
-        keep A candidate if 2 * formula(A) exists in B domain
-        keep B candidate if formula(B) equals 2 * formula(A)
+    This pruner receives an :class:`~syndoku.Chem.conservation_law.Oligomer` 
+    inferred from the conservation-law nullspace.
     """
 
     def prune(
         self,
-        pattern: OligomerPattern,
+        oligomer: Oligomer,
         working: Mapping[str, List[str]],
         formula_counts: Mapping[str, Dict[str, int]],
         formula_key: Mapping[str, Tuple[int, ...]],
@@ -117,72 +120,81 @@ class OligomerPatternPruner:
         unknown_token: str = "__UNKNOWN__",
     ) -> Tuple[List[str], List[str]]:
         """
-        Prune an oligomer pattern.
+        Prune the monomer and product domains of an oligomer constraint.
 
-        :param pattern: Detected oligomer pattern.
-        :type pattern: OligomerPattern
+        A monomer candidate is kept if its formula multiplied by
+        ``multiplicity`` appears in the product domain. A product candidate is
+        kept if it is supported by at least one monomer candidate. Unknown
+        candidates are retained conservatively.
+
+        :param oligomer: Network-implied oligomer constraint.
+        :type oligomer: Oligomer
         :param working: Current working domains.
         :type working: Mapping[str, List[str]]
         :param formula_counts: Formula counts by candidate ID.
         :type formula_counts: Mapping[str, Dict[str, int]]
-        :param formula_key: Formula key by candidate ID.
+        :param formula_key: Mapping from candidate ID to fixed-order formula key.
         :type formula_key: Mapping[str, Tuple[int, ...]]
-        :param letter_index: Formula-key index by letter.
+        :param letter_index: Per-letter index from formula key to candidate IDs.
         :type letter_index: Mapping[str, Mapping[Tuple[int, ...], Set[str]]]
-        :param element_order: Fixed element order used for tuple keys.
+        :param element_order: Fixed element ordering used for formula keys.
         :type element_order: List[str]
-        :param unknown_token: Special token representing an unknown species.
+        :param unknown_token: Special token representing an unknown candidate.
         :type unknown_token: str
-        :return: Pruned candidate lists for monomer and product.
+        :return: Pruned candidate lists ``(new_monomer, new_product)``.
         :rtype: Tuple[List[str], List[str]]
         """
-        mono = str(pattern.monomer)
-        prod = str(pattern.product)
-        n = int(pattern.multiplicity)
+        mono = str(oligomer.monomer)
+        prod = str(oligomer.product)
+        n = int(oligomer.multiplicity)
+        unknown = str(unknown_token)
 
-        mono_cands = working.get(mono, [])
-        prod_cands = working.get(prod, [])
+        mono_cands = [str(cid) for cid in working.get(mono, [])]
+        prod_cands = [str(cid) for cid in working.get(prod, [])]
+
+        mono_has_unknown = unknown in mono_cands
+        prod_has_unknown = unknown in prod_cands
+
         prod_index = letter_index.get(prod, {})
 
         kept_mono: List[str] = []
         kept_prod_keys: Set[Tuple[int, ...]] = set()
-        keep_prod_unknown = False
 
         for mid in mono_cands:
-            smid = str(mid)
-
-            if smid == str(unknown_token):
-                kept_mono.append(smid)
-                keep_prod_unknown = True
+            if mid == unknown:
+                kept_mono.append(mid)
                 continue
 
-            m_counts = formula_counts.get(smid)
+            m_counts = formula_counts.get(mid)
             if m_counts is None:
                 continue
 
             total = scale_counts(m_counts, n)
             key = counts_to_key(total, element_order)
 
-            if key in prod_index:
-                kept_mono.append(smid)
-                kept_prod_keys.add(key)
+            if key in prod_index or prod_has_unknown:
+                kept_mono.append(mid)
+
+                if key in prod_index:
+                    kept_prod_keys.add(key)
 
         kept_prod: List[str] = []
-        for pid in prod_cands:
-            spid = str(pid)
 
-            if spid == str(unknown_token):
-                if keep_prod_unknown:
-                    kept_prod.append(spid)
+        for pid in prod_cands:
+            if pid == unknown:
+                if kept_mono:
+                    kept_prod.append(pid)
                 continue
 
-            if formula_key.get(spid) in kept_prod_keys:
-                kept_prod.append(spid)
+            key = formula_key.get(pid)
+
+            if key in kept_prod_keys or mono_has_unknown:
+                kept_prod.append(pid)
 
         return kept_mono, kept_prod
 
 
-class SplitMergePatternPruner:
+class SplitMergePruner:
     """
     Prune domains for a split/merge pattern.
 

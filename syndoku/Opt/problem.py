@@ -9,6 +9,7 @@ from ..Chem.formula import HillFormula
 from ..Chem.reaction import Reaction, ReactionNetwork
 from ..Chem.pool import FormulaPool, StructurePool
 from ..PartialOrder.mass_relations import MassRelationBuilder, MassPoset
+from ..Chem.conservation_law import ConservationLaw, ConservationLawFinder
 
 
 logger = logging.getLogger("syndoku.problem")
@@ -34,6 +35,7 @@ class Problem:
     tpool: Dict[str, Any]
     symmetry_orbits: Tuple[FrozenSet[str], ...] = field(default_factory=tuple)
     mass_poset: Optional[MassPoset] = None
+    conservation_law: Optional[ConservationLaw] = None
     allow_unknown: bool = False
     unknown_token: str = "__UNKNOWN__"
     infer_missing_species: bool = True
@@ -113,6 +115,7 @@ class Problem:
         tpool: Optional[Dict[str, Any]] = None,
         detect_symmetry: bool = True,
         build_mass_poset: bool = True,
+        build_conservation_law: bool = True,
         allow_unknown: bool = False,
         unknown_token: str = "__UNKNOWN__",
         infer_missing_species: bool = True,
@@ -259,6 +262,25 @@ class Problem:
         else:
             logger.info("Mass poset construction disabled")
 
+        # Conservation law construction
+        conservation_law: Optional[ConservationLaw] = None
+
+        if build_conservation_law:
+            logger.info("Building conservation law from reactions")
+            conservation_law = ConservationLawFinder.find(
+                reactions=rxns,
+                species=tuple(inferred_letters),
+            )
+            logger.debug(
+                "Conservation law built: %d basis vectors, %d isomers, %d oligomers",
+                len(conservation_law.basis),
+                len(conservation_law.isomers),
+                len(conservation_law.oligomers),
+            )
+        else:
+            logger.info("Conservation-law construction disabled")
+
+
         # Final assembly
         logger.info(
             "Problem parsed successfully: %d letters, %d reactions, %d pool entries",
@@ -274,6 +296,7 @@ class Problem:
             tpool=tpool or {},
             symmetry_orbits=symmetry_orbits,
             mass_poset=mass_poset,
+            conservation_law=conservation_law,
             allow_unknown=allow_unknown,
             unknown_token=unknown_token,
             infer_missing_species=infer_missing_species,
@@ -425,6 +448,21 @@ class Problem:
                 logger.warning("induced_subproblem: mass_poset rebuild failed: %r", e)
                 sub_poset = None
 
+        # rebuild conservation law on the induced reactions
+        sub_law = None
+        if sub_rxns:
+            try:
+                sub_law = ConservationLawFinder.find(
+                    reactions=sub_rxns,
+                    species=tuple(sorted(Lset)),
+                )
+            except Exception as e:
+                logger.warning(
+                    "induced_subproblem: conservation_law rebuild failed: %r",
+                    e,
+                )
+                sub_law = None
+
         out = Problem(
             letters=tuple(sorted(Lset)),
             reactions=sub_rxns,
@@ -433,6 +471,7 @@ class Problem:
             tpool=self.tpool,
             symmetry_orbits=sub_orbits,
             mass_poset=sub_poset,
+            conservation_law=sub_law,
         )
 
         logger.debug(

@@ -15,9 +15,9 @@ from ..Chem.utils import counts_to_key, element_counts
 from .domain import Domain
 from .formula_pruning import (
     ExhaustiveFormulaPruner,
-    IsomerPatternPruner,
-    OligomerPatternPruner,
-    SplitMergePatternPruner,
+    IsomerPruner,
+    OligomerPruner,
+    SplitMergePruner,
 )
 from .mass_index import (
     build_mass_index,
@@ -37,9 +37,9 @@ class DomainPruner:
 
     Supports:
 
-    - isomer pattern pruning
-    - oligomer pattern pruning
-    - optional split/merge pattern pruning
+    - isomer pruning
+    - oligomer pruning
+    - optional split/merge pruning
     - optional exhaustive formula-balance pruning
     - optional mass propagation
     - conservative handling of unknown candidates
@@ -64,8 +64,8 @@ class DomainPruner:
 
     The per-reaction pruning order is:
 
-    1. isomer pattern pruning
-    2. oligomer pattern pruning
+    1. isomer pruning
+    2. oligomer pruning
     3. split/merge pattern pruning
     4. exhaustive formula-balance pruning
     5. mass propagation
@@ -101,8 +101,9 @@ class DomainPruner:
         split_merge_pruning: bool = True,
         exhaustive_formula_pruning: bool = False,
         max_formula_sums: int = 200_000,
+        max_multiplicity: int = 12,
         mass_pruning: bool = True,
-        mass_decimals: int = 2,
+        mass_decimals: int = 3,
     ) -> None:
         """
         Initialize the pruner.
@@ -119,22 +120,25 @@ class DomainPruner:
         :param max_formula_sums: Maximum number of formula sums to build before
             skipping exhaustive formula pruning conservatively.
         :type max_formula_sums: int
+        :param max_multiplicity: Maximum multiplicity for oligomer pruning.
+        :type max_multiplicity: int
         :param mass_pruning: Whether to enable mass-based propagation.
         :type mass_pruning: bool
         :param mass_decimals: Decimal precision used for quantized mass pruning.
         :type mass_decimals: int
         """
-        self.mass_pruning = bool(mass_pruning)
-        self.mass_scale = int(10 ** int(mass_decimals))
-
         self.isomer_pruning = bool(isomer_pruning)
         self.oligomer_pruning = bool(oligomer_pruning)
         self.split_merge_pruning = bool(split_merge_pruning)
         self.exhaustive_formula_pruning = bool(exhaustive_formula_pruning)
 
-        self.isomer_pruner = IsomerPatternPruner()
-        self.oligomer_pruner = OligomerPatternPruner()
-        self.split_merge_pruner = SplitMergePatternPruner()
+        self.max_multiplicity = int(max_multiplicity)
+        self.mass_pruning = bool(mass_pruning)
+        self.mass_scale = int(10 ** int(mass_decimals))
+
+        self.isomer_pruner = IsomerPruner()
+        self.oligomer_pruner = OligomerPruner()
+        self.split_merge_pruner = SplitMergePruner()
         self.exhaustive_formula_pruner = ExhaustiveFormulaPruner(
             max_side_formula_sums=max_formula_sums,
         )
