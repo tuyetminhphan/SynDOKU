@@ -20,13 +20,21 @@ class LetterSelector:
     Problem is a single connected component (undirected co-occurrence).
 
     Priority order:
-      1) MRV (smallest domain)
-      2))Reaction completion gain (how many incident reactions become checkable soon)
-      3) Pattern bonus (isomer / oligomer)
-      4) Focus-path membership (best inflow→outflow path)
-      5) Articulation strength (cut-vertex effect on remaining unassigned graph)
-      6) Reaction frequency
-      7) Alphabetical
+
+    1. MRV, i.e. smallest domain
+    2. reaction completion gain
+    3. isomer/oligomer group bonus
+    4. reaction frequency
+    5. alphabetical order
+
+    IO group bonus
+    --------------
+    Conservation-law isomer and oligomer relations are represented by
+    ``IOGroup`` objects.
+
+    Same-level members are isomers. Cross-level members are oligomer-like
+    formula-scale relations. This selector gives a bonus to letters that
+    participate in these compressed groups.
     """
 
     def __init__(
@@ -34,10 +42,31 @@ class LetterSelector:
         problem: Problem,
         domain: Domain,
         use_frequency: bool = True,
+        use_io_bonus: bool = True,
+        max_level: int = 12,
     ) -> None:
+        """
+        Initialize the selector.
+
+        :param problem: Problem instance.
+        :type problem: Problem
+        :param domain: Current domain object.
+        :type domain: Domain
+        :param use_frequency: Whether to use reaction frequency as a
+            tie-breaker.
+        :type use_frequency: bool
+        :param use_io_bonus: Whether to use conservation-law IO-group
+            membership as a letter-selection bonus.
+        :type use_io_bonus: bool
+        :param max_level: Maximum formula-scale level accepted when the
+            conservation law must be built lazily.
+        :type max_level: int
+        """
         self._problem = problem
         self._domain = domain
         self._use_frequency = bool(use_frequency)
+        self._use_io_bonus = bool(use_io_bonus)
+        self._max_level = int(max_level)
 
         self._letters_all: Set[str] = set(problem.letters)
 
@@ -53,27 +82,40 @@ class LetterSelector:
         # self._out_adj: Dict[str, Set[str]] = {L: set() for L in self._letters_all}
         # self._in_adj: Dict[str, Set[str]] = {L: set() for L in self._letters_all}
 
-        # cache: pattern bonuses
-        self._relation_bonus: Dict[str, int] = Counter()
+
+        self._io_bonus: Dict[str, int] = Counter()
 
         self._build_cache()
 
     def _build_cache(self) -> None:
-        for i, rx in enumerate(self._problem.reactions):
-            involved: Set[str] = set(t.letter for t in rx.lhs) | set(
-                t.letter for t in rx.rhs
-            )
-            self._rx_letters.append(involved)
-            for L in involved:
-                self._incident[L].append(i)
+        """
+        Build reaction-incidence and IO-group bonus caches.
 
-        self._build_relation_bonus()
+        :return: None.
+        :rtype: None
+        """
+        for i, rx in enumerate(self._problem.reactions):
+            involved: Set[str] = {
+                str(term.letter)
+                for term in rx.lhs
+            } | {
+                str(term.letter)
+                for term in rx.rhs
+            }
+
+            self._rx_letters.append(involved)
+
+            for letter in involved:
+                self._incident[letter].append(i)
+
+        self._build_io_bonus()
 
         logger.debug(
-            "LetterSelector cache built: |letters|=%d |reactions|=%d |relation_letters|=%d",
+            "LetterSelector cache built: |letters|=%d |reactions|=%d "
+            "|io_bonus_letters|=%d",
             len(self._letters_all),
             len(self._problem.reactions),
-            sum(1 for _, v in self._relation_bonus.items() if v),
+            sum(1 for _, value in self._io_bonus.items() if value),
         )
 
     def _get_conservation_law(self) -> ConservationLaw:
@@ -84,8 +126,7 @@ class LetterSelector:
         Otherwise, the law is computed lazily from the reaction network and
         cached back on the problem object when possible.
 
-        :return: Conservation-law summary containing inferred isomers and
-            oligomers.
+        :return: Conservation-law summary containing IO groups.
         :rtype: ConservationLaw
         """
         law = getattr(self._problem, "conservation_law", None)
@@ -95,7 +136,7 @@ class LetterSelector:
 
         law = ConservationLawFinder.from_problem(
             self._problem,
-            max_multiplicity=self._max_multiplicity,
+            max_level=self._max_level,
         )
 
         try:
@@ -108,51 +149,57 @@ class LetterSelector:
 
         return law
 
-    def _build_relation_bonus(self) -> None:
+    def _build_io_bonus(self) -> None:
         """
-        Build letter-selection bonuses from conservation-law relations.
+        Build letter-selection bonuses from compressed IO groups.
 
-        Isomer and oligomer bonuses are no longer detected from local reaction
-        patterns. They are inferred globally from the left-nullspace
-        conservation laws of the reaction network.
+        Bonus rule:
+
+        - same-level isomer membership gets ``+6`` if that level has at least
+          two members
+        - membership in a multi-level IO group gets ``+5``
+
+        This avoids pairwise bonus explosion while still prioritizing letters
+        involved in strong isomer/oligomer constraints.
 
         :return: None.
         :rtype: None
         """
+        if not self._use_io_bonus:
+            return
+
         try:
             law = self._get_conservation_law()
         except Exception:
             logger.warning(
-                "Could not build conservation-law relation bonuses",
+                "Could not build conservation-law IO bonuses",
                 exc_info=True,
             )
             return
 
-        for isomer in law.isomers:
-            a = str(isomer.a)
-            b = str(isomer.b)
+        io_groups = tuple(getattr(law, "io_groups", ()))
 
-            if a in self._letters_all:
-                self._relation_bonus[a] += 6
+        for group in io_groups:
+            has_cross_level = len(group.levels) > 1
 
-            if b in self._letters_all:
-                self._relation_bonus[b] += 6
+            for _, members in group.levels:
+                members_tuple = tuple(str(letter) for letter in members)
+                same_level_isomer = len(members_tuple) >= 2
 
-        for oligomer in law.oligomers:
-            monomer = str(oligomer.monomer)
-            product = str(oligomer.product)
+                for letter in members_tuple:
+                    if letter not in self._letters_all:
+                        continue
 
-            if monomer in self._letters_all:
-                self._relation_bonus[monomer] += 5
+                    if same_level_isomer:
+                        self._io_bonus[letter] += 6
 
-            if product in self._letters_all:
-                self._relation_bonus[product] += 5
+                    if has_cross_level:
+                        self._io_bonus[letter] += 5
 
         logger.debug(
-            "Conservation-law relation bonuses built: isomers=%d oligomers=%d bonus=%s",
-            len(law.isomers),
-            len(law.oligomers),
-            dict(self._relation_bonus),
+            "IO bonuses built: io_groups=%d bonus=%s",
+            len(io_groups),
+            dict(self._io_bonus),
         )
     # ------------------ articulation (Tarjan, no networkx) ------------------
 
@@ -296,59 +343,90 @@ class LetterSelector:
     #     )
     #     return focus, best_path
 
-    # ------------------ completion gain ------------------
 
-    def _completion_gain(self, unassigned: Set[str], L: str) -> int:
+    def _completion_gain(
+        self,
+        unassigned: Set[str],
+        letter: str,
+    ) -> int:
+        """
+        Estimate how useful assigning a letter is for completing reactions.
+
+        :param unassigned: Currently unassigned letters.
+        :type unassigned: Set[str]
+        :param letter: Candidate letter.
+        :type letter: str
+        :return: Completion-gain score.
+        :rtype: int
+        """
         gain_full = 0
         gain_near = 0
-        for ridx in self._incident.get(L, []):
+
+        for ridx in self._incident.get(letter, []):
             involved = self._rx_letters[ridx]
-            k = len(involved & unassigned)
-            if k == 1:
+            remaining = len(involved & unassigned)
+
+            if remaining == 1:
                 gain_full += 1
-            elif k == 2:
+            elif remaining == 2:
                 gain_near += 1
-        return 3 * gain_full + 1 * gain_near
 
-    # ------------------ public API ------------------
+        return 3 * gain_full + gain_near
 
-    def next_letter(self, unassigned: Set[str]) -> str:
+
+    def next_letter(
+        self,
+        unassigned: Set[str],
+    ) -> str:
+        """
+        Select the next letter to assign.
+
+        :param unassigned: Set of currently unassigned letters.
+        :type unassigned: Set[str]
+        :return: Selected letter.
+        :rtype: str
+        :raises ValueError: If ``unassigned`` is empty.
+        """
         if not unassigned:
             raise ValueError("next_letter called with empty unassigned set.")
 
-        U = set(unassigned)
-        logger.debug("LetterSelector.next_letter | unassigned=%s", sorted(U))
+        remaining = set(str(letter) for letter in unassigned)
+
+        logger.debug(
+            "LetterSelector.next_letter | unassigned=%s",
+            sorted(remaining),
+        )
 
         # focus, focus_path = self._best_focus_path(U)
         # art = self._articulation_strengths(U)
 
         scored: List[Tuple[Tuple[int, int, int, int, str], str]] = []
-        for L in sorted(U):
-            dom_size = int(self._domain.letter_size(L))
-            freq = int(self._freq.get(L, 0)) if self._use_frequency else 0
-            rel = int(self._relation_bonus.get(L, 0))
-            comp = int(self._completion_gain(U, L))
+        for letter in sorted(remaining):
+            dom_size = int(self._domain.letter_size(letter))
+            comp = int(self._completion_gain(remaining, letter))
+            io_bonus = int(self._io_bonus.get(letter, 0))
+            freq = int(self._freq.get(letter, 0)) if self._use_frequency else 0
             # art_s = int(art.get(L, 0))
             # on_focus = 1 if (focus and L in focus) else 0
 
-            # MRV first, then maximize others (negate), then alpha
+            # MRV first, then maximize completion, IO bonus, frequency.
             key = (
                 dom_size,
                 -comp,
-                -rel,
+                -io_bonus,
                 # -on_focus,
                 # -art_s,
                 -freq,
-                L,
+                letter,
             )
-            scored.append((key, L))
+            scored.append((key, letter))
 
             logger.debug(
                 "Score L=%s dom=%d comp=%d rel=%d freq=%d key=%s",
-                L,
+                letter,
                 dom_size,
                 comp,
-                rel,
+                io_bonus,
                 # on_focus,
                 # art_s,
                 freq,
@@ -357,6 +435,10 @@ class LetterSelector:
 
         chosen = min(scored, key=lambda x: x[0])[1]
         top = sorted(scored, key=lambda x: x[0])[: min(10, len(scored))]
-        logger.debug("Ranking top=%s", [(L, k) for k, L in top])
+        
+        logger.debug(
+            "Ranking top=%s",
+            [(letter, key) for key, letter in top],
+        )
         # logger.debug("Selected=%s | focus_path=%s", chosen, focus_path)
         return chosen

@@ -13,30 +13,110 @@ except Exception:
 
 
 @dataclass(frozen=True)
-class Isomer:
+class IOGroup:
     """
-    Network-implied isomer constraint.
+    Compressed formula-scale group inferred from a conservation-law ray.
 
-    Meaning:
-        F(a) = F(b)
+    Every member letter in this group has a molecular formula equal to an
+    integer multiple of a shared base formula:
+
+    .. math::
+
+        F(L) = k_L F_0
+
+    where ``k_L`` is the integer level of the letter.
+
+    Same-level members are obligatory isomers. Different-level members are
+    related by formula scaling through the same base formula.
+
+    **Example**
+
+    .. code-block:: python
+
+        IOGroup(
+            ray=(Fraction(1, 1), Fraction(0, 1)),
+            levels=(
+                (1, ("A", "B")),
+                (2, ("C", "D")),
+                (3, ("E", "F")),
+            ),
+        )
+
+    This means:
+
+    - ``F(A) = F(B)``
+    - ``F(C) = F(D)``
+    - ``F(E) = F(F)``
+    - ``F(C) = 2F(A)``
+    - ``F(E) = 3F(A)``
+
+    :param ray: Primitive conservation-coordinate direction.
+    :type ray: Tuple[Fraction, ...]
+    :param levels: Tuple of ``(level, members)`` pairs.
+    :type levels: Tuple[Tuple[int, Tuple[str, ...]], ...]
     """
 
-    a: str
-    b: str
+    ray: Tuple[Fraction, ...]
+    levels: Tuple[Tuple[int, Tuple[str, ...]], ...]
 
+    @property
+    def members(self) -> Tuple[str, ...]:
+        """
+        Return all member letters.
 
-@dataclass(frozen=True)
-class Oligomer:
-    """
-    Network-implied oligomer constraint.
+        :return: All letters contained in the group.
+        :rtype: Tuple[str, ...]
+        """
+        return tuple(
+            letter
+            for _, letters in self.levels
+            for letter in letters
+        )
 
-    Meaning:
-        F(product) = multiplicity * F(monomer)
-    """
+    @property
+    def is_pure_isomer_group(self) -> bool:
+        """
+        Return whether the group has only one scale level.
 
-    monomer: str
-    product: str
-    multiplicity: int
+        If true, all members are obligatory isomers.
+
+        :return: Whether the group has exactly one level.
+        :rtype: bool
+        """
+        return len(self.levels) == 1
+
+    @property
+    def has_scale_relations(self) -> bool:
+        """
+        Return whether the group has multiple scale levels.
+
+        If true, the group contains nontrivial formula-scaling relations.
+
+        :return: Whether the group has more than one level.
+        :rtype: bool
+        """
+        return len(self.levels) > 1
+
+    def to_dict(self) -> Dict[str, object]:
+        """
+        Convert the group into a serializable dictionary.
+
+        Fractions are represented as strings to avoid JSON serialization
+        problems.
+
+        :return: Dictionary representation.
+        :rtype: Dict[str, object]
+        """
+        return {
+            "ray": [str(x) for x in self.ray],
+            "levels": [
+                {
+                    "level": int(level),
+                    "members": list(members),
+                }
+                for level, members in self.levels
+            ],
+        }
 
 
 @dataclass(frozen=True)
@@ -44,48 +124,102 @@ class ConservationLaw:
     """
     Conservation-law summary inferred from the left nullspace.
 
-    basis stores the left-nullspace basis vectors. Each basis vector has one
-    coordinate per species in `species`.
+    The ``basis`` field stores left-nullspace basis vectors. Each vector has one
+    coordinate per species in ``species``.
+
+    The ``io_groups`` field stores compressed formula-scaling relations.
+    Same-level members are isomers; cross-level members are formula multiples.
+
+    :param species: Species order used by the nullspace basis.
+    :type species: Tuple[str, ...]
+    :param basis: Left-nullspace basis vectors.
+    :type basis: Tuple[Tuple[Fraction, ...], ...]
+    :param io_groups: Compressed formula-scale groups.
+    :type io_groups: Tuple[IOGroup, ...]
     """
 
     species: Tuple[str, ...]
     basis: Tuple[Tuple[Fraction, ...], ...]
-    isomers: Tuple[Isomer, ...] = field(default_factory=tuple)
-    oligomers: Tuple[Oligomer, ...] = field(default_factory=tuple)
+    io_groups: Tuple[IOGroup, ...] = field(default_factory=tuple)
 
     def to_dict(self) -> Dict[str, object]:
+        """
+        Convert the conservation-law result into a serializable dictionary.
+
+        Fractions are represented as strings to avoid JSON serialization
+        problems.
+
+        :return: Dictionary representation.
+        :rtype: Dict[str, object]
+        """
         return {
             "species": list(self.species),
-            "basis": [[x for x in row] for row in self.basis],
-            "isomers": [iso.__dict__ for iso in self.isomers],
-            "oligomers": [oligo.__dict__ for oligo in self.oligomers],
+            "basis": [
+                [str(x) for x in row]
+                for row in self.basis
+            ],
+            "io_groups": [
+                group.to_dict()
+                for group in self.io_groups
+            ],
         }
 
 
 class ConservationLawFinder:
     """
-    Find obligatory isomers and oligomers from the left nullspace.
+    Find compressed formula-scale groups from the left nullspace.
 
-    Let S be the stoichiometric matrix with shape:
+    Let ``S`` be the stoichiometric matrix with shape:
+
+    .. code-block:: text
 
         n_species x n_reactions
 
-    A conserved quantity z satisfies:
+    A conserved quantity ``z`` satisfies:
+
+    .. math::
 
         z^T S = 0
 
     Equivalently:
 
-        S.T z = 0
+    .. math::
 
-    Therefore we compute nullspace(S.T). If two species have identical
-    coordinates in every nullspace basis vector, they are obligatory isomers.
-    If one species has coordinates exactly n times another species, it is an
-    obligatory n-oligomer.
+        S^T z = 0
+
+    Therefore this finder computes ``nullspace(S.T)``.
+
+    For each species, we read its coordinate vector across all nullspace basis
+    vectors. Species whose coordinate vectors lie on the same positive
+    primitive ray are grouped together.
+
+    If a species coordinate is:
+
+    .. code-block:: python
+
+        coord(A) = 1 * ray
+        coord(C) = 2 * ray
+        coord(E) = 3 * ray
+
+    then the group means:
+
+    .. code-block:: python
+
+        F(A) = 1 * base_formula
+        F(C) = 2 * base_formula
+        F(E) = 3 * base_formula
     """
 
     @staticmethod
     def _reaction_sequence(reactions: Any) -> Tuple[Any, ...]:
+        """
+        Normalize a reaction container into a tuple of reactions.
+
+        :param reactions: ReactionNetwork-like object or iterable of reactions.
+        :type reactions: Any
+        :return: Tuple of reaction objects.
+        :rtype: Tuple[Any, ...]
+        """
         if hasattr(reactions, "reactions"):
             return tuple(reactions.reactions)
 
@@ -93,6 +227,14 @@ class ConservationLawFinder:
 
     @staticmethod
     def _to_fraction(value: Any) -> Fraction:
+        """
+        Convert a SymPy number or Python number into :class:`Fraction`.
+
+        :param value: Numeric value.
+        :type value: Any
+        :return: Exact fraction.
+        :rtype: Fraction
+        """
         if hasattr(value, "p") and hasattr(value, "q"):
             return Fraction(int(value.p), int(value.q))
 
@@ -100,6 +242,21 @@ class ConservationLawFinder:
 
     @classmethod
     def _normalize_vector(cls, vec: Sequence[Any]) -> Tuple[Fraction, ...]:
+        """
+        Normalize a nullspace vector into a deterministic integer vector.
+
+        The normalization performs:
+
+        1. conversion to exact fractions
+        2. denominator clearing
+        3. gcd reduction
+        4. deterministic sign choice
+
+        :param vec: SymPy vector or sequence of numeric values.
+        :type vec: Sequence[Any]
+        :return: Normalized vector as fractions with denominator 1.
+        :rtype: Tuple[Fraction, ...]
+        """
         vals = [cls._to_fraction(x) for x in vec]
 
         den_lcm = 1
@@ -114,7 +271,6 @@ class ConservationLawFinder:
         g = reduce(gcd, (abs(x) for x in ints if x != 0), 0) or 1
         ints = [x // g for x in ints]
 
-        # deterministic sign
         for x in ints:
             if x != 0:
                 if x < 0:
@@ -123,33 +279,55 @@ class ConservationLawFinder:
 
         return tuple(Fraction(x, 1) for x in ints)
 
-    @staticmethod
-    def _column_ratio(
-        x: Tuple[Fraction, ...],
-        y: Tuple[Fraction, ...],
-    ) -> Optional[Fraction]:
+    @classmethod
+    def _primitive_positive_ray(
+        cls,
+        coord: Tuple[Fraction, ...],
+    ) -> Optional[Tuple[Tuple[Fraction, ...], int]]:
         """
-        Return r if y = r * x component-wise.
-        Return None otherwise.
+        Convert a coordinate vector into ``(ray, level)``.
+
+        The coordinate must be a nonzero integer multiple of a primitive
+        positive ray. If the first nonzero coordinate is negative, the vector is
+        ignored because this implementation only treats positive formula-scale
+        relations as chemically meaningful.
+
+        **Example**
+
+        .. code-block:: python
+
+            coord = (Fraction(4, 1), Fraction(0, 1))
+            returns ((Fraction(1, 1), Fraction(0, 1)), 4)
+
+        :param coord: Species coordinate vector across the nullspace basis.
+        :type coord: Tuple[Fraction, ...]
+        :return: ``(primitive_ray, level)`` or ``None``.
+        :rtype: Optional[Tuple[Tuple[Fraction, ...], int]]
         """
+        if all(x == 0 for x in coord):
+            return None
 
-        ratio: Optional[Fraction] = None
+        den_lcm = 1
+        for value in coord:
+            den_lcm = den_lcm * value.denominator // gcd(
+                den_lcm,
+                value.denominator,
+            )
 
-        for a, b in zip(x, y):
-            if a == 0 and b == 0:
-                continue
+        ints = [int(value * den_lcm) for value in coord]
 
-            if a == 0 and b != 0:
-                return None
+        first = next((x for x in ints if x != 0), 0)
+        if first < 0:
+            return None
 
-            r = b / a
+        g = reduce(gcd, (abs(x) for x in ints if x != 0), 0) or 1
 
-            if ratio is None:
-                ratio = r
-            elif ratio != r:
-                return None
+        ray_ints = [x // g for x in ints]
+        level = g
 
-        return ratio
+        ray = tuple(Fraction(x, 1) for x in ray_ints)
+
+        return ray, int(level)
 
     @classmethod
     def left_nullspace_basis(
@@ -157,6 +335,17 @@ class ConservationLawFinder:
         reactions: Any,
         species: Sequence[str],
     ) -> Tuple[Tuple[Fraction, ...], ...]:
+        """
+        Compute the normalized left-nullspace basis of a reaction network.
+
+        :param reactions: ReactionNetwork-like object or iterable of reactions.
+        :type reactions: Any
+        :param species: Species order.
+        :type species: Sequence[str]
+        :return: Tuple of normalized nullspace basis vectors.
+        :rtype: Tuple[Tuple[Fraction, ...], ...]
+        :raises ImportError: If SymPy is unavailable.
+        """
         if sp is None:
             raise ImportError(
                 "ConservationLawFinder requires sympy. "
@@ -185,12 +374,23 @@ class ConservationLawFinder:
         cls,
         problem: Any,
         *,
-        max_multiplicity: int = 12,
+        max_level: int = 12,
     ) -> ConservationLaw:
+        """
+        Build a conservation-law summary from a problem object.
+
+        :param problem: Problem-like object exposing ``reactions`` and
+            ``letters``.
+        :type problem: Any
+        :param max_level: Maximum accepted formula-scale level.
+        :type max_level: int
+        :return: Conservation-law summary.
+        :rtype: ConservationLaw
+        """
         return cls.find(
             reactions=problem.reactions,
             species=tuple(problem.letters),
-            max_multiplicity=max_multiplicity,
+            max_level=max_level,
         )
 
     @classmethod
@@ -199,8 +399,28 @@ class ConservationLawFinder:
         reactions: Any,
         *,
         species: Sequence[str],
-        max_multiplicity: int = 12,
+        max_level: int = 12,
     ) -> ConservationLaw:
+        """
+        Find compressed formula-scale groups.
+
+        Species are grouped by primitive positive nullspace ray. The integer
+        multiplier on that ray becomes the species level.
+
+        Groups with at least two total members are returned. This includes:
+
+        - pure isomer groups, such as ``level 1: A, B``
+        - mixed scale groups, such as ``level 1: A`` and ``level 2: C``
+
+        :param reactions: ReactionNetwork-like object or iterable of reactions.
+        :type reactions: Any
+        :param species: Species order.
+        :type species: Sequence[str]
+        :param max_level: Maximum accepted formula-scale level.
+        :type max_level: int
+        :return: Conservation-law summary.
+        :rtype: ConservationLaw
+        """
         species = tuple(str(x) for x in species)
         basis = cls.left_nullspace_basis(reactions, species)
 
@@ -208,6 +428,7 @@ class ConservationLawFinder:
             return ConservationLaw(
                 species=species,
                 basis=tuple(),
+                io_groups=tuple(),
             )
 
         coords: Dict[str, Tuple[Fraction, ...]] = {
@@ -215,61 +436,56 @@ class ConservationLawFinder:
             for i, letter in enumerate(species)
         }
 
-        isomers: List[Isomer] = []
-        oligomers: Dict[Tuple[str, str, int], Oligomer] = {}
+        grouped: Dict[Tuple[Fraction, ...], Dict[int, List[str]]] = {}
 
-        for i, a in enumerate(species):
-            ca = coords[a]
+        for letter in species:
+            coord = coords[letter]
+            ray_level = cls._primitive_positive_ray(coord)
 
-            if all(v == 0 for v in ca):
+            if ray_level is None:
                 continue
 
-            for b in species[i + 1:]:
-                cb = coords[b]
+            ray, level = ray_level
 
-                if all(v == 0 for v in cb):
-                    continue
+            if level < 1 or level > int(max_level):
+                continue
 
-                # cb = r * ca
-                r = cls._column_ratio(ca, cb)
+            grouped.setdefault(ray, {}).setdefault(level, []).append(letter)
 
-                if r is None or r <= 0:
-                    continue
+        io_groups: List[IOGroup] = []
 
-                if r == 1:
-                    isomers.append(Isomer(a=a, b=b))
-                    continue
+        for ray, by_level in grouped.items():
+            total_members = sum(len(members) for members in by_level.values())
 
-                # b = n * a
-                if (
-                    r.denominator == 1
-                    and 1 < r.numerator <= max_multiplicity
-                ):
-                    n = int(r.numerator)
-                    oligomers[(a, b, n)] = Oligomer(
-                        monomer=a,
-                        product=b,
-                        multiplicity=n,
-                    )
-                    continue
+            if total_members < 2:
+                continue
 
-                # a = n * b
-                inv = Fraction(1, 1) / r
+            levels = tuple(
+                (
+                    int(level),
+                    tuple(sorted(members)),
+                )
+                for level, members in sorted(by_level.items())
+                if members
+            )
 
-                if (
-                    inv.denominator == 1
-                    and 1 < inv.numerator <= max_multiplicity
-                ):
-                    n = int(inv.numerator)
-                    oligomers[(b, a, n)] = Oligomer(
-                        monomer=b,
-                        product=a,
-                        multiplicity=n,
-                    )
+            io_groups.append(
+                IOGroup(
+                    ray=ray,
+                    levels=levels,
+                )
+            )
 
         return ConservationLaw(
             species=species,
             basis=basis,
-            isomers=tuple(sorted(isomers, key=lambda x: (x.a, x.b))),
-            oligomers=tuple(oligomers[key] for key in sorted(oligomers)),
+            io_groups=tuple(
+                sorted(
+                    io_groups,
+                    key=lambda group: (
+                        group.ray,
+                        group.levels,
+                    ),
+                )
+            ),
         )
