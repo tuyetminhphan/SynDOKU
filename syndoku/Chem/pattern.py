@@ -7,41 +7,41 @@ from collections import Counter, defaultdict
 from fractions import Fraction
 
 
-# @dataclass(frozen=True)
-# class IsomerPattern:
-#     """
-#     Single-to-single with equal coefficients: ``a*A -> a*B``.
+@dataclass(frozen=True)
+class IsomerPattern:
+    """
+    Single-to-single with equal coefficients: ``a*A -> a*B``.
 
-#     :param a: Letter on one side.
-#     :type a: str
-#     :param b: Letter on the other side.
-#     :type b: str
-#     :param coeff: Shared stoichiometric coefficient.
-#     :type coeff: int
-#     """
+    :param a: Letter on one side.
+    :type a: str
+    :param b: Letter on the other side.
+    :type b: str
+    :param coeff: Shared stoichiometric coefficient.
+    :type coeff: int
+    """
 
-#     a: str
-#     b: str
-#     coeff: int = 1
+    a: str
+    b: str
+    coeff: int = 1
 
 
-# @dataclass(frozen=True)
-# class OligomerPattern:
-#     """
-#     Oligomerization pattern: ``n*X -> Y`` (or reverse), with ``n > 1`` and
-#     ``X != Y``.
+@dataclass(frozen=True)
+class OligomerPattern:
+    """
+    Oligomerization pattern: ``n*X -> Y`` (or reverse), with ``n > 1`` and
+    ``X != Y``.
 
-#     :param monomer: Repeated monomer letter.
-#     :type monomer: str
-#     :param product: Product letter.
-#     :type product: str
-#     :param multiplicity: Oligomerization multiplicity.
-#     :type multiplicity: int
-#     """
+    :param monomer: Repeated monomer letter.
+    :type monomer: str
+    :param product: Product letter.
+    :type product: str
+    :param multiplicity: Oligomerization multiplicity.
+    :type multiplicity: int
+    """
 
-#     monomer: str
-#     product: str
-#     multiplicity: int
+    monomer: str
+    product: str
+    multiplicity: int
 
 
 @dataclass(frozen=True)

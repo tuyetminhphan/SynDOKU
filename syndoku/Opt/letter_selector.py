@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from collections import Counter, defaultdict
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, List, Mapping, Optional, Set, Tuple
 
 from .problem import Problem
 from ..Domain.domain import Domain
@@ -41,8 +41,8 @@ class LetterSelector:
         self,
         problem: Problem,
         domain: Domain,
-        use_frequency: bool = True,
         use_io_bonus: bool = True,
+        use_weighted_degree: bool = True,
         max_level: int = 12,
     ) -> None:
         """
@@ -52,37 +52,45 @@ class LetterSelector:
         :type problem: Problem
         :param domain: Current domain object.
         :type domain: Domain
-        :param use_frequency: Whether to use reaction frequency as a
-            tie-breaker.
-        :type use_frequency: bool
         :param use_io_bonus: Whether to use conservation-law IO-group
             membership as a letter-selection bonus.
         :type use_io_bonus: bool
+        :param use_weighted_degree: Whether to use dom/wdeg as the primary score.
+            If False, plain MRV domain size is used instead.
+        :type use_weighted_degree: bool
         :param max_level: Maximum formula-scale level accepted when the
             conservation law must be built lazily.
         :type max_level: int
         """
         self._problem = problem
         self._domain = domain
-        self._use_frequency = bool(use_frequency)
+        self._use_weighted_degree = bool(use_weighted_degree)
         self._use_io_bonus = bool(use_io_bonus)
         self._max_level = int(max_level)
+        self._use_weighted_degree = bool(use_weighted_degree)
 
         self._letters_all: Set[str] = set(problem.letters)
 
-        # reaction frequency
-        self._freq: Dict[str, int] = problem.letter_frequencies(weight_by_coeff=False)
+        # Reaction frequency.
+        self._freq: Dict[str, int] = problem.letter_frequencies(
+            weight_by_coeff=False
+        )
 
-        # cache: reactions -> letters, incidence index
+        # Dynamic reaction weights for dom/wdeg.
+        # Missing reaction indices default to 1.0.
+        self._reaction_weights: Dict[int, float] = {}
+
+        # One-side-completion gain is only used in inference / missing-species mode.
+        self._use_side_completion_gain: bool = bool(
+            getattr(self._problem, "infer_missing_species", False)
+        )
+
+        # Cache: reaction objects, reactions -> letters, incidence index.
+        self._rxns: List[object] = []
         self._rx_letters: List[Set[str]] = []
         self._incident: Dict[str, List[int]] = defaultdict(list)
 
-        # # cache: undirected + directed adjacency
-        # self._und_adj: Dict[str, Set[str]] = {L: set() for L in self._letters_all}
-        # self._out_adj: Dict[str, Set[str]] = {L: set() for L in self._letters_all}
-        # self._in_adj: Dict[str, Set[str]] = {L: set() for L in self._letters_all}
-
-
+        # Conservation-law IO-group bonus.
         self._io_bonus: Dict[str, int] = Counter()
 
         self._build_cache()
@@ -90,11 +98,10 @@ class LetterSelector:
     def _build_cache(self) -> None:
         """
         Build reaction-incidence and IO-group bonus caches.
-
-        :return: None.
-        :rtype: None
         """
         for i, rx in enumerate(self._problem.reactions):
+            self._rxns.append(rx)
+
             involved: Set[str] = {
                 str(term.letter)
                 for term in rx.lhs
@@ -112,10 +119,11 @@ class LetterSelector:
 
         logger.debug(
             "LetterSelector cache built: |letters|=%d |reactions|=%d "
-            "|io_bonus_letters|=%d",
+            "|io_bonus_letters|=%d side_completion_gain=%s",
             len(self._letters_all),
-            len(self._problem.reactions),
+            len(self._rx_letters),
             sum(1 for _, value in self._io_bonus.items() if value),
+            self._use_side_completion_gain,
         )
 
     def _get_conservation_law(self) -> ConservationLaw:
@@ -125,9 +133,6 @@ class LetterSelector:
         If ``problem.conservation_law`` already exists, it is reused.
         Otherwise, the law is computed lazily from the reaction network and
         cached back on the problem object when possible.
-
-        :return: Conservation-law summary containing IO groups.
-        :rtype: ConservationLaw
         """
         law = getattr(self._problem, "conservation_law", None)
 
@@ -149,21 +154,28 @@ class LetterSelector:
 
         return law
 
+    @staticmethod
+    def _group_level_map(group: object) -> Dict[str, int]:
+        """
+        Build ``letter -> level`` for one IOGroup.
+        """
+        return {
+            str(letter): int(level)
+            for level, members in getattr(group, "levels", ())
+            for letter in members
+        }
+
     def _build_io_bonus(self) -> None:
         """
-        Build letter-selection bonuses from compressed IO groups.
+        Build reaction-local IO bonuses.
+
+        A reaction contributes IO bonus only to the subset of reaction letters
+        that are also members of the same IOGroup.
 
         Bonus rule:
 
-        - same-level isomer membership gets ``+6`` if that level has at least
-          two members
-        - membership in a multi-level IO group gets ``+5``
-
-        This avoids pairwise bonus explosion while still prioritizing letters
-        involved in strong isomer/oligomer constraints.
-
-        :return: None.
-        :rtype: None
+        - same-level local IO relation: +6
+        - cross-level local IO relation: +5
         """
         if not self._use_io_bonus:
             return
@@ -177,30 +189,93 @@ class LetterSelector:
             )
             return
 
-        io_groups = tuple(getattr(law, "io_groups", ()))
+        io_groups = tuple(
+            getattr(
+                law,
+                "io_groups",
+                getattr(law, "scale_groups", ()),
+            )
+        )
 
-        for group in io_groups:
-            has_cross_level = len(group.levels) > 1
+        group_level_maps: List[Dict[str, int]] = [
+            self._group_level_map(group)
+            for group in io_groups
+        ]
 
-            for _, members in group.levels:
-                members_tuple = tuple(str(letter) for letter in members)
-                same_level_isomer = len(members_tuple) >= 2
+        for involved in self._rx_letters:
+            if len(involved) < 2:
+                continue
 
-                for letter in members_tuple:
-                    if letter not in self._letters_all:
-                        continue
+            for level_map in group_level_maps:
+                overlap = involved & set(level_map)
 
-                    if same_level_isomer:
-                        self._io_bonus[letter] += 6
+                # Only give bonus if at least two letters in this reaction
+                # are also in the same IOGroup.
+                if len(overlap) < 2:
+                    continue
 
-                    if has_cross_level:
-                        self._io_bonus[letter] += 5
+                levels = {
+                    int(level_map[letter])
+                    for letter in overlap
+                }
+
+                # Same level means isomer-like.
+                # Different levels means oligomer-like / formula-scale-like.
+                bonus = 6 if len(levels) == 1 else 5
+
+                for letter in overlap:
+                    self._io_bonus[letter] += bonus
 
         logger.debug(
-            "IO bonuses built: io_groups=%d bonus=%s",
+            "Reaction-local IO bonuses built: io_groups=%d bonus=%s",
             len(io_groups),
             dict(self._io_bonus),
         )
+
+    def _reaction_weight(self, ridx: int) -> float:
+        """
+        Return current dynamic weight for one reaction.
+
+        Missing reactions use weight 1.0.
+        """
+        return float(self._reaction_weights.get(int(ridx), 1.0))
+
+    def bump_reaction_weight(
+        self,
+        ridx: int,
+        amount: float = -0.15,
+    ) -> None:
+        """
+        Increase the dynamic weight of a reaction.
+
+        Call this from the solver when a reaction causes failure,
+        contradiction, or a strong pruning event.
+        """
+        ridx = int(ridx)
+        self._reaction_weights[ridx] = (
+            self._reaction_weight(ridx) - float(amount)
+        )
+
+    def _weighted_degree(
+        self,
+        unassigned: Set[str],
+        letter: str,
+    ) -> float:
+        """
+        Weighted degree of a letter.
+
+        This is the sum of dynamic weights of reactions incident to the letter.
+        """
+        total = 0.0
+
+        for ridx in self._incident.get(letter, []):
+            involved = self._rx_letters[ridx]
+
+            if involved & unassigned:
+                total += self._reaction_weight(ridx)
+
+        return total
+        
     # ------------------ articulation (Tarjan, no networkx) ------------------
 
     # def _articulation_strengths(self, nodes: Set[str]) -> Dict[str, int]:
@@ -344,6 +419,7 @@ class LetterSelector:
     #     return focus, best_path
 
 
+
     def _completion_gain(
         self,
         unassigned: Set[str],
@@ -352,26 +428,60 @@ class LetterSelector:
         """
         Estimate how useful assigning a letter is for completing reactions.
 
-        :param unassigned: Currently unassigned letters.
-        :type unassigned: Set[str]
-        :param letter: Candidate letter.
-        :type letter: str
-        :return: Completion-gain score.
-        :rtype: int
+        Base behavior:
+
+        - reaction becomes fully complete: +3
+        - reaction becomes almost complete: +1
+
+        In inference / missing-species mode only:
+
+        - one reaction side becomes complete: +2
         """
         gain_full = 0
         gain_near = 0
+        gain_side = 0
+
+        before = set(str(x) for x in unassigned)
+        after = set(before)
+        after.discard(str(letter))
 
         for ridx in self._incident.get(letter, []):
             involved = self._rx_letters[ridx]
-            remaining = len(involved & unassigned)
+            remaining_after = len(involved & after)
 
-            if remaining == 1:
+            if remaining_after == 0:
                 gain_full += 1
-            elif remaining == 2:
+            elif remaining_after == 1:
                 gain_near += 1
 
-        return 3 * gain_full + gain_near
+            if self._use_side_completion_gain:
+                rx = self._rxns[ridx]
+
+                lhs_letters = {
+                    str(term.letter)
+                    for term in rx.lhs
+                }
+                rhs_letters = {
+                    str(term.letter)
+                    for term in rx.rhs
+                }
+
+                lhs_before = len(lhs_letters & before)
+                rhs_before = len(rhs_letters & before)
+
+                lhs_after = len(lhs_letters & after)
+                rhs_after = len(rhs_letters & after)
+
+                lhs_became_complete = lhs_before > 0 and lhs_after == 0
+                rhs_became_complete = rhs_before > 0 and rhs_after == 0
+
+                # Avoid over-counting if the whole reaction is complete.
+                if remaining_after > 0 and (
+                    lhs_became_complete or rhs_became_complete
+                ):
+                    gain_side += 1
+
+        return 3 * gain_full + gain_near + 2 * gain_side
 
 
     def next_letter(
@@ -400,36 +510,45 @@ class LetterSelector:
         # focus, focus_path = self._best_focus_path(U)
         # art = self._articulation_strengths(U)
 
-        scored: List[Tuple[Tuple[int, int, int, int, str], str]] = []
+        scored: List[Tuple[Tuple[float, int, int, str], str]] = []
         for letter in sorted(remaining):
             dom_size = int(self._domain.letter_size(letter))
+            if self._use_weighted_degree:
+                wdeg = float(self._weighted_degree(remaining, letter))
+                dom_score = dom_size / (1.0 + wdeg)
+            else:
+                wdeg = 0.0
+                dom_score = float(dom_size)
+
             comp = int(self._completion_gain(remaining, letter))
             io_bonus = int(self._io_bonus.get(letter, 0))
-            freq = int(self._freq.get(letter, 0)) if self._use_frequency else 0
+            # freq = int(self._freq.get(letter, 0))
             # art_s = int(art.get(L, 0))
             # on_focus = 1 if (focus and L in focus) else 0
 
             # MRV first, then maximize completion, IO bonus, frequency.
             key = (
-                dom_size,
+                dom_score,
                 -comp,
                 -io_bonus,
                 # -on_focus,
                 # -art_s,
-                -freq,
+                # -freq,
                 letter,
             )
             scored.append((key, letter))
 
             logger.debug(
-                "Score L=%s dom=%d comp=%d rel=%d freq=%d key=%s",
+                "Score L=%s dom=%d use_wdeg=%s wdeg=%.3f dom_score=%.6f "
+                "comp=%d io=%d side_gain=%s key=%s",
                 letter,
                 dom_size,
+                self._use_weighted_degree,
+                wdeg,
+                dom_score,
                 comp,
                 io_bonus,
-                # on_focus,
-                # art_s,
-                freq,
+                self._use_side_completion_gain,
                 key,
             )
 

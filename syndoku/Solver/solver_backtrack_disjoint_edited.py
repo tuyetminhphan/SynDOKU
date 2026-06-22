@@ -59,11 +59,10 @@ class BacktrackSolver:
         *,
         constraints: Sequence[Constraint],
         use_range_pruning: bool = True,
-        use_frequency: bool = True,
+        use_weighted_degree: bool = True,
         use_mass_pruning: bool = True,
         mass_decimals: int = 5,
-        isomer_pruning: bool = True,
-        oligomer_pruning: bool = True,
+        io_pruning: bool = True,
         split_merge_pruning: bool = True,
         exhaustive_formula_pruning: bool = False,
         max_formula_sums: int = 200_000,
@@ -95,17 +94,16 @@ class BacktrackSolver:
         :type constraints: Sequence[Constraint]
         :param use_range_pruning: Whether to use simple C/H range checks.
         :type use_range_pruning: bool
-        :param use_frequency: Whether to use graph/frequency-aware letter choice.
-        :type use_frequency: bool
+        :param use_weighted_degree: Whether to use dom/wdeg as the primary score.
+            If False, plain MRV domain size is used instead.
+        :type use_weighted_degree: bool
         :param use_mass_pruning: Whether to enable mass propagation in
             :class:`DomainPruner`.
         :type use_mass_pruning: bool
         :param mass_decimals: Decimal precision used for mass scaling.
         :type mass_decimals: int
-        :param isomer_pruning: Whether to enable isomer domain pruning.
-        :type isomer_pruning: bool
-        :param oligomer_pruning: Whether to enable oligomer domain pruning.
-        :type oligomer_pruning: bool
+        :param io_pruning: Whether to enable isomer & oligomer pruning.
+        :type io_pruning: bool
         :param split_merge_pruning: Whether to enable split/merge pruning.
         :type split_merge_pruning: bool
         :param exhaustive_formula_pruning: Whether to enable exhaustive formula
@@ -172,13 +170,12 @@ class BacktrackSolver:
         self.constraints: Tuple[Constraint, ...] = tuple(constraints)
 
         self.use_range_pruning: bool = bool(use_range_pruning)
-        self.use_frequency: bool = bool(use_frequency)
+        self.use_weighted_degree: bool = bool(use_weighted_degree)
 
         self.use_mass_pruning: bool = bool(use_mass_pruning)
         self.mass_decimals: int = int(mass_decimals)
 
-        self.isomer_pruning: bool = bool(isomer_pruning)
-        self.oligomer_pruning: bool = bool(oligomer_pruning)
+        self.io_pruning: bool = bool(io_pruning)
         self.split_merge_pruning: bool = bool(split_merge_pruning)
         self.exhaustive_formula_pruning: bool = bool(exhaustive_formula_pruning)
         self.max_formula_sums: int = int(max_formula_sums)
@@ -783,8 +780,7 @@ class BacktrackSolver:
                     domains.setdefault(letter, []).append(unknown_token)
 
         pruner = DomainPruner(
-            isomer_pruning=self.isomer_pruning,
-            oligomer_pruning=self.oligomer_pruning,
+            io_pruning=self.io_pruning,
             split_merge_pruning=self.split_merge_pruning,
             exhaustive_formula_pruning=self.exhaustive_formula_pruning,
             max_formula_sums=self.max_formula_sums,
@@ -1049,7 +1045,7 @@ class BacktrackSolver:
 
             return True
 
-        def select_unassigned(use_frequency: bool = True) -> Optional[str]:
+        def select_unassigned(use_weighted_degree: bool = True) -> Optional[str]:
             unassigned = [
                 letter
                 for letter in letters
@@ -1072,7 +1068,7 @@ class BacktrackSolver:
                     for letter in letters
                 }
             )
-            selector = LetterSelector(problem, dom_obj, use_frequency)
+            selector = LetterSelector(problem, dom_obj, use_weighted_degree=use_weighted_degree)
 
             return selector.next_letter(unassigned)
 
@@ -1940,7 +1936,7 @@ class BacktrackSolver:
                 depth -= 1
                 return stop
 
-            letter = select_unassigned(self.use_frequency)
+            letter = select_unassigned(self.use_weighted_degree)
 
             if letter is None:
                 if unknown_mode:
