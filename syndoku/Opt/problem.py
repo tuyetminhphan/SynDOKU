@@ -198,6 +198,7 @@ class Problem:
         fpool: Optional[Iterable[str]] = None,
         tpool: Optional[Dict[str, str]] = None,
         detect_symmetry: bool = True,
+        reaction_pattern_order: str = "ascending",
         build_mass_poset: bool = False,
         build_conservation_law: bool = True,
         max_level: int = 12,
@@ -228,6 +229,10 @@ class Problem:
         :type tpool: Optional[Dict[str, str]]
         :param detect_symmetry: Whether to detect symmetry orbits.
         :type detect_symmetry: bool
+        :param reaction_pattern_order: Optional reaction ordering.
+            ``"ascending"`` gives one-to-one, one-to-many, many-to-many;
+            ``"descending"`` reverses it; ``"none"`` preserves input order.
+        :type reaction_pattern_order: str
         :param build_mass_poset: Whether to build the mass partial order.
         :type build_mass_poset: bool
         :param build_conservation_law: Whether to eagerly compute and cache the
@@ -264,7 +269,10 @@ class Problem:
         )
 
         logger.info("Parsing reaction network")
-        rxns = ReactionNetwork.from_str(reaction_strings)
+        rxns = ReactionNetwork.from_str(reaction_strings).sorted_by_pattern(
+            reaction_pattern_order
+        )
+        reaction_strings = rxns.text()
 
         referenced = set(str(letter) for letter in rxns.species)
 

@@ -539,7 +539,7 @@ class LetterSelector:
             scored.append((key, letter))
 
             logger.debug(
-                "Score L=%s dom=%d use_wdeg=%s wdeg=%.3f dom_score=%.6f "
+                "Score L=%s dom=%d use_wdeg=%s wdeg=%.3f dom_score=%.1f "
                 "comp=%d io=%d side_gain=%s key=%s",
                 letter,
                 dom_size,

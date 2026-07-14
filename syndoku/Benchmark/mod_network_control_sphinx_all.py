@@ -1,0 +1,2019 @@
+from __future__ import annotations
+
+"""Controlled reaction-network generation and extension with MØD.
+
+The module uses MØD to generate a candidate derivation graph. It can return
+either the complete cleaned expansion, an exact-size connected subnetwork, or
+both results from the same expansion.
+
+It intentionally imports ``mod`` lazily, so the file can be imported and its
+selection/export helpers can be tested outside a MØD environment.
+"""
+
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
+from functools import lru_cache
+import json
+import math
+import random
+from pathlib import Path
+from typing import Any, Callable, Iterable, Mapping, Optional, Sequence
+from syndoku.Benchmark.make_abs import AbstractedNetwork, abstract_reactions, _canonicalize_molecule
+
+class NetworkTargetError(RuntimeError):
+    """Exception raised when an exact network-size target cannot be realized.
+
+    The exception is raised after candidate expansion and repeated connected
+    subnetwork-selection attempts fail to satisfy the requested molecule and/or
+    reaction counts.
+    """
+
+# ---------------------------------------------------------------------------
+# Concrete network representation
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ConcreteReaction:
+    """Represent one directed concrete reaction.
+
+    Repeated entries in :attr:`lhs` and :attr:`rhs` preserve stoichiometric
+    multiplicity.
+
+    :param lhs: Canonical reactant molecule strings.
+    :type lhs: tuple[str, ...]
+    :param rhs: Canonical product molecule strings.
+    :type rhs: tuple[str, ...]
+    :param rule_ids: Identifiers of MØD rules associated with the derivation.
+    :type rule_ids: tuple[str, ...]
+    :param dg_edge_id: Optional MØD derivation-graph hyperedge identifier.
+    :type dg_edge_id: Optional[int]
+    """
+
+    lhs: tuple[str, ...]
+    rhs: tuple[str, ...]
+    rule_ids: tuple[str, ...] = ()
+    dg_edge_id: Optional[int] = None
+
+    def __post_init__(self) -> None:
+        """Validate that both reaction sides are non-empty.
+
+        :return: ``None``.
+        :rtype: None
+        :raises ValueError: If either reaction side is empty.
+        """
+        if not self.lhs:
+            raise ValueError("A concrete reaction must have at least one reactant")
+        if not self.rhs:
+            raise ValueError("A concrete reaction must have at least one product")
+
+    @property
+    def species(self) -> frozenset[str]:
+        """Return all distinct molecule strings occurring in the reaction.
+
+        :return: Distinct reactant and product molecules.
+        :rtype: frozenset[str]
+        """
+        return frozenset(self.lhs) | frozenset(self.rhs)
+
+    @property
+    def key(self) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        """Canonical directed reaction key, preserving multiplicities."""
+
+        return tuple(sorted(self.lhs)), tuple(sorted(self.rhs))
+
+    def text(self) -> str:
+        """Render the reaction as a dot-separated reaction SMILES string.
+
+        :return: Reaction text in ``reactants>>products`` form.
+        :rtype: str
+        """
+        return f"{'.'.join(self.lhs)}>>{'.'.join(self.rhs)}"
+
+    def to_dict(self) -> dict[str, Any]:
+        """Convert the reaction to a JSON-serializable mapping.
+
+        :return: Serialized reaction data.
+        :rtype: dict[str, Any]
+        """
+        return {
+            "lhs": list(self.lhs),
+            "rhs": list(self.rhs),
+            "reaction_smiles": self.text(),
+            "rule_ids": list(self.rule_ids),
+            "dg_edge_id": self.dg_edge_id,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> "ConcreteReaction":
+        """Construct a reaction from serialized data.
+
+        :param data: Mapping containing ``lhs`` and ``rhs`` lists or a
+            ``reaction_smiles`` string.
+        :type data: Mapping[str, Any]
+        :return: Parsed concrete reaction.
+        :rtype: ConcreteReaction
+        :raises ValueError: If the mapping does not contain a supported
+            reaction representation.
+        """
+        if "lhs" in data and "rhs" in data:
+            return cls(
+                lhs=tuple(str(x) for x in data["lhs"]),
+                rhs=tuple(str(x) for x in data["rhs"]),
+                rule_ids=tuple(str(x) for x in data.get("rule_ids", ())),
+                dg_edge_id=(
+                    int(data["dg_edge_id"])
+                    if data.get("dg_edge_id") is not None
+                    else None
+                ),
+            )
+        if "reaction_smiles" in data:
+            return parse_concrete_reaction(str(data["reaction_smiles"]))
+        raise ValueError("Reaction mapping must contain lhs/rhs or reaction_smiles")
+
+
+@dataclass(frozen=True)
+class SelectedNetwork:
+    """Represent a selected connected concrete reaction network.
+
+    :param reactions: Directed concrete reactions in the selected network.
+    :type reactions: tuple[ConcreteReaction, ...]
+    :param seed_molecules: Canonical seed molecules used for generation.
+    :type seed_molecules: tuple[str, ...]
+    :param metadata: Additional JSON-compatible provenance information.
+    :type metadata: Mapping[str, Any]
+    """
+
+    reactions: tuple[ConcreteReaction, ...]
+    seed_molecules: tuple[str, ...] = ()
+    metadata: Mapping[str, Any] = field(default_factory=dict)
+
+    @property
+    def molecules(self) -> tuple[str, ...]:
+        """Return all network molecules in deterministic sorted order.
+
+        :return: Unique molecule strings occurring in at least one reaction.
+        :rtype: tuple[str, ...]
+        """
+        species: set[str] = set()
+        for reaction in self.reactions:
+            species.update(reaction.species)
+        return tuple(sorted(species))
+
+    @property
+    def n_molecules(self) -> int:
+        """Return the number of distinct network molecules.
+
+        :return: Molecule count.
+        :rtype: int
+        """
+        return len(self.molecules)
+
+    @property
+    def n_reactions(self) -> int:
+        """Return the number of selected reactions.
+
+        :return: Reaction count.
+        :rtype: int
+        """
+        return len(self.reactions)
+
+    def validate(
+        self,
+        *,
+        target_molecules: Optional[int] = None,
+        target_reactions: Optional[int] = None,
+        required_molecules: Iterable[str] = (),
+    ) -> None:
+        """Validate connectivity, coverage, and optional exact target counts.
+
+        :param target_molecules: Optional required number of distinct molecules.
+        :type target_molecules: Optional[int]
+        :param target_reactions: Optional required number of reactions.
+        :type target_reactions: Optional[int]
+        :param required_molecules: Molecules that must occur in the network.
+        :type required_molecules: Iterable[str]
+        :return: ``None``.
+        :rtype: None
+        :raises ValueError: If any network invariant or target is violated.
+        """
+        validate_concrete_network(
+            self.reactions,
+            target_molecules=target_molecules,
+            target_reactions=target_reactions,
+            required_molecules=required_molecules,
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Convert the network to a JSON-serializable mapping.
+
+        :return: Serialized network data including counts and reactions.
+        :rtype: dict[str, Any]
+        """
+        return {
+            "meta": {
+                **dict(self.metadata),
+                "n_molecules": self.n_molecules,
+                "n_reactions": self.n_reactions,
+            },
+            "seed_molecules": list(self.seed_molecules),
+            "molecules": list(self.molecules),
+            "reactions": [r.to_dict() for r in self.reactions],
+        }
+
+    def to_json(self, path: str | Path, *, indent: int = 2) -> None:
+        """Write the network to a UTF-8 JSON file.
+
+        :param path: Destination path.
+        :type path: str | Path
+        :param indent: JSON indentation level.
+        :type indent: int
+        :return: ``None``.
+        :rtype: None
+        """
+        Path(path).write_text(
+            json.dumps(self.to_dict(), indent=indent, ensure_ascii=False),
+            encoding="utf-8",
+        )
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> "SelectedNetwork":
+        """Construct a selected network from serialized data.
+
+        :param data: Network mapping produced by :meth:`to_dict` or a compatible
+            representation.
+        :type data: Mapping[str, Any]
+        :return: Parsed selected network.
+        :rtype: SelectedNetwork
+        :raises TypeError: If a reaction entry has an unsupported type.
+        """
+        raw_reactions = data.get("reactions", ())
+        reactions: list[ConcreteReaction] = []
+        for item in raw_reactions:
+            if isinstance(item, str):
+                reactions.append(parse_concrete_reaction(item))
+            elif isinstance(item, Mapping):
+                reactions.append(ConcreteReaction.from_dict(item))
+            else:
+                raise TypeError(f"Unsupported reaction item: {type(item).__name__}")
+        return cls(
+            reactions=tuple(reactions),
+            seed_molecules=tuple(str(x) for x in data.get("seed_molecules", ())),
+            metadata=dict(data.get("meta", {})),
+        )
+
+    @classmethod
+    def from_json(cls, path: str | Path) -> "SelectedNetwork":
+        """Load a selected network from a UTF-8 JSON file.
+
+        :param path: Source JSON path.
+        :type path: str | Path
+        :return: Parsed selected network.
+        :rtype: SelectedNetwork
+        """
+        return cls.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
+
+    def to_syndoku_example(
+        self,
+        *,
+        name: str = "MØD/controlled-network",
+        tpool: Optional[Mapping[str, str]] = None,
+        order: str = "appearance",
+        canonicalize: bool = True,
+        strict_target_check: bool = True,
+    ) -> dict[str, Any]:
+        """Convert the concrete network to one SynDOKU benchmark example.
+
+        This method delegates molecule canonicalization, identity removal,
+        side-order normalization, duplicate removal, and abstract-letter
+        assignment to :func:`abstract_reactions`.
+
+        When ``strict_target_check`` is enabled, the method raises an error if
+        abstraction would reduce the reaction or molecule count. Networks
+        returned by :func:`generate_mod_network` and :func:`extend_mod_network`
+        are cleaned before selection, so this check should normally pass.
+
+        :param name: Name stored in benchmark metadata.
+        :type name: str
+        :param tpool: Optional template-pool mapping.
+        :type tpool: Optional[Mapping[str, str]]
+        :param order: Molecule ordering strategy, ``"appearance"`` or
+            ``"sorted"``.
+        :type order: str
+        :param canonicalize: Whether to canonicalize molecule SMILES before
+            abstraction.
+        :type canonicalize: bool
+        :param strict_target_check: Whether to require the abstract molecule and
+            reaction counts to equal the concrete selected-network counts.
+        :type strict_target_check: bool
+        :return: SynDOKU-compatible benchmark mapping.
+        :rtype: dict[str, Any]
+        :raises ValueError: If cleaning during abstraction changes the selected
+            network counts while ``strict_target_check`` is enabled.
+        """
+        abstracted = abstract_reactions(
+            full_reactions=[reaction.text() for reaction in self.reactions],
+            clean_and_dedup=True,
+            tpool=tpool,
+            order=order,
+            canonicalize=canonicalize,
+            save_as=None,
+        )
+
+        if strict_target_check:
+            if len(abstracted.reactions) != self.n_reactions:
+                raise ValueError(
+                    "Abstraction reduced the reaction count from "
+                    f"{self.n_reactions} to {len(abstracted.reactions)}. "
+                    "Clean the network before export or generate it with the "
+                    "updated selection functions."
+                )
+            if len(abstracted.spool) != self.n_molecules:
+                raise ValueError(
+                    "Abstraction changed the molecule count from "
+                    f"{self.n_molecules} to {len(abstracted.spool)}."
+                )
+
+        return {
+            "meta": {
+                "name": name,
+                "version": 1,
+                "canonicalize_smiles": canonicalize,
+                "n_molecules": len(abstracted.spool),
+                "n_reactions": len(abstracted.reactions),
+            },
+            "examples": [
+                {
+                    "spool": abstracted.spool,
+                    "reactions": abstracted.reactions,
+                    "tpool": abstracted.tpool,
+                    "ground_truth": abstracted.ground_truth,
+                }
+            ],
+        }
+
+
+# ---------------------------------------------------------------------------
+# MØD candidate expansion
+# ---------------------------------------------------------------------------
+
+
+def _import_mod() -> Any:
+    """Import and return the PyMØD module lazily.
+
+    :return: Imported ``mod`` module.
+    :rtype: Any
+    :raises ImportError: If PyMØD is unavailable in the active environment.
+    """
+    try:
+        import mod  # type: ignore
+    except ImportError as exc:  # pragma: no cover - depends on local MØD install
+        raise ImportError(
+            "MØD's Python module 'mod' is required. Run this script with the "
+            "MØD wrapper or in the conda environment where PyMØD is installed."
+        ) from exc
+    return mod
+
+
+def canonicalize_with_mod(smiles_text: str) -> str:
+    """Canonicalize a molecule with MØD's graph representation.
+
+    :param smiles_text: Input molecule SMILES.
+    :type smiles_text: str
+    :return: Canonical SMILES reported by MØD.
+    :rtype: str
+    :raises ImportError: If PyMØD is unavailable.
+    """
+
+    mod = _import_mod()
+    graph = mod.Graph.fromSMILES(str(smiles_text).strip())
+    return str(graph.smiles)
+
+
+def _unique_mod_graphs(
+    smiles_values: Iterable[str],
+) -> tuple[list[Any], tuple[str, ...]]:
+    """Create unique MØD graph objects from seed SMILES.
+
+    :param smiles_values: Seed molecule SMILES.
+    :type smiles_values: Iterable[str]
+    :return: Pair containing unique MØD graph objects and canonical SMILES.
+    :rtype: tuple[list[Any], tuple[str, ...]]
+    :raises ValueError: If no valid seed molecule is provided.
+    :raises ImportError: If PyMØD is unavailable.
+    """
+    mod = _import_mod()
+    graphs: list[Any] = []
+    canonical: list[str] = []
+    seen: set[str] = set()
+
+    for i, value in enumerate(smiles_values):
+        graph = mod.Graph.fromSMILES(str(value).strip(), name=f"seed_{i}")
+        key = str(graph.smiles)
+        if key in seen:
+            continue
+        seen.add(key)
+        graphs.append(graph)
+        canonical.append(key)
+
+    if not graphs:
+        raise ValueError("At least one valid seed molecule is required")
+
+    return graphs, tuple(canonical)
+
+
+def expand_mod_candidate_dg(
+    seed_molecules: Sequence[str],
+    rules: Sequence[Any],
+    *,
+    max_shells: int = 5,
+    max_atoms: Optional[int] = None,
+    max_carbons: Optional[int] = None,
+    candidate_edge_limit: Optional[int] = None,
+    derivation_filter: Optional[Callable[[Any], bool]] = None,
+    verbosity: int = 0,
+) -> tuple[Any, tuple[str, ...], tuple[ConcreteReaction, ...]]:
+    """Expand a MØD derivation graph and extract concrete hyperedges.
+
+    Rules are applied in repeated shells from the active seed subset. Optional
+    predicates restrict accepted product derivations before the graph is stored.
+
+    :param seed_molecules: Molecule SMILES used as the initial active subset.
+    :type seed_molecules: Sequence[str]
+    :param rules: MØD ``Rule`` objects applied in parallel in each shell.
+    :type rules: Sequence[Any]
+    :param max_shells: Maximum number of repeated expansion shells.
+    :type max_shells: int
+    :param max_atoms: Optional maximum number of vertices in each product graph.
+    :type max_atoms: Optional[int]
+    :param max_carbons: Optional maximum number of carbon-labelled vertices in
+        each product graph.
+    :type max_carbons: Optional[int]
+    :param candidate_edge_limit: Optional approximate upper bound on accepted
+        derivations.
+    :type candidate_edge_limit: Optional[int]
+    :param derivation_filter: Optional additional predicate for MØD derivations.
+    :type derivation_filter: Optional[Callable[[Any], bool]]
+    :param verbosity: Verbosity passed to MØD strategy execution.
+    :type verbosity: int
+    :return: Tuple ``(dg, canonical_seeds, candidate_reactions)``.
+    :rtype: tuple[Any, tuple[str, ...], tuple[ConcreteReaction, ...]]
+    :raises ValueError: If no rules are supplied or numeric limits are invalid.
+    :raises ImportError: If PyMØD is unavailable.
+    """
+
+    if max_shells < 1:
+        raise ValueError("max_shells must be at least 1")
+    if not rules:
+        raise ValueError("At least one MØD rule is required")
+    if candidate_edge_limit is not None and candidate_edge_limit <= 0:
+        raise ValueError("candidate_edge_limit must be positive")
+
+    mod = _import_mod()
+    seed_graphs, canonical_seeds = _unique_mod_graphs(seed_molecules)
+    accepted_count = 0
+
+    def accept_derivation(derivation: Any) -> bool:
+        """Return whether a MØD derivation satisfies expansion filters.
+
+        :param derivation: MØD derivation object.
+        :type derivation: Any
+        :return: Whether the derivation should be accepted.
+        :rtype: bool
+        """
+        nonlocal accepted_count
+
+        try:
+            products = tuple(derivation.right)
+        except Exception:
+            return False
+        if not products:
+            return False
+
+        if max_atoms is not None:
+            if any(int(g.numVertices) > int(max_atoms) for g in products):
+                return False
+
+        if max_carbons is not None:
+            if any(int(g.vLabelCount("C")) > int(max_carbons) for g in products):
+                return False
+
+        if derivation_filter is not None and not bool(derivation_filter(derivation)):
+            return False
+
+        if candidate_edge_limit is not None and accepted_count >= candidate_edge_limit:
+            return False
+
+        accepted_count += 1
+        return True
+
+    rule_strategy: Any = tuple(rules)
+    if (
+        max_atoms is not None
+        or max_carbons is not None
+        or candidate_edge_limit is not None
+        or derivation_filter is not None
+    ):
+        rule_strategy = mod.rightPredicate[accept_derivation](rule_strategy)
+
+    strategy = mod.addSubset(seed_graphs) >> mod.repeat[max_shells](rule_strategy)
+    dg = mod.DG(graphDatabase=seed_graphs)
+
+    with dg.build() as builder:
+        builder.execute(strategy, verbosity=int(verbosity))
+
+    candidates = extract_reactions_from_dg(dg)
+    return dg, canonical_seeds, candidates
+
+
+def _rule_name(rule: Any) -> str:
+    """Return a stable display identifier for a MØD rule-like object.
+
+    :param rule: Rule-like object.
+    :type rule: Any
+    :return: Rule name, identifier, or string representation.
+    :rtype: str
+    """
+    for attr in ("name", "ruleID", "id"):
+        try:
+            value = getattr(rule, attr)
+        except Exception:
+            continue
+        if value is not None:
+            text = str(value)
+            if text:
+                return text
+    return str(rule)
+
+
+def extract_reactions_from_dg(
+    dg: Any,
+    *,
+    drop_identity_reactions: bool = True,
+) -> tuple[ConcreteReaction, ...]:
+    """Extract unique directed concrete reactions from a locked MØD DG.
+
+    Hyperedges with identical directed reactant/product multisets are merged,
+    while their rule identifiers are combined.
+
+    :param dg: Locked MØD derivation graph.
+    :type dg: Any
+    :param drop_identity_reactions: Whether to remove hyperedges whose source
+        and target multisets are identical.
+    :type drop_identity_reactions: bool
+    :return: Deterministically sorted unique concrete reactions.
+    :rtype: tuple[ConcreteReaction, ...]
+    """
+
+    by_key: dict[
+        tuple[tuple[str, ...], tuple[str, ...]], ConcreteReaction
+    ] = {}
+
+    for edge in dg.edges:
+        lhs = tuple(str(vertex.graph.smiles) for vertex in edge.sources)
+        rhs = tuple(str(vertex.graph.smiles) for vertex in edge.targets)
+        if not lhs or not rhs:
+            continue
+
+        lhs_sorted = tuple(sorted(lhs))
+        rhs_sorted = tuple(sorted(rhs))
+        if drop_identity_reactions and lhs_sorted == rhs_sorted:
+            continue
+
+        rule_ids = tuple(sorted({_rule_name(rule) for rule in edge.rules}))
+        reaction = ConcreteReaction(
+            lhs=lhs_sorted,
+            rhs=rhs_sorted,
+            rule_ids=rule_ids,
+            dg_edge_id=int(edge.id),
+        )
+        key = reaction.key
+
+        previous = by_key.get(key)
+        if previous is None:
+            by_key[key] = reaction
+        else:
+            merged_rule_ids = tuple(sorted(set(previous.rule_ids) | set(rule_ids)))
+            by_key[key] = ConcreteReaction(
+                lhs=previous.lhs,
+                rhs=previous.rhs,
+                rule_ids=merged_rule_ids,
+                dg_edge_id=previous.dg_edge_id,
+            )
+
+    return clean_concrete_reactions(
+        by_key.values(),
+        canonicalize=True,
+        drop_identity_reactions=drop_identity_reactions,
+    )
+
+
+def extract_molecules_from_dg(
+    dg: Any,
+    *,
+    canonicalize: bool = True,
+) -> tuple[str, ...]:
+    """Extract all molecule vertices stored in a locked MØD DG.
+
+    Unlike :attr:`SelectedNetwork.molecules`, this function also returns DG
+    vertices that do not participate in any retained non-identity reaction.
+    This can include an inactive seed molecule or a molecule occurring only in
+    an identity hyperedge that is later removed.
+
+    :param dg: Locked MØD derivation graph.
+    :type dg: Any
+    :param canonicalize: Whether to canonicalize extracted molecule SMILES.
+    :type canonicalize: bool
+    :return: Deterministically sorted unique DG molecule SMILES.
+    :rtype: tuple[str, ...]
+    """
+    values: set[str] = set()
+
+    try:
+        vertices = tuple(dg.vertices)
+    except Exception:
+        vertices = ()
+
+    for vertex in vertices:
+        try:
+            smiles = str(vertex.graph.smiles).strip()
+        except Exception:
+            continue
+
+        if not smiles:
+            continue
+
+        if canonicalize:
+            smiles = _canonicalize_molecule(smiles)
+        values.add(smiles)
+
+    # Some MØD bindings may not expose ``dg.vertices`` uniformly. Fall back to
+    # traversing the edge endpoints so all reaction-participating molecules are
+    # still returned.
+    if not values:
+        try:
+            edges = tuple(dg.edges)
+        except Exception:
+            edges = ()
+
+        for edge in edges:
+            for vertex in (*tuple(edge.sources), *tuple(edge.targets)):
+                try:
+                    smiles = str(vertex.graph.smiles).strip()
+                except Exception:
+                    continue
+                if not smiles:
+                    continue
+                if canonicalize:
+                    smiles = _canonicalize_molecule(smiles)
+                values.add(smiles)
+
+    return tuple(sorted(values))
+
+
+# ---------------------------------------------------------------------------
+# Exact connected subnetwork selection
+# ---------------------------------------------------------------------------
+
+
+def select_connected_subnetwork(
+    candidates: Sequence[ConcreteReaction],
+    *,
+    target_molecules: Optional[int] = None,
+    target_reactions: Optional[int] = None,
+    required_molecules: Iterable[str] = (),
+    base_reactions: Sequence[ConcreteReaction] = (),
+    growth_mode: str = "forward",
+    attempts: int = 500,
+    top_k: int = 24,
+    max_candidates_per_step: int = 2500,
+    random_seed: int = 0,
+    canonicalize: bool = True,
+) -> SelectedNetwork:
+    """Select an exact-size connected subnetwork from candidate reactions.
+
+    Reactions in ``base_reactions`` are mandatory and preserved. In
+    ``forward`` mode, all reactants of each newly added reaction must already be
+    available. In ``connected`` mode, each added reaction only needs to overlap
+    the current undirected incidence component.
+
+    :param candidates: Candidate concrete reactions.
+    :type candidates: Sequence[ConcreteReaction]
+    :param target_molecules: Optional exact number of distinct molecules.
+    :type target_molecules: Optional[int]
+    :param target_reactions: Optional exact number of reactions.
+    :type target_reactions: Optional[int]
+    :param required_molecules: Molecules that must occur in the selected network.
+    :type required_molecules: Iterable[str]
+    :param base_reactions: Mandatory reactions retained in every solution.
+    :type base_reactions: Sequence[ConcreteReaction]
+    :param growth_mode: Either ``"forward"`` or ``"connected"``.
+    :type growth_mode: str
+    :param attempts: Number of randomized restart attempts.
+    :type attempts: int
+    :param top_k: Number of highest-scoring eligible reactions considered at
+        each step.
+    :type top_k: int
+    :param max_candidates_per_step: Maximum eligible candidates scored per step.
+    :type max_candidates_per_step: int
+    :param random_seed: Master random seed for reproducible restarts.
+    :type random_seed: int
+    :param canonicalize: Whether to canonicalize molecule SMILES before
+        identity removal, duplicate removal, counting, and selection.
+    :type canonicalize: bool
+    :return: Exact connected selected network.
+    :rtype: SelectedNetwork
+    :raises ValueError: If arguments or the mandatory base network are invalid.
+    :raises NetworkTargetError: If no exact target network is found.
+    """
+
+    if target_molecules is None and target_reactions is None:
+        raise ValueError("Specify target_molecules and/or target_reactions")
+    if target_molecules is not None and target_molecules <= 0:
+        raise ValueError("target_molecules must be positive")
+    if target_reactions is not None and target_reactions <= 0:
+        raise ValueError("target_reactions must be positive")
+    if attempts <= 0:
+        raise ValueError("attempts must be positive")
+    if top_k <= 0:
+        raise ValueError("top_k must be positive")
+    if growth_mode not in {"forward", "connected"}:
+        raise ValueError("growth_mode must be 'forward' or 'connected'")
+
+    canonicalize_value = _canonicalize_molecule if canonicalize else lambda x: str(x).strip()
+    required = frozenset(canonicalize_value(str(x)) for x in required_molecules)
+    base = clean_concrete_reactions(
+        base_reactions,
+        canonicalize=canonicalize,
+        drop_identity_reactions=True,
+    )
+    base_species = _species_of(base)
+
+    if base:
+        validate_concrete_network(base)
+
+    if target_molecules is not None:
+        if len(base_species) > target_molecules:
+            raise ValueError(
+                f"Base network already has {len(base_species)} molecules, "
+                f"above target {target_molecules}"
+            )
+        if len(required | base_species) > target_molecules:
+            raise ValueError(
+                "The requested molecule target is smaller than the mandatory "
+                "base/required molecule set"
+            )
+
+    if target_reactions is not None and len(base) > target_reactions:
+        raise ValueError(
+            f"Base network already has {len(base)} reactions, "
+            f"above target {target_reactions}"
+        )
+
+    base_keys = {reaction.key for reaction in base}
+    cleaned_candidates = clean_concrete_reactions(
+        candidates,
+        canonicalize=canonicalize,
+        drop_identity_reactions=True,
+    )
+    pool = tuple(
+        reaction
+        for reaction in cleaned_candidates
+        if reaction.key not in base_keys
+    )
+    if not pool and not _targets_satisfied(
+        len(base_species), len(base), target_molecules, target_reactions
+    ):
+        raise NetworkTargetError("Candidate reaction pool is empty")
+
+    incident: dict[str, set[int]] = defaultdict(set)
+    lhs_sets: list[frozenset[str]] = []
+    rhs_sets: list[frozenset[str]] = []
+    species_sets: list[frozenset[str]] = []
+
+    for i, reaction in enumerate(pool):
+        lhs = frozenset(reaction.lhs)
+        rhs = frozenset(reaction.rhs)
+        species = lhs | rhs
+        lhs_sets.append(lhs)
+        rhs_sets.append(rhs)
+        species_sets.append(species)
+        for molecule in species:
+            incident[molecule].add(i)
+
+    max_new_per_edge = max((len(s) for s in species_sets), default=0)
+    master_rng = random.Random(random_seed)
+
+    for attempt in range(attempts):
+        rng = random.Random(master_rng.randrange(2**63))
+        selected_indices: set[int] = set()
+        selected: list[ConcreteReaction] = list(base)
+        connected = set(base_species)
+        available = set(base_species) | set(required)
+
+        # Fresh generation starts from required seeds but none count as network
+        # molecules until a selected reaction actually uses them.
+        roots = set(required)
+
+        while True:
+            if _selection_complete(
+                selected,
+                connected,
+                required,
+                target_molecules,
+                target_reactions,
+            ):
+                network = SelectedNetwork(
+                    reactions=tuple(selected),
+                    seed_molecules=tuple(sorted(required)),
+                    metadata={
+                        "selection_attempt": attempt + 1,
+                        "growth_mode": growth_mode,
+                        "candidate_reactions": len(pool),
+                    },
+                )
+                network.validate(
+                    target_molecules=target_molecules,
+                    target_reactions=target_reactions,
+                    required_molecules=required,
+                )
+
+                abstracted = abstract_reactions(
+                    full_reactions=[reaction.text() for reaction in network.reactions],
+                    clean_and_dedup=True,
+                    canonicalize=canonicalize,
+                    save_as=None,
+                )
+                if not _targets_satisfied(
+                    len(abstracted.spool),
+                    len(abstracted.reactions),
+                    target_molecules,
+                    target_reactions,
+                ):
+                    raise RuntimeError(
+                        "Internal selection error: the concrete target was met, "
+                        "but canonical abstract cleaning changed the final counts"
+                    )
+                return network
+
+            if target_reactions is not None and len(selected) >= target_reactions:
+                break
+
+            eligible = _eligible_indices(
+                pool_size=len(pool),
+                incident=incident,
+                connected=connected,
+                roots=roots,
+                available=available,
+                lhs_sets=lhs_sets,
+                species_sets=species_sets,
+                selected_indices=selected_indices,
+                growth_mode=growth_mode,
+            )
+            if not eligible:
+                break
+
+            if len(eligible) > max_candidates_per_step:
+                eligible = set(rng.sample(tuple(eligible), max_candidates_per_step))
+
+            feasible: list[tuple[float, int]] = []
+            for idx in eligible:
+                reaction_species = species_sets[idx]
+                connected_after = connected | set(reaction_species)
+                selected_count_after = len(selected) + 1
+
+                if target_molecules is not None and len(connected_after) > target_molecules:
+                    continue
+                if (
+                    target_reactions is not None
+                    and selected_count_after > target_reactions
+                ):
+                    continue
+
+                delta_molecules = len(connected_after) - len(connected)
+
+                # If only a molecule target is requested, zero-growth reactions
+                # do not help before the target has been reached.
+                if (
+                    target_reactions is None
+                    and target_molecules is not None
+                    and len(connected) < target_molecules
+                    and delta_molecules == 0
+                ):
+                    continue
+
+                if not _future_count_feasible(
+                    connected_after=connected_after,
+                    selected_count_after=selected_count_after,
+                    required=required,
+                    target_molecules=target_molecules,
+                    target_reactions=target_reactions,
+                    max_new_per_edge=max_new_per_edge,
+                ):
+                    continue
+
+                score = _candidate_score(
+                    idx=idx,
+                    connected=connected,
+                    connected_after=connected_after,
+                    required=required,
+                    selected_count=len(selected),
+                    target_molecules=target_molecules,
+                    target_reactions=target_reactions,
+                    lhs_sets=lhs_sets,
+                    rhs_sets=rhs_sets,
+                    species_sets=species_sets,
+                    rng=rng,
+                )
+                feasible.append((score, idx))
+
+            if not feasible:
+                break
+
+            feasible.sort(reverse=True)
+            shortlist = feasible[: min(top_k, len(feasible))]
+
+            # Softmax choice: preserves restart diversity without frequently
+            # selecting candidates whose count fit is much worse than the best.
+            best_score = shortlist[0][0]
+            temperature = 2.0
+            weights = [
+                math.exp((score - best_score) / temperature)
+                for score, _ in shortlist
+            ]
+            chosen_idx = rng.choices(
+                [idx for _, idx in shortlist],
+                weights=weights,
+                k=1,
+            )[0]
+
+            selected_indices.add(chosen_idx)
+            chosen = pool[chosen_idx]
+            selected.append(chosen)
+            connected.update(species_sets[chosen_idx])
+            if growth_mode == "forward":
+                available.update(rhs_sets[chosen_idx])
+                available.update(lhs_sets[chosen_idx])
+
+    internal_to_base = sum(
+        1 for reaction in pool if reaction.species.issubset(base_species)
+    )
+    diagnostics = {
+        "base_molecules": len(base_species),
+        "base_reactions": len(base),
+        "raw_candidate_reactions": len(candidates),
+        "cleaned_candidate_reactions": len(cleaned_candidates),
+        "candidate_reactions": len(pool),
+        "candidate_molecules": len(_species_of(pool)),
+        "candidate_reactions_internal_to_base": internal_to_base,
+        "target_molecules": target_molecules,
+        "target_reactions": target_reactions,
+        "attempts": attempts,
+        "growth_mode": growth_mode,
+    }
+    raise NetworkTargetError(
+        "Could not find an exact connected subnetwork with the requested "
+        f"counts. Diagnostics: {json.dumps(diagnostics, sort_keys=True)}. "
+        "Increase max_shells/candidate_edge_limit/attempts, or relax one exact target."
+    )
+
+
+def _eligible_indices(
+    *,
+    pool_size: int,
+    incident: Mapping[str, set[int]],
+    connected: set[str],
+    roots: set[str],
+    available: set[str],
+    lhs_sets: Sequence[frozenset[str]],
+    species_sets: Sequence[frozenset[str]],
+    selected_indices: set[int],
+    growth_mode: str,
+) -> set[int]:
+    """Return currently selectable candidate-reaction indices.
+
+    :param pool_size: Number of candidate reactions.
+    :type pool_size: int
+    :param incident: Molecule-to-candidate incidence index.
+    :type incident: Mapping[str, set[int]]
+    :param connected: Molecules already present in the selected network.
+    :type connected: set[str]
+    :param roots: Required seed molecules used before the first reaction.
+    :type roots: set[str]
+    :param available: Molecules currently available in forward-growth mode.
+    :type available: set[str]
+    :param lhs_sets: Reactant sets indexed by candidate reaction.
+    :type lhs_sets: Sequence[frozenset[str]]
+    :param species_sets: Full species sets indexed by candidate reaction.
+    :type species_sets: Sequence[frozenset[str]]
+    :param selected_indices: Candidate indices already selected.
+    :type selected_indices: set[int]
+    :param growth_mode: ``"forward"`` or ``"connected"``.
+    :type growth_mode: str
+    :return: Eligible candidate indices.
+    :rtype: set[int]
+    """
+    anchor_species = connected if connected else roots
+    if anchor_species:
+        eligible: set[int] = set()
+        for molecule in anchor_species:
+            eligible.update(incident.get(molecule, ()))
+    else:
+        eligible = set(range(pool_size))
+
+    eligible.difference_update(selected_indices)
+
+    if growth_mode == "forward":
+        eligible = {
+            idx
+            for idx in eligible
+            if lhs_sets[idx].issubset(available)
+            and (not connected or bool(species_sets[idx] & connected))
+        }
+    else:
+        eligible = {
+            idx
+            for idx in eligible
+            if not connected or bool(species_sets[idx] & connected)
+        }
+
+    return eligible
+
+
+def _future_count_feasible(
+    *,
+    connected_after: set[str],
+    selected_count_after: int,
+    required: frozenset[str],
+    target_molecules: Optional[int],
+    target_reactions: Optional[int],
+    max_new_per_edge: int,
+) -> bool:
+    """Check whether remaining exact-count targets are still reachable.
+
+    :param connected_after: Molecules after a hypothetical reaction addition.
+    :type connected_after: set[str]
+    :param selected_count_after: Reaction count after the addition.
+    :type selected_count_after: int
+    :param required: Mandatory molecules.
+    :type required: frozenset[str]
+    :param target_molecules: Optional exact molecule target.
+    :type target_molecules: Optional[int]
+    :param target_reactions: Optional exact reaction target.
+    :type target_reactions: Optional[int]
+    :param max_new_per_edge: Maximum candidate species-set size.
+    :type max_new_per_edge: int
+    :return: Whether the target remains arithmetically feasible.
+    :rtype: bool
+    """
+    missing_required = required - connected_after
+
+    if target_molecules is not None:
+        molecule_slots = target_molecules - len(connected_after)
+        if molecule_slots < 0 or len(missing_required) > molecule_slots:
+            return False
+
+    if target_reactions is None:
+        return True
+
+    remaining_reaction_slots = target_reactions - selected_count_after
+    if remaining_reaction_slots < 0:
+        return False
+
+    if target_molecules is not None:
+        remaining_molecules = target_molecules - len(connected_after)
+        if remaining_reaction_slots == 0:
+            return remaining_molecules == 0 and not missing_required
+        if remaining_molecules > remaining_reaction_slots * max_new_per_edge:
+            return False
+    elif remaining_reaction_slots == 0 and missing_required:
+        return False
+
+    return True
+
+
+def _candidate_score(
+    *,
+    idx: int,
+    connected: set[str],
+    connected_after: set[str],
+    required: frozenset[str],
+    selected_count: int,
+    target_molecules: Optional[int],
+    target_reactions: Optional[int],
+    lhs_sets: Sequence[frozenset[str]],
+    rhs_sets: Sequence[frozenset[str]],
+    species_sets: Sequence[frozenset[str]],
+    rng: random.Random,
+) -> float:
+    """Score one candidate reaction for stochastic greedy selection.
+
+    :param idx: Candidate reaction index.
+    :type idx: int
+    :param connected: Current selected molecule set.
+    :type connected: set[str]
+    :param connected_after: Molecule set after adding the candidate.
+    :type connected_after: set[str]
+    :param required: Mandatory molecules.
+    :type required: frozenset[str]
+    :param selected_count: Current reaction count.
+    :type selected_count: int
+    :param target_molecules: Optional exact molecule target.
+    :type target_molecules: Optional[int]
+    :param target_reactions: Optional exact reaction target.
+    :type target_reactions: Optional[int]
+    :param lhs_sets: Candidate reactant sets.
+    :type lhs_sets: Sequence[frozenset[str]]
+    :param rhs_sets: Candidate product sets.
+    :type rhs_sets: Sequence[frozenset[str]]
+    :param species_sets: Candidate full species sets.
+    :type species_sets: Sequence[frozenset[str]]
+    :param rng: Random-number generator used for tie-breaking noise.
+    :type rng: random.Random
+    :return: Candidate desirability score.
+    :rtype: float
+    """
+    new_species = connected_after - connected
+    delta = len(new_species)
+    required_gain = len(new_species & required)
+    overlap = len(species_sets[idx] & connected)
+    new_products = len(rhs_sets[idx] - connected)
+
+    score = 0.0
+    score += 100.0 * required_gain
+    score += 1.5 * overlap
+    score += 0.5 * new_products
+
+    if target_molecules is not None and target_reactions is not None:
+        molecule_need = target_molecules - len(connected)
+        reaction_need = target_reactions - selected_count
+        desired_delta = molecule_need / max(1, reaction_need)
+        score -= 12.0 * abs(delta - desired_delta)
+        if molecule_need > 0 and delta == 0:
+            score -= 4.0
+        if molecule_need == 0 and delta == 0:
+            score += 8.0
+    elif target_molecules is not None:
+        score += 8.0 * delta
+    else:
+        # Reaction-only target: mildly prefer expansion, but retain internal
+        # reactions so a fixed molecule set can also be extended in edge count.
+        score += 1.0 * min(delta, 2)
+
+    # Prefer reactions whose left side already has several connected anchors.
+    score += 0.75 * len(lhs_sets[idx] & connected)
+    score += rng.uniform(-2.0, 2.0)
+    return score
+
+
+def _selection_complete(
+    selected: Sequence[ConcreteReaction],
+    connected: set[str],
+    required: frozenset[str],
+    target_molecules: Optional[int],
+    target_reactions: Optional[int],
+) -> bool:
+    """Return whether all required molecules and exact targets are satisfied.
+
+    :param selected: Currently selected reactions.
+    :type selected: Sequence[ConcreteReaction]
+    :param connected: Molecules in the current connected network.
+    :type connected: set[str]
+    :param required: Mandatory molecules.
+    :type required: frozenset[str]
+    :param target_molecules: Optional exact molecule target.
+    :type target_molecules: Optional[int]
+    :param target_reactions: Optional exact reaction target.
+    :type target_reactions: Optional[int]
+    :return: Whether selection is complete.
+    :rtype: bool
+    """
+    if required - connected:
+        return False
+    return _targets_satisfied(
+        len(connected), len(selected), target_molecules, target_reactions
+    )
+
+
+def _targets_satisfied(
+    n_molecules: int,
+    n_reactions: int,
+    target_molecules: Optional[int],
+    target_reactions: Optional[int],
+) -> bool:
+    """Compare observed counts with optional exact targets.
+
+    :param n_molecules: Observed number of molecules.
+    :type n_molecules: int
+    :param n_reactions: Observed number of reactions.
+    :type n_reactions: int
+    :param target_molecules: Optional exact molecule target.
+    :type target_molecules: Optional[int]
+    :param target_reactions: Optional exact reaction target.
+    :type target_reactions: Optional[int]
+    :return: Whether all specified targets are satisfied.
+    :rtype: bool
+    """
+    return (
+        target_molecules is None or n_molecules == target_molecules
+    ) and (
+        target_reactions is None or n_reactions == target_reactions
+    )
+
+
+# ---------------------------------------------------------------------------
+# Public generate / extend entry points
+# ---------------------------------------------------------------------------
+
+
+def generate_mod_network(
+    seed_molecules: Sequence[str],
+    rules: Sequence[Any],
+    *,
+    target_molecules: Optional[int] = None,
+    target_reactions: Optional[int] = None,
+    max_shells: int = 5,
+    max_atoms: Optional[int] = None,
+    max_carbons: Optional[int] = None,
+    candidate_edge_limit: Optional[int] = None,
+    derivation_filter: Optional[Callable[[Any], bool]] = None,
+    growth_mode: str = "forward",
+    attempts: int = 500,
+    random_seed: int = 0,
+    verbosity: int = 0,
+    canonicalize: bool = True,
+    output_mode: str = "selected",
+) -> SelectedNetwork | tuple[SelectedNetwork, SelectedNetwork]:
+    """Generate a network from seeds and MØD rules.
+
+    The function supports three output modes:
+
+    - ``"selected"``: select an exact connected subnetwork satisfying
+      ``target_molecules`` and/or ``target_reactions``. This is the default and
+      preserves the previous return type.
+    - ``"all"``: return every unique non-identity concrete reaction produced
+      within ``max_shells`` after applying the configured expansion filters.
+      No exact-size selection is performed.
+    - ``"both"``: return ``(selected_network, full_network)`` from the same
+      MØD expansion, avoiding a second expensive derivation-graph build.
+
+    In ``all`` and ``both`` modes, ``full_network.molecules`` contains all
+    molecules participating in retained unique non-identity reactions. Every
+    MØD DG molecule vertex, including inactive or isolated vertices, is stored
+    in ``full_network.metadata["dg_molecules"]``.
+
+    Duplicate hyperedges such as ``A+B>>C+D`` and ``B+A>>D+C`` are merged,
+    identity reactions such as ``A+B>>A+B`` are removed, and rule identifiers
+    from merged hyperedges are combined.
+
+    :param seed_molecules: Initial molecule SMILES.
+    :type seed_molecules: Sequence[str]
+    :param rules: MØD rule objects used for derivation-graph expansion.
+    :type rules: Sequence[Any]
+    :param target_molecules: Optional exact molecule count for ``selected`` or
+        ``both`` mode.
+    :type target_molecules: Optional[int]
+    :param target_reactions: Optional exact reaction count for ``selected`` or
+        ``both`` mode.
+    :type target_reactions: Optional[int]
+    :param max_shells: Maximum number of repeated MØD expansion shells.
+    :type max_shells: int
+    :param max_atoms: Optional product-graph atom limit.
+    :type max_atoms: Optional[int]
+    :param max_carbons: Optional product carbon-count limit.
+    :type max_carbons: Optional[int]
+    :param candidate_edge_limit: Optional approximate accepted-derivation limit.
+        Set this to ``None`` to avoid truncating the expansion when requesting
+        all reactions from ``max_shells``.
+    :type candidate_edge_limit: Optional[int]
+    :param derivation_filter: Optional additional MØD derivation predicate.
+    :type derivation_filter: Optional[Callable[[Any], bool]]
+    :param growth_mode: Exact-selection mode, ``"forward"`` or
+        ``"connected"``. It is unused in ``all`` mode.
+    :type growth_mode: str
+    :param attempts: Number of randomized exact-selection restarts. It is unused
+        in ``all`` mode.
+    :type attempts: int
+    :param random_seed: Random seed used by the exact selector.
+    :type random_seed: int
+    :param verbosity: MØD execution verbosity.
+    :type verbosity: int
+    :param canonicalize: Whether to canonicalize and clean reactions before
+        counting, selection, and output.
+    :type canonicalize: bool
+    :param output_mode: Output mode: ``"selected"``, ``"all"``, or
+        ``"both"``.
+    :type output_mode: str
+    :return: A selected network, the full expanded network, or a tuple
+        ``(selected_network, full_network)`` according to ``output_mode``.
+    :rtype: SelectedNetwork | tuple[SelectedNetwork, SelectedNetwork]
+    :raises ValueError: If the output mode is invalid, exact targets are missing
+        in a mode that requires selection, or exact targets are supplied in
+        ``all`` mode.
+    :raises NetworkTargetError: If an exact requested subnetwork cannot be
+        selected.
+    :raises ImportError: If PyMØD is unavailable.
+    """
+    output_mode = str(output_mode).strip().lower()
+    if output_mode not in {"selected", "all", "both"}:
+        raise ValueError(
+            "output_mode must be 'selected', 'all', or 'both'"
+        )
+
+    if output_mode in {"selected", "both"}:
+        if target_molecules is None and target_reactions is None:
+            raise ValueError(
+                "Specify target_molecules and/or target_reactions when "
+                f"output_mode={output_mode!r}"
+            )
+    elif target_molecules is not None or target_reactions is not None:
+        raise ValueError(
+            "target_molecules and target_reactions are not used when "
+            "output_mode='all'; omit both targets or use output_mode='both'"
+        )
+
+    dg, canonical_seeds, candidates = expand_mod_candidate_dg(
+        seed_molecules,
+        rules,
+        max_shells=max_shells,
+        max_atoms=max_atoms,
+        max_carbons=max_carbons,
+        candidate_edge_limit=candidate_edge_limit,
+        derivation_filter=derivation_filter,
+        verbosity=verbosity,
+    )
+
+    cleaned_candidates = clean_concrete_reactions(
+        candidates,
+        canonicalize=canonicalize,
+        drop_identity_reactions=True,
+    )
+    dg_molecules = extract_molecules_from_dg(
+        dg,
+        canonicalize=canonicalize,
+    )
+    participating_molecules = _species_of(cleaned_candidates)
+    isolated_dg_molecules = tuple(
+        sorted(set(dg_molecules) - set(participating_molecules))
+    )
+
+    try:
+        raw_dg_edges = len(tuple(dg.edges))
+    except Exception:
+        raw_dg_edges = None
+
+    full_metadata: dict[str, Any] = {
+        "operation": "generate",
+        "output_mode": "all",
+        "max_shells": int(max_shells),
+        "raw_dg_edges": raw_dg_edges,
+        "raw_extracted_reactions": len(candidates),
+        "unique_non_identity_reactions": len(cleaned_candidates),
+        "reaction_participating_molecules": len(participating_molecules),
+        "n_dg_molecules": len(dg_molecules),
+        "dg_molecules": list(dg_molecules),
+        "isolated_dg_molecules": list(isolated_dg_molecules),
+        "candidate_edge_limit": candidate_edge_limit,
+        "max_atoms": max_atoms,
+        "max_carbons": max_carbons,
+    }
+    full_network = SelectedNetwork(
+        reactions=cleaned_candidates,
+        seed_molecules=canonical_seeds,
+        metadata=full_metadata,
+    )
+
+    if output_mode == "all":
+        return full_network
+
+    selected = select_connected_subnetwork(
+        cleaned_candidates,
+        target_molecules=target_molecules,
+        target_reactions=target_reactions,
+        required_molecules=canonical_seeds,
+        growth_mode=growth_mode,
+        attempts=attempts,
+        random_seed=random_seed,
+        canonicalize=False,
+    )
+    selected_metadata = {
+        **dict(selected.metadata),
+        "operation": "generate",
+        "output_mode": "selected",
+        "max_shells": int(max_shells),
+        "expanded_molecules": full_network.n_molecules,
+        "expanded_reactions": full_network.n_reactions,
+        "n_dg_molecules": len(dg_molecules),
+        "isolated_dg_molecules": list(isolated_dg_molecules),
+    }
+    selected_network = SelectedNetwork(
+        reactions=selected.reactions,
+        seed_molecules=canonical_seeds,
+        metadata=selected_metadata,
+    )
+
+    if output_mode == "both":
+        return selected_network, full_network
+    return selected_network
+
+
+def extend_mod_network(
+    original_network: SelectedNetwork | Sequence[ConcreteReaction] | Sequence[str],
+    rules: Sequence[Any],
+    *,
+    target_molecules: Optional[int] = None,
+    target_reactions: Optional[int] = None,
+    max_shells: int = 4,
+    max_atoms: Optional[int] = None,
+    max_carbons: Optional[int] = None,
+    candidate_edge_limit: Optional[int] = None,
+    derivation_filter: Optional[Callable[[Any], bool]] = None,
+    growth_mode: str = "forward",
+    attempts: int = 500,
+    random_seed: int = 0,
+    verbosity: int = 0,
+    canonicalize: bool = True,
+) -> SelectedNetwork:
+    """Extend an existing connected network to exact target counts.
+
+    Every original reaction remains mandatory. Setting ``target_molecules`` to
+    the original molecule count therefore permits only additional reactions
+    internal to the original molecule set. A larger molecule target allows new
+    molecules to be introduced through connected rule applications.
+
+    :param original_network: Existing selected network, concrete reactions, or
+        concrete reaction SMILES strings.
+    :type original_network: SelectedNetwork | Sequence[ConcreteReaction] | Sequence[str]
+    :param rules: MØD rule objects used to expand from all original molecules.
+    :type rules: Sequence[Any]
+    :param target_molecules: Optional exact final molecule count.
+    :type target_molecules: Optional[int]
+    :param target_reactions: Optional exact final reaction count.
+    :type target_reactions: Optional[int]
+    :param max_shells: Maximum MØD expansion shells.
+    :type max_shells: int
+    :param max_atoms: Optional product-graph atom limit.
+    :type max_atoms: Optional[int]
+    :param max_carbons: Optional product carbon-count limit.
+    :type max_carbons: Optional[int]
+    :param candidate_edge_limit: Optional approximate accepted-derivation limit.
+    :type candidate_edge_limit: Optional[int]
+    :param derivation_filter: Optional extra MØD derivation predicate.
+    :type derivation_filter: Optional[Callable[[Any], bool]]
+    :param growth_mode: Selection mode, ``"forward"`` or ``"connected"``.
+    :type growth_mode: str
+    :param attempts: Number of randomized selection restarts.
+    :type attempts: int
+    :param random_seed: Random seed used by the selector.
+    :type random_seed: int
+    :param verbosity: MØD execution verbosity.
+    :type verbosity: int
+    :param canonicalize: Whether to canonicalize and clean both the original
+        and generated reactions before exact target counting.
+    :type canonicalize: bool
+    :return: Extended exact connected network.
+    :rtype: SelectedNetwork
+    :raises ValueError: If targets are below original counts or inputs are invalid.
+    :raises NetworkTargetError: If the exact extension cannot be selected.
+    :raises ImportError: If PyMØD is unavailable.
+    """
+
+    raw_base = coerce_network(original_network)
+    base = SelectedNetwork(
+        reactions=clean_concrete_reactions(
+            raw_base.reactions,
+            canonicalize=canonicalize,
+            drop_identity_reactions=True,
+        ),
+        seed_molecules=tuple(
+            _canonicalize_molecule(x) if canonicalize else str(x).strip()
+            for x in raw_base.seed_molecules
+        ),
+        metadata=dict(raw_base.metadata),
+    )
+    if not base.reactions:
+        raise ValueError(
+            "The original network contains no non-identity unique reactions "
+            "after canonicalization and cleaning"
+        )
+    base.validate()
+
+    if target_molecules is None and target_reactions is None:
+        raise ValueError("Specify target_molecules and/or target_reactions")
+
+    if target_molecules is not None and target_molecules < base.n_molecules:
+        raise ValueError("target_molecules cannot be below the original count")
+    if target_reactions is not None and target_reactions < base.n_reactions:
+        raise ValueError("target_reactions cannot be below the original count")
+
+    _, canonical_base_molecules, candidates = expand_mod_candidate_dg(
+        base.molecules,
+        rules,
+        max_shells=max_shells,
+        max_atoms=max_atoms,
+        max_carbons=max_carbons,
+        candidate_edge_limit=candidate_edge_limit,
+        derivation_filter=derivation_filter,
+        verbosity=verbosity,
+    )
+
+    network = select_connected_subnetwork(
+        candidates,
+        target_molecules=target_molecules,
+        target_reactions=target_reactions,
+        required_molecules=canonical_base_molecules,
+        base_reactions=base.reactions,
+        growth_mode=growth_mode,
+        attempts=attempts,
+        random_seed=random_seed,
+        canonicalize=canonicalize,
+    )
+    metadata = {
+        **dict(base.metadata),
+        **dict(network.metadata),
+        "operation": "extend",
+        "original_raw_molecules": raw_base.n_molecules,
+        "original_raw_reactions": raw_base.n_reactions,
+        "original_molecules": base.n_molecules,
+        "original_reactions": base.n_reactions,
+        "max_shells": max_shells,
+    }
+    return SelectedNetwork(
+        reactions=network.reactions,
+        seed_molecules=base.seed_molecules or base.molecules,
+        metadata=metadata,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Parsing, validation, and SynDOKU conversion helpers
+# ---------------------------------------------------------------------------
+
+
+def parse_concrete_reaction(
+    reaction_smiles: str,
+    *,
+    canonicalizer: Optional[Callable[[str], str]] = None,
+) -> ConcreteReaction:
+    """Parse a dot-separated concrete reaction SMILES string.
+
+    Dot is used as the molecule separator because ``+`` may occur in charged
+    SMILES.
+
+    :param reaction_smiles: Reaction text such as ``mol1.mol2>>mol3``.
+    :type reaction_smiles: str
+    :param canonicalizer: Optional molecule canonicalization callable.
+    :type canonicalizer: Optional[Callable[[str], str]]
+    :return: Parsed concrete reaction.
+    :rtype: ConcreteReaction
+    :raises ValueError: If the reaction is malformed or has an empty side.
+    """
+
+    text = str(reaction_smiles).strip()
+    if ">>" not in text:
+        raise ValueError(f"Invalid concrete reaction: {reaction_smiles!r}")
+    left, right = text.split(">>", 1)
+    lhs = [part.strip() for part in left.split(".") if part.strip()]
+    rhs = [part.strip() for part in right.split(".") if part.strip()]
+    if not lhs or not rhs:
+        raise ValueError("Concrete reaction must have non-empty lhs and rhs")
+    if canonicalizer is not None:
+        lhs = [canonicalizer(x) for x in lhs]
+        rhs = [canonicalizer(x) for x in rhs]
+    return ConcreteReaction(lhs=tuple(sorted(lhs)), rhs=tuple(sorted(rhs)))
+
+
+def coerce_network(
+    value: SelectedNetwork | Sequence[ConcreteReaction] | Sequence[str],
+) -> SelectedNetwork:
+    """Normalize supported network inputs to :class:`SelectedNetwork`.
+
+    Concrete reaction strings are canonicalized with MØD before conversion.
+
+    :param value: Existing network or sequence of concrete reactions.
+    :type value: SelectedNetwork | Sequence[ConcreteReaction] | Sequence[str]
+    :return: Normalized selected network.
+    :rtype: SelectedNetwork
+    :raises TypeError: If a sequence item has an unsupported type.
+    :raises ImportError: If string reactions require MØD canonicalization but
+        PyMØD is unavailable.
+    """
+    if isinstance(value, SelectedNetwork):
+        return value
+
+    reactions: list[ConcreteReaction] = []
+    for item in value:
+        if isinstance(item, ConcreteReaction):
+            reactions.append(item)
+        elif isinstance(item, str):
+            reactions.append(
+                parse_concrete_reaction(item, canonicalizer=canonicalize_with_mod)
+            )
+        else:
+            raise TypeError(
+                "original_network must contain ConcreteReaction objects or "
+                f"concrete reaction strings, got {type(item).__name__}"
+            )
+    return SelectedNetwork(reactions=tuple(reactions))
+
+
+def network_from_syndoku_example(
+    data: Mapping[str, Any],
+    *,
+    example_index: int = 0,
+    canonicalize: bool = True,
+) -> SelectedNetwork:
+    """Resolve a SynDOKU abstract example through its ground-truth mapping.
+
+    :param data: SynDOKU benchmark mapping containing an ``examples`` list.
+    :type data: Mapping[str, Any]
+    :param example_index: Index of the example to resolve.
+    :type example_index: int
+    :param canonicalize: Whether ground-truth SMILES are canonicalized by MØD.
+    :type canonicalize: bool
+    :return: Concrete selected network reconstructed from abstract reactions.
+    :rtype: SelectedNetwork
+    :raises ValueError: If required benchmark fields are missing or malformed.
+    :raises TypeError: If the selected example is not a mapping.
+    :raises IndexError: If ``example_index`` is outside the examples list.
+    """
+
+    examples = data.get("examples")
+    if not isinstance(examples, Sequence) or not examples:
+        raise ValueError("Expected a non-empty 'examples' list")
+    example = examples[example_index]
+    if not isinstance(example, Mapping):
+        raise TypeError("Example must be a mapping")
+
+    ground_truth = example.get("ground_truth")
+    if not isinstance(ground_truth, Mapping):
+        raise ValueError("ground_truth must map abstract letters to SMILES")
+
+    canonicalizer = canonicalize_with_mod if canonicalize else (lambda x: str(x))
+    mapping = {
+        str(letter): canonicalizer(str(smiles))
+        for letter, smiles in ground_truth.items()
+    }
+
+    reactions = tuple(
+        _resolve_abstract_reaction(str(text), mapping)
+        for text in example.get("reactions", ())
+    )
+    return SelectedNetwork(
+        reactions=reactions,
+        seed_molecules=tuple(
+            canonicalizer(str(x)) for x in example.get("seed_molecules", ())
+        ),
+        metadata={"source": "syndoku_example", "example_index": example_index},
+    )
+
+
+def validate_concrete_network(
+    reactions: Sequence[ConcreteReaction],
+    *,
+    target_molecules: Optional[int] = None,
+    target_reactions: Optional[int] = None,
+    required_molecules: Iterable[str] = (),
+) -> None:
+    """Validate exact counts, molecule coverage, and incidence connectivity.
+
+    Network connectivity is tested on the species projection of the bipartite
+    species-reaction incidence graph. Because species are derived exclusively
+    from reaction incidence, every returned molecule necessarily participates
+    in at least one reaction.
+
+    :param reactions: Concrete reactions forming the network.
+    :type reactions: Sequence[ConcreteReaction]
+    :param target_molecules: Optional exact required molecule count.
+    :type target_molecules: Optional[int]
+    :param target_reactions: Optional exact required reaction count.
+    :type target_reactions: Optional[int]
+    :param required_molecules: Molecules that must participate in the network.
+    :type required_molecules: Iterable[str]
+    :return: ``None``.
+    :rtype: None
+    :raises ValueError: If the network is empty, disconnected, misses a required
+        molecule, or violates an exact target count.
+    """
+
+    if not reactions:
+        raise ValueError("The network contains no reactions")
+
+    species = _species_of(reactions)
+    required = set(str(x) for x in required_molecules)
+
+    if target_molecules is not None and len(species) != target_molecules:
+        raise ValueError(
+            f"Expected {target_molecules} molecules, found {len(species)}"
+        )
+    if target_reactions is not None and len(reactions) != target_reactions:
+        raise ValueError(
+            f"Expected {target_reactions} reactions, found {len(reactions)}"
+        )
+    if not required.issubset(species):
+        missing = sorted(required - species)
+        raise ValueError(f"Required molecules are not used: {missing}")
+
+    # Species projection of the bipartite incidence graph. Connecting all
+    # species within each hyperedge is equivalent for component testing.
+    adjacency: dict[str, set[str]] = {molecule: set() for molecule in species}
+    for reaction in reactions:
+        involved = tuple(reaction.species)
+        if not involved:
+            raise ValueError("Reaction with no involved molecules")
+        anchor = involved[0]
+        for molecule in involved[1:]:
+            adjacency[anchor].add(molecule)
+            adjacency[molecule].add(anchor)
+
+    start = next(iter(species))
+    visited = {start}
+    stack = [start]
+    while stack:
+        current = stack.pop()
+        for neighbor in adjacency[current]:
+            if neighbor not in visited:
+                visited.add(neighbor)
+                stack.append(neighbor)
+
+    if visited != species:
+        components = _connected_components(adjacency)
+        raise ValueError(
+            "Network is disconnected; component sizes are "
+            f"{sorted((len(c) for c in components), reverse=True)}"
+        )
+
+    # Every molecule is obtained from reaction incidence itself, so coverage is
+    # explicit rather than inferred from an external spool.
+    participation = Counter()
+    for reaction in reactions:
+        for molecule in reaction.species:
+            participation[molecule] += 1
+    unused = sorted(molecule for molecule in species if participation[molecule] == 0)
+    if unused:
+        raise ValueError(f"Molecules with zero reaction participation: {unused}")
+
+
+def _connected_components(adjacency: Mapping[str, set[str]]) -> list[set[str]]:
+    """Compute connected components of an undirected adjacency mapping.
+
+    :param adjacency: Node-to-neighbor mapping.
+    :type adjacency: Mapping[str, set[str]]
+    :return: Connected node sets.
+    :rtype: list[set[str]]
+    """
+    remaining = set(adjacency)
+    components: list[set[str]] = []
+    while remaining:
+        start = next(iter(remaining))
+        component = {start}
+        stack = [start]
+        remaining.remove(start)
+        while stack:
+            current = stack.pop()
+            for neighbor in adjacency[current]:
+                if neighbor in remaining:
+                    remaining.remove(neighbor)
+                    component.add(neighbor)
+                    stack.append(neighbor)
+        components.append(component)
+    return components
+
+
+def clean_concrete_reactions(
+    reactions: Iterable[ConcreteReaction],
+    *,
+    canonicalize: bool = True,
+    drop_identity_reactions: bool = True,
+) -> tuple[ConcreteReaction, ...]:
+    """Canonicalize, remove identities, and deduplicate concrete reactions.
+
+    Reactant and product order is ignored within each side, while reaction
+    direction and stoichiometric multiplicity are preserved. Duplicate
+    reactions have their rule identifiers merged.
+
+    :param reactions: Concrete reactions to clean.
+    :type reactions: Iterable[ConcreteReaction]
+    :param canonicalize: Whether to canonicalize every molecule SMILES before
+        identity and duplicate checks.
+    :type canonicalize: bool
+    :param drop_identity_reactions: Whether to remove reactions whose canonical
+        reactant and product multisets are equal.
+    :type drop_identity_reactions: bool
+    :return: Deterministically sorted unique non-identity reactions.
+    :rtype: tuple[ConcreteReaction, ...]
+    """
+    by_key: dict[
+        tuple[tuple[str, ...], tuple[str, ...]], ConcreteReaction
+    ] = {}
+
+    for reaction in reactions:
+        if canonicalize:
+            lhs = tuple(sorted(_canonicalize_molecule(x) for x in reaction.lhs))
+            rhs = tuple(sorted(_canonicalize_molecule(x) for x in reaction.rhs))
+        else:
+            lhs = tuple(sorted(str(x).strip() for x in reaction.lhs))
+            rhs = tuple(sorted(str(x).strip() for x in reaction.rhs))
+
+        if not lhs or not rhs:
+            continue
+        if drop_identity_reactions and lhs == rhs:
+            continue
+
+        key = (lhs, rhs)
+        previous = by_key.get(key)
+        if previous is None:
+            by_key[key] = ConcreteReaction(
+                lhs=lhs,
+                rhs=rhs,
+                rule_ids=tuple(sorted(set(reaction.rule_ids))),
+                dg_edge_id=reaction.dg_edge_id,
+            )
+            continue
+
+        by_key[key] = ConcreteReaction(
+            lhs=previous.lhs,
+            rhs=previous.rhs,
+            rule_ids=tuple(
+                sorted(set(previous.rule_ids) | set(reaction.rule_ids))
+            ),
+            dg_edge_id=previous.dg_edge_id,
+        )
+
+    return tuple(sorted(by_key.values(), key=lambda reaction: reaction.key))
+
+
+def _deduplicate_reactions(
+    reactions: Iterable[ConcreteReaction],
+) -> tuple[ConcreteReaction, ...]:
+    """Backward-compatible alias for non-canonical duplicate removal.
+
+    :param reactions: Concrete reactions to deduplicate.
+    :type reactions: Iterable[ConcreteReaction]
+    :return: Unique directed reactions.
+    :rtype: tuple[ConcreteReaction, ...]
+    """
+    return clean_concrete_reactions(
+        reactions,
+        canonicalize=False,
+        drop_identity_reactions=True,
+    )
+
+
+def _species_of(reactions: Iterable[ConcreteReaction]) -> set[str]:
+    """Collect all distinct molecules occurring in reactions.
+
+    :param reactions: Concrete reactions.
+    :type reactions: Iterable[ConcreteReaction]
+    :return: Distinct molecule strings.
+    :rtype: set[str]
+    """
+    species: set[str] = set()
+    for reaction in reactions:
+        species.update(reaction.species)
+    return species
+
+
+def _index_to_letter(index: int) -> str:
+    """Convert a zero-based index to an Excel-style uppercase label.
+
+    :param index: Zero-based index.
+    :type index: int
+    :return: Label such as ``A``, ``Z``, ``AA``, or ``AB``.
+    :rtype: str
+    :raises ValueError: If ``index`` is negative.
+    """
+    if index < 0:
+        raise ValueError("index must be non-negative")
+    value = index + 1
+    chars: list[str] = []
+    while value:
+        value, remainder = divmod(value - 1, 26)
+        chars.append(chr(ord("A") + remainder))
+    return "".join(reversed(chars))
+
+
+def _format_abstract_side(
+    molecules: Sequence[str],
+    molecule_to_letter: Mapping[str, str],
+) -> str:
+    """Format one abstract reaction side with stoichiometric coefficients.
+
+    :param molecules: Concrete molecule multiset represented as a sequence.
+    :type molecules: Sequence[str]
+    :param molecule_to_letter: Concrete-molecule to abstract-letter mapping.
+    :type molecule_to_letter: Mapping[str, str]
+    :return: Abstract side text joined by ``+``.
+    :rtype: str
+    """
+    counts = Counter(molecules)
+    parts: list[str] = []
+    for molecule in sorted(counts, key=lambda x: molecule_to_letter[x]):
+        letter = molecule_to_letter[molecule]
+        coeff = counts[molecule]
+        parts.append(f"{coeff}{letter}" if coeff != 1 else letter)
+    return "+".join(parts)
+
+
+def _abstract_reaction_text(
+    reaction: ConcreteReaction,
+    molecule_to_letter: Mapping[str, str],
+) -> str:
+    """Convert one concrete reaction to abstract SynDOKU reaction text.
+
+    :param reaction: Concrete reaction.
+    :type reaction: ConcreteReaction
+    :param molecule_to_letter: Concrete-molecule to abstract-letter mapping.
+    :type molecule_to_letter: Mapping[str, str]
+    :return: Abstract reaction text.
+    :rtype: str
+    """
+    return (
+        _format_abstract_side(reaction.lhs, molecule_to_letter)
+        + ">>"
+        + _format_abstract_side(reaction.rhs, molecule_to_letter)
+    )
+
+
+def _parse_abstract_side(side: str) -> list[tuple[int, str]]:
+    """Parse an abstract reaction side into coefficient-letter pairs.
+
+    :param side: Abstract side such as ``2A+B``.
+    :type side: str
+    :return: Parsed ``(coefficient, letter)`` pairs.
+    :rtype: list[tuple[int, str]]
+    :raises ValueError: If a term contains no species label.
+    """
+    terms: list[tuple[int, str]] = []
+    for raw in side.split("+"):
+        token = raw.strip()
+        if not token:
+            continue
+        i = 0
+        while i < len(token) and token[i].isdigit():
+            i += 1
+        coeff = int(token[:i]) if i else 1
+        letter = token[i:]
+        if not letter:
+            raise ValueError(f"Missing abstract species in term {token!r}")
+        terms.append((coeff, letter))
+    return terms
+
+
+def _resolve_abstract_reaction(
+    reaction_text: str,
+    ground_truth: Mapping[str, str],
+) -> ConcreteReaction:
+    """Resolve an abstract reaction through a ground-truth molecule mapping.
+
+    :param reaction_text: Abstract reaction text.
+    :type reaction_text: str
+    :param ground_truth: Abstract-letter to concrete-molecule mapping.
+    :type ground_truth: Mapping[str, str]
+    :return: Resolved concrete reaction.
+    :rtype: ConcreteReaction
+    :raises ValueError: If the reaction text is malformed.
+    :raises KeyError: If an abstract species has no ground-truth molecule.
+    """
+    if ">>" not in reaction_text:
+        raise ValueError(f"Invalid abstract reaction: {reaction_text!r}")
+    left, right = reaction_text.replace(" ", "").split(">>", 1)
+
+    def expand(side: str) -> tuple[str, ...]:
+        """Expand one abstract side to a concrete molecule multiset.
+
+        :param side: Abstract side text.
+        :type side: str
+        :return: Sorted concrete molecules with repeated stoichiometric entries.
+        :rtype: tuple[str, ...]
+        :raises KeyError: If a species is absent from ``ground_truth``.
+        """
+        values: list[str] = []
+        for coeff, letter in _parse_abstract_side(side):
+            if letter not in ground_truth:
+                raise KeyError(f"No ground-truth molecule for letter {letter!r}")
+            values.extend([ground_truth[letter]] * coeff)
+        return tuple(sorted(values))
+
+    return ConcreteReaction(lhs=expand(left), rhs=expand(right))
+
+
+__all__ = [
+    "AbstractedNetwork",
+    "ConcreteReaction",
+    "SelectedNetwork",
+    "NetworkTargetError",
+    "abstract_reactions",
+    "process_reactions",
+    "clean_concrete_reactions",
+    "canonicalize_with_mod",
+    "expand_mod_candidate_dg",
+    "extract_reactions_from_dg",
+    "select_connected_subnetwork",
+    "generate_mod_network",
+    "extend_mod_network",
+    "parse_concrete_reaction",
+    "coerce_network",
+    "network_from_syndoku_example",
+    "validate_concrete_network",
+]

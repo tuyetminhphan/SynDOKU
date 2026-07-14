@@ -447,12 +447,16 @@ class KEGGImputer:
                 continue
 
             parsed_equation = parse_equation(equation)
-            rsmi, _ = reaction_smiles_from_equation(parsed_equation, compounds_by_cid)
+            rsmi, _ = reaction_smiles_from_equation(
+                parsed_equation,
+                compounds_by_cid,
+                explicit_h=getattr(self.extractor, "make_hydrogens_explicit", True),
+            )
             reaction[reaction_smiles_key] = rsmi
             rebuilt_smiles[reaction_id] = rsmi
 
         if rebuilt_smiles:
-            mapped_rules = self.extractor.atom_map_reactions(rebuilt_smiles)
+            mapped_rules = self.extractor.atom_map_reactions(rebuilt_smiles, explicit_h=False)
             for reaction_id, rule in mapped_rules.items():
                 reaction = reactions_by_id.get(reaction_id)
                 if reaction is not None:

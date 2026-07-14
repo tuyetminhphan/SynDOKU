@@ -307,6 +307,48 @@ def molblock_to_smiles(molblock: Optional[str]) -> Optional[str]:
     return Chem.MolToSmiles(molecule)
 
 
+
+def add_explicit_h_to_smiles(smiles: str) -> str:
+    """
+    Convert one molecule SMILES into a canonical SMILES with all hydrogens
+    represented explicitly.
+
+    Atom-map numbers already present on heavy atoms are preserved. New hydrogen
+    atoms are unmapped, which is the usual representation for explicit-H RSMI
+    generated from unmapped or partially mapped input.
+    """
+    molecule = Chem.MolFromSmiles(smiles)
+    if molecule is None:
+        raise ValueError(f"Invalid SMILES: {smiles!r}")
+
+    molecule = Chem.AddHs(molecule)
+    return Chem.MolToSmiles(
+        molecule,
+        canonical=True,
+        isomericSmiles=True,
+        allHsExplicit=True,
+    )
+
+
+def add_explicit_h_to_rsmi(rsmi: str) -> str:
+    """
+    Convert every molecule in a reaction SMILES to explicit-H SMILES.
+
+    Empty sides are preserved. Molecules on each side are kept in their current
+    order because this function is usually called immediately before atom
+    mapping, where unnecessary side reordering can make debugging harder.
+    """
+    if ">>" not in rsmi:
+        raise ValueError("Reaction SMILES must contain '>>'")
+
+    lhs, rhs = rsmi.split(">>", 1)
+
+    def convert_side(side: str) -> str:
+        molecules = [part.strip() for part in side.split(".") if part.strip()]
+        return ".".join(add_explicit_h_to_smiles(molecule) for molecule in molecules)
+
+    return f"{convert_side(lhs)}>>{convert_side(rhs)}"
+
 def expand_stoichiometry(items: Sequence[CompoundStoich]) -> list[str]:
     """
     Expand stoichiometric pairs into repeated KEGG compound identifiers.
@@ -337,6 +379,8 @@ def expand_stoichiometry(items: Sequence[CompoundStoich]) -> list[str]:
 def reaction_smiles_from_equation(
     parsed_equation: KEGGEquation,
     compounds_by_cid: Mapping[str, CompoundRecord],
+    *,
+    explicit_h: bool = True,
 ) -> tuple[str, ReactionSmilesMissing]:
     """
     Build reaction SMILES from a parsed KEGG equation and compound table.
@@ -351,6 +395,10 @@ def reaction_smiles_from_equation(
         Compound table keyed by KEGG compound identifier. Each record should
         provide a ``"smiles"`` entry.
     :type compounds_by_cid: Mapping[str, Mapping[str, Any]]
+    :param explicit_h:
+        If ``True``, convert every molecule in the generated reaction SMILES to
+        explicit-H SMILES before returning.
+    :type explicit_h: bool
 
     :returns:
         Tuple ``(reaction_smiles, missing)`` where ``missing`` contains lists of
@@ -392,4 +440,9 @@ def reaction_smiles_from_equation(
         else:
             missing["products"].append(compound_id)
 
-    return ".".join(reactant_smiles) + ">>" + ".".join(product_smiles), missing
+    rsmi = ".".join(reactant_smiles) + ">>" + ".".join(product_smiles)
+
+    if explicit_h and reactant_smiles and product_smiles:
+        rsmi = add_explicit_h_to_rsmi(rsmi)
+
+    return rsmi, missing

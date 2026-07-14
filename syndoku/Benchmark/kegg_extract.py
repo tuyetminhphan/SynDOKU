@@ -6,12 +6,13 @@ from dataclasses import dataclass
 from typing import Any, Optional, Mapping
 
 try:
-    from rxnmapper import RXNMapper as _RXNMapper
+    from chython import smiles as _chython_smiles
 except Exception:
-    _RXNMapper = None
+    _chython_smiles = None
 
 from .kegg_api import KEGGClient
 from .kegg_parse import (
+    add_explicit_h_to_rsmi,
     get_compound_ids_from_equations,
     get_compound_ids_from_text,
     molblock_to_smiles,
@@ -30,6 +31,43 @@ MissingByReaction = dict[str, dict[str, list[str]]]
 JSONDict = dict[str, Any]
 
 
+class GraphormerMapper:
+    """
+    Small adapter around Chython/Chytorch Graphormer atom mapping.
+
+    Requirements:
+        pip install "chython[mapping]"
+
+    The chython-rxnmap package registers the Graphormer attention mapper as
+    ``ReactionContainer.attention_mapping()``. The mapped reaction is emitted
+    with ``format(reaction, "m")``.
+    """
+
+    def __init__(self, *, ignore_errors: bool = True) -> None:
+        self.ignore_errors = bool(ignore_errors)
+        if _chython_smiles is None:
+            raise ImportError(
+                "Graphormer mapping requires chython with mapping extras. "
+                "Install it with: pip install 'chython[mapping]'"
+            )
+
+    def map_reaction(self, reaction_smiles: str) -> str:
+        reaction = _chython_smiles(str(reaction_smiles))
+        reaction.attention_mapping()
+        return format(reaction, "m")
+
+    def map_reactions(self, reaction_smiles_list: list[str]) -> list[Optional[str]]:
+        mapped: list[Optional[str]] = []
+        for reaction_smiles in reaction_smiles_list:
+            try:
+                mapped.append(self.map_reaction(reaction_smiles))
+            except Exception:
+                if not self.ignore_errors:
+                    raise
+                mapped.append(None)
+        return mapped
+
+
 @dataclass(slots=True)
 class KEGGExtractor:
     """
@@ -45,7 +83,9 @@ class KEGGExtractor:
     :type client: Optional[KEGGClient]
     :param mapper_cls:
         Optional atom-mapper class used by :meth:`atom_map_reactions`. The
-        class must be instantiable without arguments and must provide
+        default is :class:`GraphormerMapper`, which wraps Chython's
+        Graphormer/attention mapper. Custom mappers may provide either
+        ``map_reaction``, ``map_reactions``, or RXNMapper-compatible
         ``get_attention_guided_atom_maps``.
     :type mapper_cls: Optional[type[Any]]
 
@@ -62,7 +102,8 @@ class KEGGExtractor:
     """
 
     client: Optional[KEGGClient] = None
-    mapper_cls: Optional[type[Any]] = _RXNMapper
+    mapper_cls: Optional[type[Any]] = GraphormerMapper
+    make_hydrogens_explicit: bool = True
 
     def __post_init__(self) -> None:
         if self.client is None:
@@ -350,6 +391,7 @@ class KEGGExtractor:
             rsmi, missing = reaction_smiles_from_equation(
                 parsed_equation,
                 compounds_by_cid,
+                explicit_h=self.make_hydrogens_explicit,
             )
             reaction_smiles[reaction_id] = rsmi
             missing_by_rid[reaction_id] = missing
@@ -359,13 +401,23 @@ class KEGGExtractor:
     def atom_map_reactions(
         self,
         reaction_smiles_by_id: Mapping[str, str],
+        *,
+        explicit_h: Optional[bool] = None,
     ) -> dict[str, Optional[str]]:
         """
-        Atom-map reaction SMILES using RXNMapper.
+        Atom-map reaction SMILES using the Graphormer mapper.
+
+        By default, reaction SMILES are first converted to explicit-H reaction
+        SMILES, then mapped. This behavior is controlled by
+        ``self.make_hydrogens_explicit`` or the per-call ``explicit_h`` option.
 
         :param reaction_smiles_by_id:
             Mapping ``{reaction_id: reaction_smiles}``.
         :type reaction_smiles_by_id: Mapping[str, str]
+        :param explicit_h:
+            Override whether to convert reaction SMILES to explicit-H form
+            before mapping. If omitted, ``self.make_hydrogens_explicit`` is used.
+        :type explicit_h: Optional[bool]
 
         :returns:
             Mapping ``{reaction_id: mapped_reaction_smiles_or_none}``.
@@ -377,12 +429,19 @@ class KEGGExtractor:
 
             mapped = extractor.atom_map_reactions({"R00001": "CCO>>CC=O"})
         """
-        mapper = self.mapper_cls() if self.mapper_cls is not None else None
+        try:
+            mapper = self.mapper_cls() if self.mapper_cls is not None else None
+        except Exception:
+            mapper = None
+
+        use_explicit_h = self.make_hydrogens_explicit if explicit_h is None else bool(explicit_h)
         mapped_by_id: dict[str, Optional[str]] = {}
 
         for reaction_id, reaction_smiles in reaction_smiles_by_id.items():
             if (
-                ">>" not in reaction_smiles
+                mapper is None
+                or not reaction_smiles
+                or ">>" not in reaction_smiles
                 or reaction_smiles.startswith(">>")
                 or reaction_smiles.endswith(">>")
             ):
@@ -390,12 +449,48 @@ class KEGGExtractor:
                 continue
 
             try:
-                result = mapper.get_attention_guided_atom_maps([reaction_smiles])[0]
-                mapped_by_id[reaction_id] = result.get("mapped_rxn")
+                rsmi_for_mapping = (
+                    add_explicit_h_to_rsmi(reaction_smiles)
+                    if use_explicit_h
+                    else reaction_smiles
+                )
+                mapped_by_id[reaction_id] = self._map_one_reaction(
+                    mapper,
+                    rsmi_for_mapping,
+                )
             except Exception:
                 mapped_by_id[reaction_id] = None
 
         return mapped_by_id
+
+    @staticmethod
+    def _map_one_reaction(mapper: Any, reaction_smiles: str) -> Optional[str]:
+        """
+        Map one reaction with Graphormer-style or RXNMapper-compatible APIs.
+        """
+        if hasattr(mapper, "map_reaction"):
+            return mapper.map_reaction(reaction_smiles)
+
+        if hasattr(mapper, "map_reactions"):
+            result = mapper.map_reactions([reaction_smiles])[0]
+            return result
+
+        # Backward compatibility for any old RXNMapper-like object supplied by
+        # the caller. The default mapper is now GraphormerMapper.
+        if hasattr(mapper, "get_attention_guided_atom_maps"):
+            result = mapper.get_attention_guided_atom_maps([reaction_smiles])[0]
+            return result.get("mapped_rxn")
+
+        if callable(mapper):
+            result = mapper(reaction_smiles)
+            if isinstance(result, dict):
+                return result.get("mapped_rxn") or result.get("mapped_reaction")
+            return str(result) if result is not None else None
+
+        raise TypeError(
+            "Mapper must provide map_reaction, map_reactions, "
+            "get_attention_guided_atom_maps, or be callable."
+        )
 
     def build_missing_compound_report(
         self,
@@ -583,7 +678,7 @@ class KEGGExtractor:
         )
 
         rules_by_rid = (
-            self.atom_map_reactions(reaction_smiles_by_rid)
+            self.atom_map_reactions(reaction_smiles_by_rid, explicit_h=False)
             if (with_compounds and with_atom_maps)
             else {}
         )

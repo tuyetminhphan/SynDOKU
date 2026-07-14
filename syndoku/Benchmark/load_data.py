@@ -11,6 +11,7 @@ def from_json(
     example_id: Optional[str] = None,
     detect_symmetry: bool = True,
     build_mass_poset: bool = True,
+    reaction_pattern_order: str = "ascending",
 ) -> Tuple[Problem, Optional[Dict[str, str]]]:
     """
     Load a SynDOKU Problem from a JSON file that may contain one or many examples.
@@ -96,6 +97,7 @@ def from_json(
         tpool=tpool,
         detect_symmetry=detect_symmetry,
         build_mass_poset=build_mass_poset,
+        reaction_pattern_order=reaction_pattern_order
     )
 
     # Ground truth
@@ -109,6 +111,7 @@ def from_abstract(
     *,
     detect_symmetry: bool = False,
     build_mass_poset: bool = False,
+    reaction_pattern_order: str = "ascending",
 ) -> Tuple[Problem, Optional[Dict[str, str]]]:
     """
     Convert an AbstractedNetwork into a Problem instance.
@@ -133,6 +136,7 @@ def from_abstract(
         tpool=tpool,
         detect_symmetry=detect_symmetry,
         build_mass_poset=build_mass_poset,
+        reaction_pattern_order=reaction_pattern_order
     )
 
     gt = net.ground_truth

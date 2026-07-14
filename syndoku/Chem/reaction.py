@@ -1,6 +1,6 @@
 from __future__ import annotations
 from dataclasses import dataclass
-from typing import Iterable, Tuple, List, Sequence, Set
+from typing import Iterable, Tuple, List, Sequence, Set, Iterator
 
 import numpy as np
 
@@ -105,6 +105,43 @@ class Reaction:
             {'A', 'H', 'B'}
         """
         return {term.letter for term in self.lhs} | {term.letter for term in self.rhs}
+
+    @property
+    def distinct_arity(self) -> Tuple[int, int]:
+        """Return the number of distinct species on each reaction side.
+
+        Stoichiometric coefficients do not increase this count. Therefore
+        ``2A>>B`` has distinct arity ``(1, 1)``.
+        """
+        return len({term.letter for term in self.lhs}), len({term.letter for term in self.rhs})
+
+    @property
+    def pattern(self) -> str:
+        """Return the coarse reaction-pattern class.
+
+        Classes are based on distinct species counts:
+
+        - ``one_to_one``: one distinct species on both sides;
+        - ``one_to_many``: one distinct species on one side and at least two
+          on the other;
+        - ``many_to_many``: at least two distinct species on both sides.
+        """
+        n_lhs, n_rhs = self.distinct_arity
+
+        if n_lhs == 1 and n_rhs == 1:
+            return "one_to_one"
+        if min(n_lhs, n_rhs) == 1 and max(n_lhs, n_rhs) >= 2:
+            return "one_to_many"
+        return "many_to_many"
+
+    @property
+    def pattern_rank(self) -> int:
+        """Return the ascending sort rank of :attr:`pattern`."""
+        return {
+            "one_to_one": 0,
+            "one_to_many": 1,
+            "many_to_many": 2,
+        }[self.pattern]
 
     @property
     def arity(self) -> Tuple[int, int]:
@@ -650,6 +687,39 @@ class ReactionNetwork:
             rxn
             for rxn in self.reactions
             if any(term.letter == species for term in (*rxn.lhs, *rxn.rhs))
+        )
+
+    def sorted_by_pattern(
+        self,
+        order: str = "ascending",
+    ) -> "ReactionNetwork":
+        """Return a new network sorted by coarse reaction pattern.
+
+        Ascending order is ``one_to_one``, then ``one_to_many``, then
+        ``many_to_many``. Sorting is stable, so reactions within the same
+        pattern retain their original relative order.
+
+        :param order: ``"ascending"``, ``"descending"``, or ``"none"``.
+        :return: New reaction network with the requested order.
+        """
+        normalized = str(order).strip().lower()
+
+        if normalized in {"none", "original", "keep"}:
+            return self
+        if normalized not in {"ascending", "descending", "asc", "desc"}:
+            raise ValueError(
+                "order must be 'ascending', 'descending', or 'none'"
+            )
+
+        reverse = normalized in {"descending", "desc"}
+        return ReactionNetwork(
+            tuple(
+                sorted(
+                    self.reactions,
+                    key=lambda reaction: reaction.pattern_rank,
+                    reverse=reverse,
+                )
+            )
         )
 
     def add_rxns(

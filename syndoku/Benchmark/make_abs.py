@@ -6,8 +6,10 @@ import json
 
 try:
     from syndoku.Chem.utils import canonicalize_smiles
+    from syndoku.Chem.reaction import ReactionNetwork
 except ImportError:
     from ..Chem.utils import canonicalize_smiles
+    from ..Chem.reaction import ReactionNetwork
 
 
 def _canonicalize_molecule(smiles: str) -> str:
@@ -112,6 +114,20 @@ def process_reactions(reaction_list: List[str]) -> List[str]:
     return final_reactions
 
 
+def sort_reactions_by_pattern(
+    reaction_list: List[str],
+    *,
+    order: str = "ascending",
+) -> List[str]:
+    """Sort abstract reactions using :class:`ReactionNetwork`.
+
+    Ascending order is ``one_to_one``, ``one_to_many``, then
+    ``many_to_many``. Sorting is stable within each pattern class.
+    """
+    network = ReactionNetwork.from_str(reaction_list)
+    return list(network.sorted_by_pattern(order).text())
+
+
 def _iter_reaction_records(
     data: Dict[str, Any],
 ) -> Iterable[Tuple[Dict[str, Any], str]]:
@@ -201,6 +217,7 @@ def abstract_reactions(
     data: Optional[Dict[str, Any]] = None,
     drop_missing_smiles_reactions: bool = True,
     clean_and_dedup: bool = False,
+    reaction_pattern_order: str = "none",
     tpool: Optional[Dict[str, str]] = None,
     order: str = "appearance",
     reactant_join: str = "+",
@@ -223,6 +240,10 @@ def abstract_reactions(
     :type drop_missing_smiles_reactions: bool
     :param clean_and_dedup: Whether to remove identity/duplicate abstract reactions.
     :type clean_and_dedup: bool
+    :param reaction_pattern_order: Reaction ordering: ``"ascending"`` puts
+        one-to-one first, then one-to-many, then many-to-many;
+        ``"descending"`` reverses this; ``"none"`` preserves current order.
+    :type reaction_pattern_order: str
     :param tpool: Optional external template pool.
     :type tpool: Optional[Dict[str, str]]
     :param order: Molecule ordering strategy, either ``"appearance"`` or ``"sorted"``.
@@ -300,12 +321,18 @@ def abstract_reactions(
     if clean_and_dedup:
         abstracted = process_reactions(abstracted)
 
+    abstracted = sort_reactions_by_pattern(
+        abstracted,
+        order=reaction_pattern_order,
+    )
+
     if save_as:
         output_json = {
             "meta": {
                 "name": save_as,
                 "version": 1,
                 "canonicalize_smiles": canonicalize,
+                "reaction_pattern_order": reaction_pattern_order,
             },
             "examples": [
                 {
