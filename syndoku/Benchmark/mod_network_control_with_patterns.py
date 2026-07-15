@@ -19,7 +19,8 @@ import random
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Optional, Sequence
 from syndoku.Benchmark.make_abs import AbstractedNetwork, abstract_reactions, _canonicalize_molecule
-
+from syndoku.Chem.reaction import Reaction, ReactionTerm, ReactionNetwork
+from syndoku.Benchmark.reaction_patterns import REACTION_PATTERN_ORDER
 
 
 class NetworkTargetError(RuntimeError):
@@ -678,37 +679,36 @@ def extract_molecules_from_dg(
 # Reaction-pattern control and analysis
 # ---------------------------------------------------------------------------
 
-REACTION_PATTERN_ORDER = (
-    "one_to_one",
-    "one_to_many",
-    "many_to_many",
-)
+def concrete_reaction_to_reaction(reaction: ConcreteReaction) -> Reaction:
+    """Adapt a concrete MØD reaction to the canonical ``Reaction`` model."""
+    lhs_counts = Counter(reaction.lhs)
+    rhs_counts = Counter(reaction.rhs)
+    return Reaction(
+        rxn_str=reaction.text(),
+        lhs=tuple(
+            ReactionTerm(int(coeff), str(species))
+            for species, coeff in sorted(lhs_counts.items())
+        ),
+        rhs=tuple(
+            ReactionTerm(int(coeff), str(species))
+            for species, coeff in sorted(rhs_counts.items())
+        ),
+    )
 
 
 def classify_concrete_reaction_pattern(reaction: ConcreteReaction) -> str:
-    """Classify a reaction by the number of distinct species on each side.
-
-    ``2A>>B`` and ``A>>2B`` are one-to-one because each side contains one
-    distinct species. A one-vs-many reaction includes either direction, while
-    many-to-many requires at least two distinct species on both sides.
-    """
-    n_lhs = len(set(reaction.lhs))
-    n_rhs = len(set(reaction.rhs))
-    if n_lhs == 1 and n_rhs == 1:
-        return "one_to_one"
-    if min(n_lhs, n_rhs) == 1 and max(n_lhs, n_rhs) >= 2:
-        return "one_to_many"
-    return "many_to_many"
+    """Classify through the canonical :attr:`Reaction.pattern` property."""
+    return concrete_reaction_to_reaction(reaction).pattern
 
 
 def normalize_reaction_pattern_ratios(
     ratios: Sequence[float] | Mapping[str, float],
 ) -> dict[str, float]:
-    """Normalize ``(1,1,2)`` or a pattern-name mapping."""
+    """Normalize ``(1, 1, 2)`` or a pattern-name mapping."""
     if isinstance(ratios, Mapping):
         out = {name: float(ratios.get(name, 0.0)) for name in REACTION_PATTERN_ORDER}
     else:
-        values = tuple(float(x) for x in ratios)
+        values = tuple(float(value) for value in ratios)
         if len(values) != 3:
             raise ValueError(
                 "reaction_pattern_ratios must have three values in the order "
@@ -726,7 +726,7 @@ def reaction_pattern_target_counts(
     total_reactions: int,
     ratios: Sequence[float] | Mapping[str, float],
 ) -> dict[str, int]:
-    """Allocate integer pattern counts with the largest-remainder method."""
+    """Allocate integer pattern counts with largest remainders."""
     if total_reactions < 0:
         raise ValueError("total_reactions cannot be negative")
     normalized = normalize_reaction_pattern_ratios(ratios)
@@ -739,34 +739,99 @@ def reaction_pattern_target_counts(
     remaining = total_reactions - sum(counts.values())
     order = sorted(
         REACTION_PATTERN_ORDER,
-        key=lambda name: (-(raw[name] - counts[name]), REACTION_PATTERN_ORDER.index(name)),
+        key=lambda name: (
+            -(raw[name] - counts[name]),
+            REACTION_PATTERN_ORDER.index(name),
+        ),
     )
     for name in order[:remaining]:
         counts[name] += 1
     return counts
 
 
+def _extract_analysis_reactions(
+    source: Any,
+    *,
+    example_index: Optional[int] = None,
+) -> tuple[Reaction, ...]:
+    """Normalize MØD networks and SynDOKU examples to ``Reaction`` objects."""
+    if isinstance(source, SelectedNetwork):
+        return tuple(concrete_reaction_to_reaction(r) for r in source.reactions)
+    if isinstance(source, ReactionNetwork):
+        return tuple(source.reactions)
+    if isinstance(source, Mapping):
+        if "examples" in source:
+            examples = source.get("examples") or []
+            if example_index is not None:
+                if example_index < 0 or example_index >= len(examples):
+                    raise IndexError(
+                        f"example_index={example_index} is outside 0..{len(examples)-1}"
+                    )
+                return _extract_analysis_reactions(examples[example_index])
+            out: list[Reaction] = []
+            for example in examples:
+                out.extend(_extract_analysis_reactions(example))
+            return tuple(out)
+        if "reactions" in source:
+            return _extract_analysis_reactions(source.get("reactions") or ())
+        raise ValueError("Mapping input must contain 'reactions' or 'examples'.")
+    if isinstance(source, (str, bytes)):
+        raise TypeError("Pass a reaction collection, not one bare reaction string.")
+    out: list[Reaction] = []
+    for item in source:
+        if isinstance(item, ConcreteReaction):
+            out.append(concrete_reaction_to_reaction(item))
+        elif isinstance(item, Reaction):
+            out.append(item)
+        elif isinstance(item, str):
+            out.append(Reaction.parse(item))
+        else:
+            raise TypeError(f"Unsupported reaction item: {type(item).__name__}")
+    return tuple(out)
+
+
 def analyse_reaction_patterns(
-    reactions: Iterable[ConcreteReaction] | SelectedNetwork,
+    source: Any,
+    *,
+    example_index: Optional[int] = None,
 ) -> dict[str, Any]:
-    """Return pattern counts, fractions, and detailed distinct-side arities."""
-    values = reactions.reactions if isinstance(reactions, SelectedNetwork) else tuple(reactions)
-    pattern_counts = Counter(classify_concrete_reaction_pattern(r) for r in values)
-    arity_counts = Counter(f"{len(set(r.lhs))}-to-{len(set(r.rhs))}" for r in values)
-    total = len(values)
+    """Analyze MØD networks, reaction lists, or SynDOKU examples."""
+    reactions = _extract_analysis_reactions(source, example_index=example_index)
+    pattern_counts = Counter(reaction.pattern for reaction in reactions)
+    distinct_arity_counts = Counter(
+        f"{reaction.distinct_arity[0]}-to-{reaction.distinct_arity[1]}"
+        for reaction in reactions
+    )
+    stoichiometric_arity_counts = Counter(
+        f"{sum(t.coeff for t in reaction.lhs)}-to-{sum(t.coeff for t in reaction.rhs)}"
+        for reaction in reactions
+    )
+    total = len(reactions)
+    counts = {name: int(pattern_counts[name]) for name in REACTION_PATTERN_ORDER}
+    fractions = {
+        name: (counts[name] / total if total else 0.0)
+        for name in REACTION_PATTERN_ORDER
+    }
+    positive = [count for count in counts.values() if count > 0]
+    denominator = min(positive) if positive else 1
     return {
         "n_reactions": total,
-        "counts": {name: int(pattern_counts[name]) for name in REACTION_PATTERN_ORDER},
-        "fractions": {
-            name: (float(pattern_counts[name]) / total if total else 0.0)
+        "counts": counts,
+        "fractions": fractions,
+        "normalized_ratio": {
+            name: counts[name] / denominator
             for name in REACTION_PATTERN_ORDER
         },
-        "arity_counts": dict(sorted(arity_counts.items())),
+        "distinct_arity_counts": dict(sorted(distinct_arity_counts.items())),
+        "stoichiometric_arity_counts": dict(sorted(stoichiometric_arity_counts.items())),
     }
 
 
 def _pattern_counts(reactions: Iterable[ConcreteReaction]) -> Counter[str]:
-    return Counter(classify_concrete_reaction_pattern(r) for r in reactions)
+    return Counter(
+        concrete_reaction_to_reaction(reaction).pattern
+        for reaction in reactions
+    )
 
 # ---------------------------------------------------------------------------
 # Exact connected subnetwork selection
@@ -2076,6 +2141,7 @@ def clean_concrete_reactions(
     return tuple(sorted(by_key.values(), key=lambda reaction: reaction.key))
 
 
+
 def _species_of(reactions: Iterable[ConcreteReaction]) -> set[str]:
     """Collect all distinct molecules occurring in reactions.
 
@@ -2088,7 +2154,6 @@ def _species_of(reactions: Iterable[ConcreteReaction]) -> set[str]:
     for reaction in reactions:
         species.update(reaction.species)
     return species
-
 
 
 def _parse_abstract_side(side: str) -> list[tuple[int, str]]:
