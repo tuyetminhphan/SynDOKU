@@ -1,5 +1,5 @@
 from __future__ import annotations
-
+import logging
 import gc
 import json
 import math
@@ -1623,3 +1623,33 @@ def run_ablation_benchmark(
     print(f"\nSaved all results to:\n{output_csv}")
 
     return final_df
+
+if __name__ == "__main__":
+    logging.disable(logging.INFO)
+    results_df = run_ablation_benchmark(
+        data_paths={
+            "NOG-72": "Data/NOG/mod_network_control/network_72.json"
+        },
+        configurations=DEFAULT_CONFIGURATIONS,
+        config_names=[
+            # "B0",
+            "B5",
+            # "B2",
+            "B6",
+            "B7",
+        ],
+        repeats=6,
+
+        # Read previous runs from this CSV.
+        # It may be the same path as output_csv.
+        existing_csv="Results/NOG_ablation/ablation_results_cd.csv",
+
+        # The combined old + new table is saved here.
+        output_csv="Results/NOG_ablation/ablation_results_cd.csv",
+
+        # Continue missing runs rather than starting again.
+        resume=True,
+
+        # Retry run numbers whose previous status was "failed".
+        retry_failed=True,
+    )
