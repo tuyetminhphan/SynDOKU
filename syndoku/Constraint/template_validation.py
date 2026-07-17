@@ -1,7 +1,9 @@
 from __future__ import annotations
 from dataclasses import dataclass, field
-from typing import Any, Mapping, Tuple, List, Optional
+from typing import Any, Dict, Mapping, Tuple, List, Optional
 from collections import Counter
+from functools import lru_cache
+from inspect import signature
 
 from .base import Constraint
 from ..Chem.reaction import Reaction, ReactionTerm
@@ -9,6 +11,23 @@ from ..Chem.template import Template
 from ..Chem.utils import canonicalize_smiles, standardize_rsmi
 from ..Utils.trace import PruningTrace
 from synkit.Synthesis.Reactor.syn_reactor import SynReactor
+from synkit.IO import rsmi_to_its
+from synkit.Rule import SynRule
+
+_SUPPORTS_EXPLICIT_ITS_FORMAT = "format" in signature(rsmi_to_its).parameters
+_SYNREACTOR_PARAMETERS = signature(SynReactor).parameters
+
+
+@lru_cache(maxsize=None)
+def _legacy_typesgh_rule(rule: str) -> str | SynRule:
+    """Parse one legacy string rule as a reusable ``typesGH`` SynRule."""
+    if not _SUPPORTS_EXPLICIT_ITS_FORMAT:
+        # Preserve the original SynKit <= 1.1 execution path. Reusing a
+        # pre-built SynRule is slower with that implementation.
+        return rule
+
+    graph = rsmi_to_its(rule, format="typesGH")
+    return SynRule(graph, format="typesGH")
 
 
 @dataclass(frozen=True)
@@ -57,8 +76,35 @@ class TemplateValidation(Constraint):
     """
 
     name: str = "TemplateValidation"
+    explicit_h: Optional[bool] = None
+    implicit_temp: Optional[bool] = None
+    automorphism: bool = False
+    dedup_its: bool = False
     last_traces: List[PruningTrace] = field(
         default_factory=list,
+        compare=False,
+        repr=False,
+    )
+    execution_cache: Dict[
+        Tuple[Any, ...],
+        Tuple[Tuple[str, Tuple[Counter, Counter]], ...],
+    ] = field(
+        default_factory=dict,
+        compare=False,
+        repr=False,
+    )
+    signature_cache: Dict[str, Tuple[Counter, Counter]] = field(
+        default_factory=dict,
+        compare=False,
+        repr=False,
+    )
+    cache_hits: List[int] = field(
+        default_factory=lambda: [0],
+        compare=False,
+        repr=False,
+    )
+    cache_misses: List[int] = field(
+        default_factory=lambda: [0],
         compare=False,
         repr=False,
     )
@@ -143,18 +189,38 @@ class TemplateValidation(Constraint):
 
         exp_rsmi = self._exp_rsmi(reaction, assignment)
         lhs_substrate = exp_rsmi.split(">>", 1)[0]
+        expected_signature = self._rxn_counter(exp_rsmi)
 
-        base_kwargs = dict(
+        base_kwargs: Dict[str, Any] = dict(
             invert=False,
             strategy="bt",
-            automorphism=False,
+            automorphism=self.automorphism,
         )
 
-        # If caller explicitly provides explicit_h / implicit_temp, honor that single config.
-        caller_overrides_h = ("explicit_h" in kwargs) or ("implicit_temp" in kwargs)
+        if "dedup_its" in _SYNREACTOR_PARAMETERS:
+            base_kwargs["dedup_its"] = self.dedup_its
+        elif "deduplicate_its" in _SYNREACTOR_PARAMETERS:
+            base_kwargs["deduplicate_its"] = self.dedup_its
 
-        if caller_overrides_h:
-            configs = [dict(base_kwargs, **kwargs)]
+        explicit_h = kwargs.pop("explicit_h", self.explicit_h)
+        implicit_temp = kwargs.pop("implicit_temp", self.implicit_temp)
+        configured_h = explicit_h is not None or implicit_temp is not None
+
+        if configured_h:
+            if explicit_h is None:
+                explicit_h = not bool(implicit_temp)
+            if implicit_temp is None:
+                implicit_temp = not bool(explicit_h)
+            if explicit_h and implicit_temp:
+                raise ValueError("explicit_h and implicit_temp cannot both be True.")
+            configs = [
+                dict(
+                    base_kwargs,
+                    explicit_h=bool(explicit_h),
+                    implicit_temp=bool(implicit_temp),
+                    **kwargs,
+                )
+            ]
         else:
             configs = [
                 dict(base_kwargs, explicit_h=True, implicit_temp=False, **kwargs),
@@ -172,16 +238,32 @@ class TemplateValidation(Constraint):
             checked_templates += 1
 
             for synreactor_kwargs in configs:
-                reactor = SynReactor(
-                    substrate=lhs_substrate,
-                    template=template_payload,
-                    **synreactor_kwargs,
+                cache_key = self._execution_cache_key(
+                    lhs_substrate,
+                    tmpl,
+                    template_payload,
+                    synreactor_kwargs,
                 )
+                generated = self.execution_cache.get(cache_key)
 
-                for rsmi in reactor.smarts_list:
+                if generated is None:
+                    reactor = SynReactor(
+                        substrate=lhs_substrate,
+                        template=template_payload,
+                        **synreactor_kwargs,
+                    )
+                    generated = tuple(
+                        (rsmi, self._rxn_counter(rsmi)) for rsmi in reactor.smarts_list
+                    )
+                    self.execution_cache[cache_key] = generated
+                    self.cache_misses[0] += 1
+                else:
+                    self.cache_hits[0] += 1
+
+                for rsmi, generated_signature in generated:
                     checked_reactions += 1
 
-                    if self._equiv(exp_rsmi, rsmi):
+                    if expected_signature == generated_signature:
                         if traces:
                             self.last_traces.append(
                                 PruningTrace.exact(
@@ -217,8 +299,7 @@ class TemplateValidation(Constraint):
                     reaction=reaction,
                     constraint=self.name,
                     assignment={
-                        str(letter): str(value)
-                        for letter, value in assignment.items()
+                        str(letter): str(value) for letter, value in assignment.items()
                     },
                     result=False,
                     depth=depth,
@@ -233,6 +314,21 @@ class TemplateValidation(Constraint):
             )
 
         return False
+
+    @staticmethod
+    def _execution_cache_key(
+        substrate: str,
+        tmpl: Any,
+        payload: Any,
+        reactor_kwargs: Mapping[str, Any],
+    ) -> Tuple[Any, ...]:
+        """Return a stable key for one template execution."""
+        template_id = getattr(tmpl, "tid", None)
+        payload_key = payload if isinstance(payload, str) else id(payload)
+        options = tuple(
+            sorted((str(key), repr(value)) for key, value in reactor_kwargs.items())
+        )
+        return (str(substrate), str(template_id), payload_key, options)
 
     # ---------- helpers ----------
 
@@ -307,6 +403,9 @@ class TemplateValidation(Constraint):
             value = getattr(tmpl, "template")
             payload = value() if callable(value) else value
             if payload is not None:
+                text = str(payload).strip() if isinstance(payload, str) else None
+                if text and (">>" in text or text.count(">") == 2):
+                    return _legacy_typesgh_rule(text)
                 return payload
 
         for attr in ("rule", "smirks"):
@@ -314,12 +413,15 @@ class TemplateValidation(Constraint):
                 value = getattr(tmpl, attr)
                 payload = value() if callable(value) else value
                 if payload is not None:
+                    text = str(payload).strip() if isinstance(payload, str) else None
+                    if text and (">>" in text or text.count(">") == 2):
+                        return _legacy_typesgh_rule(text)
                     return payload
 
         if isinstance(tmpl, str):
             text = tmpl.strip()
             if ">>" in text or text.count(">") == 2:
-                return text
+                return _legacy_typesgh_rule(text)
 
         return None
 
@@ -334,9 +436,7 @@ class TemplateValidation(Constraint):
         :rtype: Counter
         """
         return Counter(
-            canonicalize_smiles(m.strip())
-            for m in str(side).split(".")
-            if m.strip()
+            canonicalize_smiles(m.strip()) for m in str(side).split(".") if m.strip()
         )
 
     def _rxn_counter(self, rsmi: str) -> Tuple[Counter, Counter]:
@@ -352,9 +452,18 @@ class TemplateValidation(Constraint):
         :return: Canonical LHS and RHS molecule counters.
         :rtype: Tuple[Counter, Counter]
         """
+        cached = self.signature_cache.get(rsmi)
+        if cached is not None:
+            return cached
+
         std_rsmi = standardize_rsmi(rsmi, remove_aam=True, ignore_stereo=True)
         lhs_str, rhs_str = std_rsmi.split(">>", 1)
-        return self._side_counter(lhs_str), self._side_counter(rhs_str)
+        reaction_signature = (
+            self._side_counter(lhs_str),
+            self._side_counter(rhs_str),
+        )
+        self.signature_cache[rsmi] = reaction_signature
+        return reaction_signature
 
     def _equiv(self, exp_rsmi: str, gen_rsmi: str) -> bool:
         """

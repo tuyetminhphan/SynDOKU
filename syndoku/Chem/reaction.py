@@ -53,6 +53,7 @@ class Reaction:
         (ReactionTerm(coeff=1, letter='B'),)
 
     """
+
     rxn_str: str
     lhs: Tuple[ReactionTerm, ...]
     rhs: Tuple[ReactionTerm, ...]
@@ -66,7 +67,7 @@ class Reaction:
         :type text: str
         :return: Reaction object.
         :rtype: Reaction
-        
+
         **Example**
 
         .. code-block:: python
@@ -113,7 +114,9 @@ class Reaction:
         Stoichiometric coefficients do not increase this count. Therefore
         ``2A>>B`` has distinct arity ``(1, 1)``.
         """
-        return len({term.letter for term in self.lhs}), len({term.letter for term in self.rhs})
+        return len({term.letter for term in self.lhs}), len(
+            {term.letter for term in self.rhs}
+        )
 
     @property
     def pattern(self) -> str:
@@ -204,7 +207,6 @@ class Reaction:
             Reaction._count_side(lhs, include_coeff=include_coeff),
             Reaction._count_side(rhs, include_coeff=include_coeff),
         )
-
 
     @staticmethod
     def _expand_side(side: Sequence[ReactionTerm]) -> List[str]:
@@ -394,6 +396,9 @@ class Reaction:
 
             letter = chunk[k:].upper()
 
+            if not letter.isalpha():
+                raise ValueError(f"Expected uppercase letters, got '{letter}'")
+
             yield ReactionTerm(coeff, letter)
 
     @staticmethod
@@ -440,7 +445,6 @@ class Reaction:
         return n
 
 
-
 @dataclass(frozen=True)
 class ReactionNetwork:
     """
@@ -453,7 +457,9 @@ class ReactionNetwork:
     reactions: Tuple["Reaction", ...]
 
     @classmethod
-    def from_str(cls, reactions: Iterable[str], split_by: str = "+") -> "ReactionNetwork":
+    def from_str(
+        cls, reactions: Iterable[str], split_by: str = "+"
+    ) -> "ReactionNetwork":
         """
         Build a ReactionNetwork by parsing reaction strings.
 
@@ -707,9 +713,7 @@ class ReactionNetwork:
         if normalized in {"none", "original", "keep"}:
             return self
         if normalized not in {"ascending", "descending", "asc", "desc"}:
-            raise ValueError(
-                "order must be 'ascending', 'descending', or 'none'"
-            )
+            raise ValueError("order must be 'ascending', 'descending', or 'none'")
 
         reverse = normalized in {"descending", "desc"}
         return ReactionNetwork(
@@ -844,9 +848,7 @@ class ReactionNetwork:
 
         return ReactionNetwork(
             tuple(
-                rxn
-                for i, rxn in enumerate(self.reactions)
-                if i not in remove_indices
+                rxn for i, rxn in enumerate(self.reactions) if i not in remove_indices
             )
         )
 

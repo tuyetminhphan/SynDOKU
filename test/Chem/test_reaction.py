@@ -1,6 +1,6 @@
 import unittest
 from dataclasses import FrozenInstanceError
-from syndoku.Chem.reaction import Reaction, ReactionTerm, _parse_side
+from syndoku.Chem.reaction import Reaction, ReactionTerm
 
 
 class TestReactionParsing(unittest.TestCase):
@@ -84,31 +84,23 @@ class TestParseSideAndErrors(unittest.TestCase):
             # lhs only digits
             Reaction.parse("123>>B")
 
-    def test_invalid_letter_length_raises(self):
-        # multiple letters should trigger the single-letter check
-        with self.assertRaisesRegex(
-            ValueError, r"Expected single uppercase letter, got 'AB'"
-        ):
-            Reaction.parse("2AB>>C")
-
-        with self.assertRaisesRegex(
-            ValueError, r"Expected single uppercase letter, got 'AB'"
-        ):
-            # on rhs
-            Reaction.parse("A>>2AB")
+    def test_multi_character_letters_are_supported(self):
+        reaction = Reaction.parse("2ab>>cd")
+        self.assertEqual(reaction.lhs, (ReactionTerm(2, "AB"),))
+        self.assertEqual(reaction.rhs, (ReactionTerm(1, "CD"),))
 
     def test_non_alpha_letter_raises(self):
         with self.assertRaisesRegex(
-            ValueError, r"Expected single uppercase letter, got '\$'"
+            ValueError, r"Expected uppercase letters, got '\$'"
         ):
             Reaction.parse("2$>>A")
 
     def test__parse_side_empty_and_generator_behavior(self):
         # empty side returns empty list
-        self.assertEqual(list(_parse_side("")), [])
+        self.assertEqual(list(Reaction._parse_side("")), [])
 
         # non-empty returns an iterable of ReactionTerm
-        terms = list(_parse_side("A+3b+12C"))
+        terms = list(Reaction._parse_side("A+3b+12C"))
         self.assertEqual(
             terms, [ReactionTerm(1, "A"), ReactionTerm(3, "B"), ReactionTerm(12, "C")]
         )

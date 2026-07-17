@@ -86,6 +86,8 @@ class BacktrackSolver:
         map_backwards: bool = False,
         allow_output_permutations: bool = True,
         max_generated_tuples_per_application: int = 200,
+        template_explicit_h: Optional[bool] = None,
+        template_implicit_temp: Optional[bool] = None,
     ) -> None:
         """
         Initialize the backtracking solver.
@@ -166,6 +168,12 @@ class BacktrackSolver:
         :param max_generated_tuples_per_application: Maximum generated tuples
             kept for one complete-side rule application.
         :type max_generated_tuples_per_application: int
+        :param template_explicit_h: Optional SynReactor explicit-H override for
+            exact template validation.
+        :type template_explicit_h: Optional[bool]
+        :param template_implicit_temp: Optional SynReactor implicit-template
+            override for exact template validation.
+        :type template_implicit_temp: Optional[bool]
         """
         self.constraints: Tuple[Constraint, ...] = tuple(constraints)
 
@@ -200,18 +208,21 @@ class BacktrackSolver:
         self.unknown_token: Optional[str] = unknown_token
         self.allow_generated: bool = bool(allow_generated)
         self.allow_rule_gaps: bool = bool(allow_rule_gaps)
-        self.stop_when_frontier_exhausted: bool = bool(
-            stop_when_frontier_exhausted
-        )
+        self.stop_when_frontier_exhausted: bool = bool(stop_when_frontier_exhausted)
         self.rule_relaxed: bool = bool(rule_relaxed)
         self.invert_template: bool = bool(invert_template)
         self.map_backwards: bool = bool(map_backwards)
-        self.allow_output_permutations: bool = bool(
-            allow_output_permutations
-        )
+        self.allow_output_permutations: bool = bool(allow_output_permutations)
         self.max_generated_tuples_per_application: int = int(
             max_generated_tuples_per_application
         )
+        self.template_explicit_h: Optional[bool] = template_explicit_h
+        self.template_implicit_temp: Optional[bool] = template_implicit_temp
+
+        if self.template_explicit_h and self.template_implicit_temp:
+            raise ValueError(
+                "template_explicit_h and template_implicit_temp cannot both " "be True."
+            )
 
         self.last_traces: List[PruningTrace] = []
 
@@ -219,10 +230,7 @@ class BacktrackSolver:
         self.unary_cons: List[Constraint] = [
             c
             for c in self.constraints
-            if any(
-                tag in getattr(c, "name", "").lower()
-                for tag in ("required", "chx")
-            )
+            if any(tag in getattr(c, "name", "").lower() for tag in ("required", "chx"))
         ]
         self.global_cons: List[Constraint] = [
             c for c in self.constraints if c not in self.unary_cons
@@ -255,10 +263,7 @@ class BacktrackSolver:
         if name in params:
             return True
 
-        return any(
-            param.kind == Parameter.VAR_KEYWORD
-            for param in params.values()
-        )
+        return any(param.kind == Parameter.VAR_KEYWORD for param in params.values())
 
     @staticmethod
     def _collect_last_traces(
@@ -376,15 +381,12 @@ class BacktrackSolver:
         pstats = getattr(pruner, "last_stats", {}) or {}
 
         stats[f"{prefix}_pruner_calls"] += 1
-        stats[f"{prefix}_pruning_rounds"] += int(
-            pstats.get("pruning_rounds", 0)
-        )
+        stats[f"{prefix}_pruning_rounds"] += int(pstats.get("pruning_rounds", 0))
         stats[f"{prefix}_pruning_changed_rounds"] += int(
             pstats.get("changed_rounds", 0)
         )
-        stats[f"{prefix}_reaction_visits"] += int(
-            pstats.get("reaction_visits", 0)
-        )
+        stats[f"{prefix}_reaction_visits"] += int(pstats.get("reaction_visits", 0))
+
     # ------------------------------------------------------------------
     # Public solve
     # ------------------------------------------------------------------
@@ -504,9 +506,7 @@ class BacktrackSolver:
 
             allowed_set = set(allowed)
             sub_fpool = {
-                key: value
-                for key, value in p.fpool.items()
-                if key in allowed_set
+                key: value for key, value in p.fpool.items() if key in allowed_set
             }
 
             return Problem(
@@ -714,21 +714,18 @@ class BacktrackSolver:
         """
         stats: Dict[str, Any] = {
             # Search-tree size
-            "nodes": 0,                    # number of recursive states visited
-            "branches": 0,                 # number of candidate assignments tried
-
+            "nodes": 0,  # number of recursive states visited
+            "branches": 0,  # number of candidate assignments tried
             # Exact validation
-            "full_reaction_checks": 0,      # fully assigned reactions checked
+            "full_reaction_checks": 0,  # fully assigned reactions checked
             "full_reaction_failures": 0,
-            "constraint_checks": Counter(), # AtomBalance, DBEIdentity, TemplateValidation, ...
+            "constraint_checks": Counter(),  # AtomBalance, DBEIdentity, TemplateValidation, ...
             "constraint_failures": Counter(),
-
             # Failure / pruning reasons
             "forward_check_failures": 0,
             "domain_wipeouts": 0,
             "range_prune_failures": 0,
             "symmetry_prunes": 0,
-
             # Partial-unknown propagation
             "unknown_solutions": 0,
             "rule_propagation_events": 0,
@@ -738,14 +735,13 @@ class BacktrackSolver:
             "tuple_constraint_prunes": 0,
             "generated_value_events": 0,
             "input_coverage_failures": 0,
-
             # Propagation cost
             "domain_pruner_calls": 0,
             "domain_pruning_rounds": 0,
             "domain_pruning_changed_rounds": 0,
             "domain_reaction_visits": 0,
         }
-        
+
         start = perf_counter()
         logger.info("%sStarting BacktrackSolver single", log_tag)
 
@@ -762,8 +758,7 @@ class BacktrackSolver:
 
         unknown_mode = bool(self.allow_unknown)
         unknown_token = str(
-            self.unknown_token
-            or getattr(problem, "unknown_token", "__UNKNOWN__")
+            self.unknown_token or getattr(problem, "unknown_token", "__UNKNOWN__")
         )
         pool_set: Set[str] = set(problem.fpool.keys())
 
@@ -848,7 +843,9 @@ class BacktrackSolver:
             new_domains: List[str] = []
 
             for cand in domains[letter]:
-                if unknown_mode and (cand == unknown_token or cand not in problem.fpool):
+                if unknown_mode and (
+                    cand == unknown_token or cand not in problem.fpool
+                ):
                     new_domains.append(cand)
                     continue
 
@@ -955,18 +952,11 @@ class BacktrackSolver:
                     self.use_symmetry_lex_leader,
                 )
 
-        pool_C = {
-            name: problem.fpool[name].count("C")
-            for name in pool_names
-        }
-        pool_H = {
-            name: problem.fpool[name].count("H")
-            for name in pool_names
-        }
+        pool_C = {name: problem.fpool[name].count("C") for name in pool_names}
+        pool_H = {name: problem.fpool[name].count("H") for name in pool_names}
 
         expanded_rxs = [
-            (rxn.lhs_expanded, rxn.rhs_expanded, rxn)
-            for rxn in problem.reactions
+            (rxn.lhs_expanded, rxn.rhs_expanded, rxn) for rxn in problem.reactions
         ]
 
         assigned: Dict[str, str] = {}
@@ -1046,11 +1036,7 @@ class BacktrackSolver:
             return True
 
         def select_unassigned(use_weighted_degree: bool = True) -> Optional[str]:
-            unassigned = [
-                letter
-                for letter in letters
-                if letter not in assigned
-            ]
+            unassigned = [letter for letter in letters if letter not in assigned]
 
             if unknown_mode:
                 unassigned = [
@@ -1062,13 +1048,10 @@ class BacktrackSolver:
             if not unassigned:
                 return None
 
-            dom_obj = Domain(
-                {
-                    letter: tuple(domains[letter])
-                    for letter in letters
-                }
+            dom_obj = Domain({letter: tuple(domains[letter]) for letter in letters})
+            selector = LetterSelector(
+                problem, dom_obj, use_weighted_degree=use_weighted_degree
             )
-            selector = LetterSelector(problem, dom_obj, use_weighted_degree=use_weighted_degree)
 
             return selector.next_letter(unassigned)
 
@@ -1115,17 +1098,17 @@ class BacktrackSolver:
 
             return result
 
+        template_map = (
+            rxn2temp(problem.reactions, problem.tpool) if problem.tpool else None
+        )
+
         def check_full_reaction(rxn: Reaction) -> bool:
             stats["full_reaction_checks"] += 1
 
-            present = {
-                term.letter
-                for term in (*rxn.lhs, *rxn.rhs)
-            }
+            present = {term.letter for term in (*rxn.lhs, *rxn.rhs)}
 
             if unknown_mode and any(
-                assigned.get(letter) == unknown_token
-                for letter in present
+                assigned.get(letter) == unknown_token for letter in present
             ):
                 return True
 
@@ -1134,12 +1117,7 @@ class BacktrackSolver:
                 for letter in present
                 if assigned[letter] in problem.fpool
             }
-            temp_mapping = {
-                letter: assigned[letter]
-                for letter in present
-            }
-
-            map_rxn2temp = None
+            temp_mapping = {letter: assigned[letter] for letter in present}
 
             for constraint in self.global_cons:
                 is_temp = "temp" in getattr(constraint, "name", "").lower()
@@ -1148,14 +1126,20 @@ class BacktrackSolver:
                     if not problem.tpool:
                         continue
 
-                    if map_rxn2temp is None:
-                        map_rxn2temp = rxn2temp(problem.reactions, problem.tpool)
+                    template_kwargs: Dict[str, bool] = {}
+                    if self.template_explicit_h is not None:
+                        template_kwargs["explicit_h"] = bool(self.template_explicit_h)
+                    if self.template_implicit_temp is not None:
+                        template_kwargs["implicit_temp"] = bool(
+                            self.template_implicit_temp
+                        )
 
                     if not call_constraint_check(
                         constraint,
                         rxn,
                         temp_mapping,
-                        rxn2temp=map_rxn2temp,
+                        rxn2temp=template_map,
+                        **template_kwargs,
                     ):
                         stats["full_reaction_failures"] += 1
                         return False
@@ -1335,7 +1319,11 @@ class BacktrackSolver:
                 letters_in_event=side_letters(rxn, input_side),
                 result=None,
                 reason=reason,
-                meta={"input_side": input_side, "input_values": list(input_values), **dict(meta or {})},
+                meta={
+                    "input_side": input_side,
+                    "input_values": list(input_values),
+                    **dict(meta or {}),
+                },
             )
 
         def enforce_tuple_constraints() -> Tuple[bool, bool, Set[str]]:
@@ -1347,13 +1335,13 @@ class BacktrackSolver:
             changed = False
             affected: Set[str] = set()
             new_constraints: List[TupleConstraint] = []
-            domain_sets = {
-                letter: set(domains.get(letter, []))
-                for letter in letters
-            }
+            domain_sets = {letter: set(domains.get(letter, [])) for letter in letters}
 
             for constraint in tuple_constraints:
-                if any(assigned.get(letter) == unknown_token for letter in constraint.letters):
+                if any(
+                    assigned.get(letter) == unknown_token
+                    for letter in constraint.letters
+                ):
                     new_constraints.append(constraint)
                     continue
 
@@ -1369,7 +1357,9 @@ class BacktrackSolver:
                                 event="tuple_constraint_empty",
                                 letters=constraint.letters,
                                 depth=depth,
-                                assignment={str(k): str(v) for k, v in assigned.items()},
+                                assignment={
+                                    str(k): str(v) for k, v in assigned.items()
+                                },
                                 result=False,
                                 reason="tuple constraint lost all support",
                                 constraint=constraint.name,
@@ -1579,7 +1569,9 @@ class BacktrackSolver:
                             meta={
                                 "actual": list(actual),
                                 "generated_count": len(allowed),
-                                "generated_preview": [list(t) for t in sorted(allowed)[:20]],
+                                "generated_preview": [
+                                    list(t) for t in sorted(allowed)[:20]
+                                ],
                             },
                         )
                         return True, False, set()
@@ -1732,11 +1724,7 @@ class BacktrackSolver:
             assignment: Optional[Mapping[str, str]] = None,
         ) -> Set[str]:
             current = assigned if assignment is None else assignment
-            return {
-                value
-                for value in current.values()
-                if value in pool_set
-            }
+            return {value for value in current.values() if value in pool_set}
 
         def missing_input_molecules(
             assignment: Optional[Mapping[str, str]] = None,
@@ -1765,11 +1753,7 @@ class BacktrackSolver:
             if not missing:
                 return True
 
-            remaining_letters = [
-                letter
-                for letter in letters
-                if letter not in assigned
-            ]
+            remaining_letters = [letter for letter in letters if letter not in assigned]
 
             if len(missing) > len(remaining_letters):
                 return False
@@ -1826,16 +1810,15 @@ class BacktrackSolver:
                         result=False,
                         reason=reason,
                         meta={
-                            "missing_input_molecules": sorted(missing_input_molecules()),
+                            "missing_input_molecules": sorted(
+                                missing_input_molecules()
+                            ),
                         },
                     )
                 )
 
         def accept_unknown_solution(reason: str) -> bool:
-            sol = {
-                letter: assigned.get(letter, unknown_token)
-                for letter in letters
-            }
+            sol = {letter: assigned.get(letter, unknown_token) for letter in letters}
 
             if not input_pool_covered(sol):
                 stats["input_coverage_failures"] += 1
@@ -1884,7 +1867,9 @@ class BacktrackSolver:
                             result=True,
                             reason=reason,
                             meta={
-                                "used_input_molecules": sorted(used_input_molecules(sol)),
+                                "used_input_molecules": sorted(
+                                    used_input_molecules(sol)
+                                ),
                                 "original_pool_size": len(pool_set),
                             },
                         )
@@ -1931,7 +1916,11 @@ class BacktrackSolver:
                 depth -= 1
                 return stop_at_first
 
-            if unknown_mode and self.stop_when_frontier_exhausted and frontier_exhausted():
+            if (
+                unknown_mode
+                and self.stop_when_frontier_exhausted
+                and frontier_exhausted()
+            ):
                 stop = accept_unknown_solution("no remaining known frontier values")
                 depth -= 1
                 return stop
@@ -1966,10 +1955,7 @@ class BacktrackSolver:
                 )
 
                 assigned[letter] = value
-                orig_domains = {
-                    other: domains[other][:]
-                    for other in letters
-                }
+                orig_domains = {other: domains[other][:] for other in letters}
                 orig_tuple_constraints = [
                     TupleConstraint(
                         c.name,
@@ -2021,10 +2007,7 @@ class BacktrackSolver:
 
                 # All-different forward checking.
                 failed = False
-                before_forward = {
-                    other: domains[other][:]
-                    for other in letters
-                }
+                before_forward = {other: domains[other][:] for other in letters}
 
                 for other in letters:
                     if other == letter:
@@ -2034,11 +2017,7 @@ class BacktrackSolver:
                         continue
 
                     if value in domains[other]:
-                        domains[other] = [
-                            x
-                            for x in domains[other]
-                            if x != value
-                        ]
+                        domains[other] = [x for x in domains[other] if x != value]
                         affected_letters.add(other)
 
                         if not domains[other]:
@@ -2081,10 +2060,7 @@ class BacktrackSolver:
 
                 # Symmetry pre-branch pruning.
                 if self.symmetry is not None:
-                    before_symmetry = {
-                        other: domains[other][:]
-                        for other in letters
-                    }
+                    before_symmetry = {other: domains[other][:] for other in letters}
 
                     ok_sym = self._call_traced_method(
                         self.symmetry,
@@ -2148,9 +2124,7 @@ class BacktrackSolver:
                     assigned=assigned,
                     max_iters=self.max_iters,
                     affected_letters=(
-                        affected_letters
-                        if self.use_frontier_pruning
-                        else None
+                        affected_letters if self.use_frontier_pruning else None
                     ),
                     affected_only=self.use_frontier_pruning,
                     traces=trace_enabled,
@@ -2173,9 +2147,7 @@ class BacktrackSolver:
                         assigned=assigned,
                         max_iters=self.max_iters,
                         affected_letters=(
-                            affected_letters
-                            if self.use_frontier_pruning
-                            else None
+                            affected_letters if self.use_frontier_pruning else None
                         ),
                         affected_only=self.use_frontier_pruning,
                     )
@@ -2222,8 +2194,7 @@ class BacktrackSolver:
                     affected_letters |= rule_affected
 
                 if any(
-                    other not in assigned and not domains[other]
-                    for other in letters
+                    other not in assigned and not domains[other] for other in letters
                 ):
                     logger.debug(
                         "%s%sWipe-out after pruning at %s = %s",
@@ -2368,7 +2339,7 @@ class BacktrackSolver:
             "solution_count": len(solutions),
             "frontier_pruning": self.use_frontier_pruning,
             "allow_unknown": unknown_mode,
-            "stats": stats
+            "stats": stats,
         }
 
         if unknown_mode:
@@ -2376,12 +2347,10 @@ class BacktrackSolver:
             info["input_pool_size"] = len(pool_set)
             info["unknown_token"] = unknown_token
             info["rule_support"] = {
-                key: sorted(value)
-                for key, value in rule_support.items()
+                key: sorted(value) for key, value in rule_support.items()
             }
             info["generated_by"] = {
-                key: sorted(value)
-                for key, value in generated_by.items()
+                key: sorted(value) for key, value in generated_by.items()
             }
             info["rule_gaps"] = [
                 {

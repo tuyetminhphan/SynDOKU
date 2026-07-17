@@ -34,6 +34,8 @@ DEFAULT_BASE_SOLVER_KWARGS = {
     "max_iters": 1000,
     "max_formula_sums": 1_000_000,
     "split_merge_pruning": False,
+    "template_explicit_h": True,
+    "template_implicit_temp": False,
 }
 
 
@@ -56,7 +58,6 @@ DEFAULT_CONFIGURATIONS = {
             "use_symmetry_lex_leader": False,
         },
     },
-
     # A + T + M
     "B1": {
         "A": True,
@@ -76,7 +77,6 @@ DEFAULT_CONFIGURATIONS = {
             "use_symmetry_lex_leader": False,
         },
     },
-
     # A + T + I/O
     "B2": {
         "A": True,
@@ -96,7 +96,6 @@ DEFAULT_CONFIGURATIONS = {
             "use_symmetry_lex_leader": False,
         },
     },
-
     # A + T + C
     "B3": {
         "A": True,
@@ -109,17 +108,14 @@ DEFAULT_CONFIGURATIONS = {
         "solver_kwargs": {
             "use_mass_pruning": False,
             "io_pruning": False,
-
             # Compositional pruning
             "exhaustive_formula_pruning": True,
-
             "use_frontier_pruning": False,
             "use_symmetry_no_good": False,
             "use_symmetry_dominance": False,
             "use_symmetry_lex_leader": False,
         },
     },
-
     # A + T + M + I/O
     "B4": {
         "A": True,
@@ -139,7 +135,6 @@ DEFAULT_CONFIGURATIONS = {
             "use_symmetry_lex_leader": False,
         },
     },
-
     # A + T + M + C
     "B5": {
         "A": True,
@@ -152,17 +147,14 @@ DEFAULT_CONFIGURATIONS = {
         "solver_kwargs": {
             "use_mass_pruning": True,
             "io_pruning": False,
-
             # Compositional pruning
             "exhaustive_formula_pruning": True,
-
             "use_frontier_pruning": False,
             "use_symmetry_no_good": False,
             "use_symmetry_dominance": False,
             "use_symmetry_lex_leader": False,
         },
     },
-
     # A + T + I/O + C
     "B6": {
         "A": True,
@@ -175,17 +167,14 @@ DEFAULT_CONFIGURATIONS = {
         "solver_kwargs": {
             "use_mass_pruning": False,
             "io_pruning": True,
-
             # Compositional pruning
             "exhaustive_formula_pruning": True,
-
             "use_frontier_pruning": False,
             "use_symmetry_no_good": False,
             "use_symmetry_dominance": False,
             "use_symmetry_lex_leader": False,
         },
     },
-
     # A + T + M + I/O + C
     "B7": {
         "A": True,
@@ -198,17 +187,14 @@ DEFAULT_CONFIGURATIONS = {
         "solver_kwargs": {
             "use_mass_pruning": True,
             "io_pruning": True,
-
             # Compositional pruning
             "exhaustive_formula_pruning": True,
-
             "use_frontier_pruning": False,
             "use_symmetry_no_good": False,
             "use_symmetry_dominance": False,
             "use_symmetry_lex_leader": False,
         },
     },
-
     # A + T + M + F
     "B8": {
         "A": True,
@@ -228,7 +214,6 @@ DEFAULT_CONFIGURATIONS = {
             "use_symmetry_lex_leader": False,
         },
     },
-
     # A + T + M + I/O + F
     "B9": {
         "A": True,
@@ -248,7 +233,6 @@ DEFAULT_CONFIGURATIONS = {
             "use_symmetry_lex_leader": False,
         },
     },
-
     # A + T + M + F + S
     "B10": {
         "A": True,
@@ -263,14 +247,12 @@ DEFAULT_CONFIGURATIONS = {
             "io_pruning": False,
             "exhaustive_formula_pruning": False,
             "use_frontier_pruning": True,
-
             # Symmetry breaking
             "use_symmetry_no_good": True,
             "use_symmetry_dominance": True,
             "use_symmetry_lex_leader": True,
         },
     },
-
     # A + T + M + I/O + F + S
     "B11": {
         "A": True,
@@ -285,7 +267,6 @@ DEFAULT_CONFIGURATIONS = {
             "io_pruning": True,
             "exhaustive_formula_pruning": False,
             "use_frontier_pruning": True,
-
             # Symmetry breaking
             "use_symmetry_no_good": True,
             "use_symmetry_dominance": True,
@@ -336,6 +317,7 @@ RESULT_COLUMNS = [
     "Network",
     "Data path",
     "Config.",
+    "Benchmark mode",
     "Row type",
     "Run",
     *CONFIG_COLUMNS,
@@ -348,6 +330,7 @@ RESULT_COLUMNS = [
 # =============================================================================
 # General helpers
 # =============================================================================
+
 
 def safe_int(value: Any, default: int = 0) -> int:
     try:
@@ -396,17 +379,31 @@ def ensure_result_columns(df: pd.DataFrame) -> pd.DataFrame:
     """
     df = df.copy()
 
+    # Before benchmark modes were recorded, every run unconditionally enabled
+    # solver traces.  Classify those rows as diagnostic so a new performance
+    # run is never skipped or averaged together with trace-instrumented timing.
+    if "Benchmark mode" not in df.columns:
+        df["Benchmark mode"] = "diagnostic"
+    else:
+        df["Benchmark mode"] = (
+            df["Benchmark mode"].fillna("diagnostic").replace("", "diagnostic")
+        )
+
     for column in RESULT_COLUMNS:
         if column not in df.columns:
             df[column] = ""
 
-    extra_columns = [
-        column
-        for column in df.columns
-        if column not in RESULT_COLUMNS
-    ]
+    extra_columns = [column for column in df.columns if column not in RESULT_COLUMNS]
 
     return df[RESULT_COLUMNS + extra_columns]
+
+
+def normalize_benchmark_mode(mode: str) -> str:
+    """Normalize the trace/timing mode used by one benchmark study."""
+    normalized = str(mode).strip().lower()
+    if normalized not in {"performance", "diagnostic"}:
+        raise ValueError("benchmark_mode must be 'performance' or 'diagnostic'.")
+    return normalized
 
 
 def canonicalize_ground_truth(
@@ -435,6 +432,7 @@ def load_problem_and_ground_truth(
 # Configuration loading and validation
 # =============================================================================
 
+
 def validate_configuration(
     config_name: str,
     config: Mapping[str, Any],
@@ -444,28 +442,17 @@ def validate_configuration(
     """
     required_flags = CONFIG_COLUMNS
 
-    missing = [
-        flag
-        for flag in required_flags
-        if flag not in config
-    ]
+    missing = [flag for flag in required_flags if flag not in config]
 
     if missing:
-        raise ValueError(
-            f"Configuration {config_name!r} is missing flags: {missing}"
-        )
+        raise ValueError(f"Configuration {config_name!r} is missing flags: {missing}")
 
-    normalized = {
-        flag: bool(config[flag])
-        for flag in required_flags
-    }
+    normalized = {flag: bool(config[flag]) for flag in required_flags}
 
     solver_kwargs = config.get("solver_kwargs", {})
 
     if not isinstance(solver_kwargs, Mapping):
-        raise TypeError(
-            f"{config_name!r}.solver_kwargs must be a mapping."
-        )
+        raise TypeError(f"{config_name!r}.solver_kwargs must be a mapping.")
 
     normalized["solver_kwargs"] = dict(solver_kwargs)
 
@@ -555,13 +542,9 @@ def select_configurations(
 # Input network normalization
 # =============================================================================
 
+
 def normalize_networks(
-    data_paths: (
-        str
-        | Path
-        | Sequence[str | Path]
-        | Mapping[str, str | Path]
-    ),
+    data_paths: str | Path | Sequence[str | Path] | Mapping[str, str | Path],
 ) -> dict[str, str]:
     """
     Normalize input data paths.
@@ -586,16 +569,13 @@ def normalize_networks(
     """
     if isinstance(data_paths, Mapping):
         networks = {
-            str(name): normalize_path(path)
-            for name, path in data_paths.items()
+            str(name): normalize_path(path) for name, path in data_paths.items()
         }
 
     elif isinstance(data_paths, (str, Path)):
         normalized_path = normalize_path(data_paths)
 
-        networks = {
-            infer_network_name(normalized_path): normalized_path
-        }
+        networks = {infer_network_name(normalized_path): normalized_path}
 
     else:
         networks = {}
@@ -618,8 +598,7 @@ def normalize_networks(
     for network_name, network_path in networks.items():
         if not Path(network_path).exists():
             raise FileNotFoundError(
-                f"Network {network_name!r} does not exist: "
-                f"{network_path}"
+                f"Network {network_name!r} does not exist: " f"{network_path}"
             )
 
     return networks
@@ -628,6 +607,7 @@ def normalize_networks(
 # =============================================================================
 # Trace aggregation
 # =============================================================================
+
 
 def trace_domain_reduction(trace: Any) -> int:
     """
@@ -654,9 +634,7 @@ def trace_is_prune(trace: Any) -> bool:
 
     AtomBalance and TemplateValidation checks are reported separately.
     """
-    kind = str(
-        getattr(trace, "kind", "") or ""
-    ).lower()
+    kind = str(getattr(trace, "kind", "") or "").lower()
 
     if kind == "exact":
         return False
@@ -666,9 +644,7 @@ def trace_is_prune(trace: Any) -> bool:
 
     result = getattr(trace, "result", None)
 
-    event = str(
-        getattr(trace, "event", "") or ""
-    ).lower()
+    event = str(getattr(trace, "event", "") or "").lower()
 
     prune_keywords = (
         "prune",
@@ -681,10 +657,7 @@ def trace_is_prune(trace: Any) -> bool:
         "lex",
     )
 
-    return (
-        result is False
-        and any(keyword in event for keyword in prune_keywords)
-    )
+    return result is False and any(keyword in event for keyword in prune_keywords)
 
 
 def aggregate_traces(
@@ -723,6 +696,7 @@ def aggregate_traces(
 # Solver construction
 # =============================================================================
 
+
 def make_solver(
     config: Mapping[str, Any],
     base_solver_kwargs: Mapping[str, Any] | None = None,
@@ -736,9 +710,7 @@ def make_solver(
         constraints.append(TemplateValidation())
 
     solver_kwargs = dict(
-        DEFAULT_BASE_SOLVER_KWARGS
-        if base_solver_kwargs is None
-        else base_solver_kwargs
+        DEFAULT_BASE_SOLVER_KWARGS if base_solver_kwargs is None else base_solver_kwargs
     )
 
     solver_kwargs.update(config["solver_kwargs"])
@@ -753,6 +725,7 @@ def make_solver(
 # One benchmark repetition
 # =============================================================================
 
+
 def run_once(
     *,
     network_name: str,
@@ -761,10 +734,12 @@ def run_once(
     config: Mapping[str, Any],
     repetition: int,
     base_solver_kwargs: Mapping[str, Any] | None = None,
+    benchmark_mode: str = "performance",
 ) -> dict[str, Any]:
-    problem, ground_truth_canonical = (
-        load_problem_and_ground_truth(network_path)
-    )
+    benchmark_mode = normalize_benchmark_mode(benchmark_mode)
+    collect_traces = benchmark_mode == "diagnostic"
+
+    problem, ground_truth_canonical = load_problem_and_ground_truth(network_path)
 
     solver = make_solver(
         config,
@@ -774,30 +749,21 @@ def run_once(
     result = solver.solve(
         problem=problem,
         stop_at_first=False,
-        traces=True,
+        traces=collect_traces,
     )
 
     result_info = result.info or {}
     stats = result_info.get("stats", {}) or {}
 
-    constraint_checks = (
-        stats.get("constraint_checks", {}) or {}
-    )
+    constraint_checks = stats.get("constraint_checks", {}) or {}
 
-    constraint_failures = (
-        stats.get("constraint_failures", {}) or {}
-    )
+    constraint_failures = stats.get("constraint_failures", {}) or {}
 
-    traces = list(
-        getattr(solver, "last_traces", []) or []
-    )
+    traces = list(getattr(solver, "last_traces", []) or [])
 
     trace_summary = aggregate_traces(traces)
 
-    orbit_objects = tuple(
-        Orbit.from_any(orbit)
-        for orbit in problem.symmetry_orbits
-    )
+    orbit_objects = tuple(Orbit.from_any(orbit) for orbit in problem.symmetry_orbits)
 
     result.info["orbits"] = orbit_objects
     result.info["orbits_count"] = len(orbit_objects)
@@ -807,10 +773,7 @@ def run_once(
         result,
     )
 
-    correct_solution_indices = (
-        assessment.get("correct_solution_indices", [])
-        or []
-    )
+    correct_solution_indices = assessment.get("correct_solution_indices", []) or []
 
     solution_count = safe_int(
         result_info.get(
@@ -843,9 +806,9 @@ def run_once(
         "Network": network_name,
         "Data path": normalize_path(network_path),
         "Config.": config_name,
+        "Benchmark mode": benchmark_mode,
         "Row type": "run",
         "Run": repetition,
-
         "A": bool(config["A"]),
         "T": bool(config["T"]),
         "M": bool(config["M"]),
@@ -853,62 +816,34 @@ def run_once(
         "C": bool(config["C"]),
         "F": bool(config["F"]),
         "S": bool(config["S"]),
-
         "Time (s)": safe_float(result.elapsed_sec),
         "Sol.": solution_count,
         "Correct sol.": len(correct_solution_indices),
-
         "Nodes": safe_int(stats.get("nodes")),
-
         # Numbers of exact checks.
         "Bal.": atom_balance_checks,
         "Mech.": mechanism_checks,
-
         # Domain/search pruning diagnostics.
-        "Dom. red.": safe_int(
-            trace_summary["domain_reductions"]
+        "Dom. red.": (
+            safe_int(trace_summary["domain_reductions"]) if collect_traces else math.nan
         ),
-        "Prune": safe_int(
-            trace_summary["pruning_count"]
+        "Prune": (
+            safe_int(trace_summary["pruning_count"]) if collect_traces else math.nan
         ),
-
-        "Branches": safe_int(
-            stats.get("branches")
-        ),
-        "Full reaction checks": safe_int(
-            stats.get("full_reaction_checks")
-        ),
-        "Full reaction failures": safe_int(
-            stats.get("full_reaction_failures")
-        ),
+        "Branches": safe_int(stats.get("branches")),
+        "Full reaction checks": safe_int(stats.get("full_reaction_checks")),
+        "Full reaction failures": safe_int(stats.get("full_reaction_failures")),
         "Bal. failures": atom_balance_failures,
         "Mech. failures": mechanism_failures,
-        "Domain pruner calls": safe_int(
-            stats.get("domain_pruner_calls")
-        ),
-        "Domain pruning rounds": safe_int(
-            stats.get("domain_pruning_rounds")
-        ),
-        "Changed pruning rounds": safe_int(
-            stats.get("domain_pruning_changed_rounds")
-        ),
-        "Reaction visits": safe_int(
-            stats.get("domain_reaction_visits")
-        ),
-        "Forward-check failures": safe_int(
-            stats.get("forward_check_failures")
-        ),
-        "Domain wipeouts": safe_int(
-            stats.get("domain_wipeouts")
-        ),
-        "Range-prune failures": safe_int(
-            stats.get("range_prune_failures")
-        ),
-        "Symmetry prunes": safe_int(
-            stats.get("symmetry_prunes")
-        ),
-        "Trace count": len(traces),
-
+        "Domain pruner calls": safe_int(stats.get("domain_pruner_calls")),
+        "Domain pruning rounds": safe_int(stats.get("domain_pruning_rounds")),
+        "Changed pruning rounds": safe_int(stats.get("domain_pruning_changed_rounds")),
+        "Reaction visits": safe_int(stats.get("domain_reaction_visits")),
+        "Forward-check failures": safe_int(stats.get("forward_check_failures")),
+        "Domain wipeouts": safe_int(stats.get("domain_wipeouts")),
+        "Range-prune failures": safe_int(stats.get("range_prune_failures")),
+        "Symmetry prunes": safe_int(stats.get("symmetry_prunes")),
+        "Trace count": len(traces) if collect_traces else math.nan,
         "Status": "ok",
         "Error": "",
     }
@@ -922,14 +857,15 @@ def make_failed_row(
     config: Mapping[str, Any],
     repetition: int,
     exception: Exception,
+    benchmark_mode: str = "performance",
 ) -> dict[str, Any]:
     row = {
         "Network": network_name,
         "Data path": normalize_path(network_path),
         "Config.": config_name,
+        "Benchmark mode": normalize_benchmark_mode(benchmark_mode),
         "Row type": "run",
         "Run": repetition,
-
         "A": bool(config["A"]),
         "T": bool(config["T"]),
         "M": bool(config["M"]),
@@ -937,12 +873,8 @@ def make_failed_row(
         "C": bool(config["C"]),
         "F": bool(config["F"]),
         "S": bool(config["S"]),
-
         "Status": "failed",
-        "Error": (
-            f"{repr(exception)}\n"
-            f"{traceback.format_exc()}"
-        ),
+        "Error": (f"{repr(exception)}\n" f"{traceback.format_exc()}"),
     }
 
     for column in NUMERIC_COLUMNS:
@@ -954,6 +886,7 @@ def make_failed_row(
 # =============================================================================
 # Existing CSV handling
 # =============================================================================
+
 
 def load_existing_results(
     csv_path: str | Path | None,
@@ -994,16 +927,9 @@ def get_existing_run_rows(
     if "Row type" not in rows.columns:
         rows["Row type"] = "run"
 
-    rows["Row type"] = (
-        rows["Row type"]
-        .fillna("run")
-        .astype(str)
-        .str.lower()
-    )
+    rows["Row type"] = rows["Row type"].fillna("run").astype(str).str.lower()
 
-    rows = rows.loc[
-        rows["Row type"] == "run"
-    ].copy()
+    rows = rows.loc[rows["Row type"] == "run"].copy()
 
     return ensure_result_columns(rows)
 
@@ -1014,6 +940,7 @@ def matching_existing_runs(
     network_name: str,
     network_path: str | Path,
     config_name: str,
+    benchmark_mode: str = "performance",
 ) -> pd.DataFrame:
     """
     Find existing rows for one exact study.
@@ -1026,22 +953,16 @@ def matching_existing_runs(
 
     normalized_path = normalize_path(network_path)
 
-    network_match = (
-        run_rows_df["Network"].astype(str)
-        == str(network_name)
-    )
+    network_match = run_rows_df["Network"].astype(str) == str(network_name)
 
-    config_match = (
-        run_rows_df["Config."].astype(str)
-        == str(config_name)
-    )
+    config_match = run_rows_df["Config."].astype(str) == str(config_name)
+
+    mode_match = run_rows_df["Benchmark mode"].astype(
+        str
+    ).str.lower() == normalize_benchmark_mode(benchmark_mode)
 
     if "Data path" in run_rows_df.columns:
-        stored_paths = (
-            run_rows_df["Data path"]
-            .fillna("")
-            .astype(str)
-        )
+        stored_paths = run_rows_df["Data path"].fillna("").astype(str)
 
         path_match = stored_paths == normalized_path
 
@@ -1052,7 +973,7 @@ def matching_existing_runs(
         path_match = True
 
     return run_rows_df.loc[
-        network_match & config_match & path_match
+        network_match & config_match & mode_match & path_match
     ].copy()
 
 
@@ -1062,6 +983,7 @@ def completed_run_numbers(
     network_name: str,
     network_path: str | Path,
     config_name: str,
+    benchmark_mode: str = "performance",
     only_successful: bool = True,
 ) -> set[int]:
     """
@@ -1072,12 +994,11 @@ def completed_run_numbers(
         network_name=network_name,
         network_path=network_path,
         config_name=config_name,
+        benchmark_mode=benchmark_mode,
     )
 
     if only_successful and "Status" in matched.columns:
-        matched = matched.loc[
-            matched["Status"].astype(str).str.lower() == "ok"
-        ]
+        matched = matched.loc[matched["Status"].astype(str).str.lower() == "ok"]
 
     numbers: set[int] = set()
 
@@ -1096,12 +1017,14 @@ def next_run_number(
     network_name: str,
     network_path: str | Path,
     config_name: str,
+    benchmark_mode: str = "performance",
 ) -> int:
     matched = matching_existing_runs(
         run_rows_df,
         network_name=network_name,
         network_path=network_path,
         config_name=config_name,
+        benchmark_mode=benchmark_mode,
     )
 
     numbers = []
@@ -1118,6 +1041,7 @@ def next_run_number(
 # =============================================================================
 # Summary rows
 # =============================================================================
+
 
 def make_summary_rows(
     run_rows_df: pd.DataFrame,
@@ -1145,12 +1069,12 @@ def make_summary_rows(
         "Network",
         "Data path",
         "Config.",
+        "Benchmark mode",
         *CONFIG_COLUMNS,
     ]
 
     mean_rows = (
-        successful_runs
-        .groupby(
+        successful_runs.groupby(
             grouping_columns,
             dropna=False,
             sort=False,
@@ -1160,8 +1084,7 @@ def make_summary_rows(
     )
 
     std_rows = (
-        successful_runs
-        .groupby(
+        successful_runs.groupby(
             grouping_columns,
             dropna=False,
             sort=False,
@@ -1200,6 +1123,7 @@ def make_summary_rows(
 # Final table ordering
 # =============================================================================
 
+
 def sort_combined_results(
     combined_df: pd.DataFrame,
     *,
@@ -1208,15 +1132,9 @@ def sort_combined_results(
 ) -> pd.DataFrame:
     result = combined_df.copy()
 
-    network_rank = {
-        name: index
-        for index, name in enumerate(network_order)
-    }
+    network_rank = {name: index for index, name in enumerate(network_order)}
 
-    config_rank = {
-        name: index
-        for index, name in enumerate(config_order)
-    }
+    config_rank = {name: index for index, name in enumerate(config_order)}
 
     row_type_rank = {
         "run": 0,
@@ -1224,24 +1142,25 @@ def sort_combined_results(
         "std": 2,
     }
 
+    mode_rank = {
+        "performance": 0,
+        "diagnostic": 1,
+    }
+
     result["_network_order"] = (
-        result["Network"]
-        .map(network_rank)
-        .fillna(len(network_rank) + 1)
+        result["Network"].map(network_rank).fillna(len(network_rank) + 1)
     )
 
     result["_config_order"] = (
-        result["Config."]
-        .map(config_rank)
-        .fillna(len(config_rank) + 1)
+        result["Config."].map(config_rank).fillna(len(config_rank) + 1)
+    )
+
+    result["_mode_order"] = (
+        result["Benchmark mode"].astype(str).str.lower().map(mode_rank).fillna(999)
     )
 
     result["_row_type_order"] = (
-        result["Row type"]
-        .astype(str)
-        .str.lower()
-        .map(row_type_rank)
-        .fillna(999)
+        result["Row type"].astype(str).str.lower().map(row_type_rank).fillna(999)
     )
 
     def run_sort_key(row: pd.Series) -> int:
@@ -1259,11 +1178,11 @@ def sort_combined_results(
     )
 
     result = (
-        result
-        .sort_values(
+        result.sort_values(
             [
                 "_network_order",
                 "_config_order",
+                "_mode_order",
                 "_row_type_order",
                 "_run_order",
             ],
@@ -1273,6 +1192,7 @@ def sort_combined_results(
             columns=[
                 "_network_order",
                 "_config_order",
+                "_mode_order",
                 "_row_type_order",
                 "_run_order",
             ]
@@ -1312,20 +1232,17 @@ def build_combined_results(
 # Main benchmark function
 # =============================================================================
 
+
 def run_ablation_benchmark(
     *,
-    data_paths: (
-        str
-        | Path
-        | Sequence[str | Path]
-        | Mapping[str, str | Path]
-    ),
+    data_paths: str | Path | Sequence[str | Path] | Mapping[str, str | Path],
     configurations: Mapping[str, Mapping[str, Any]] | None = None,
     config_names: Sequence[str] | None = None,
     repeats: int = 6,
     existing_csv: str | Path | None = None,
     output_csv: str | Path = DEFAULT_OUTPUT_CSV,
     base_solver_kwargs: Mapping[str, Any] | None = None,
+    benchmark_mode: str = "performance",
     resume: bool = True,
     retry_failed: bool = True,
 ) -> pd.DataFrame:
@@ -1361,6 +1278,11 @@ def run_ablation_benchmark(
     base_solver_kwargs:
         Shared BacktrackSolver keyword arguments.
 
+    benchmark_mode:
+        ``"performance"`` disables trace construction for representative
+        timings. ``"diagnostic"`` enables traces and populates trace-derived
+        columns. The two modes have separate run identities and summaries.
+
     resume:
         When True, skip already completed successful run numbers and run only
         the missing repetitions up to `repeats`.
@@ -1379,12 +1301,12 @@ def run_ablation_benchmark(
     if repeats <= 0:
         raise ValueError("repeats must be positive.")
 
+    benchmark_mode = normalize_benchmark_mode(benchmark_mode)
+
     networks = normalize_networks(data_paths)
 
     all_configs = (
-        deepcopy(DEFAULT_CONFIGURATIONS)
-        if configurations is None
-        else configurations
+        deepcopy(DEFAULT_CONFIGURATIONS) if configurations is None else configurations
     )
 
     selected_configs = select_configurations(
@@ -1403,36 +1325,22 @@ def run_ablation_benchmark(
 
     # Put existing network/configuration names first, then newly supplied ones.
     existing_network_order = (
-        run_rows_df["Network"]
-        .dropna()
-        .astype(str)
-        .drop_duplicates()
-        .tolist()
+        run_rows_df["Network"].dropna().astype(str).drop_duplicates().tolist()
     )
 
     existing_config_order = (
-        run_rows_df["Config."]
-        .dropna()
-        .astype(str)
-        .drop_duplicates()
-        .tolist()
+        run_rows_df["Config."].dropna().astype(str).drop_duplicates().tolist()
     )
 
     network_order = existing_network_order + [
-        name
-        for name in networks
-        if name not in existing_network_order
+        name for name in networks if name not in existing_network_order
     ]
 
     config_order = existing_config_order + [
-        name
-        for name in selected_configs
-        if name not in existing_config_order
+        name for name in selected_configs if name not in existing_config_order
     ]
 
-    planned_jobs: list[
-        tuple[str, str, str, dict[str, Any], int]
-    ] = []
+    planned_jobs: list[tuple[str, str, str, dict[str, Any], int]] = []
 
     for network_name, network_path in networks.items():
         for config_name, config in selected_configs.items():
@@ -1442,6 +1350,7 @@ def run_ablation_benchmark(
                     network_name=network_name,
                     network_path=network_path,
                     config_name=config_name,
+                    benchmark_mode=benchmark_mode,
                     only_successful=retry_failed,
                 )
 
@@ -1457,6 +1366,7 @@ def run_ablation_benchmark(
                     network_name=network_name,
                     network_path=network_path,
                     config_name=config_name,
+                    benchmark_mode=benchmark_mode,
                 )
 
                 run_numbers = list(
@@ -1509,6 +1419,7 @@ def run_ablation_benchmark(
             f"[{job_index}/{total_jobs}] "
             f"{network_name} | "
             f"{config_name} | "
+            f"{benchmark_mode} | "
             f"run {repetition}"
         )
 
@@ -1520,7 +1431,16 @@ def run_ablation_benchmark(
                 config=config,
                 repetition=repetition,
                 base_solver_kwargs=base_solver_kwargs,
+                benchmark_mode=benchmark_mode,
             )
+
+            trace_metrics = ""
+            if benchmark_mode == "diagnostic":
+                trace_metrics = (
+                    f", dom_red={row['Dom. red.']}"
+                    f", prune={row['Prune']}"
+                    f", traces={row['Trace count']}"
+                )
 
             print(
                 "    "
@@ -1529,9 +1449,8 @@ def run_ablation_benchmark(
                 f"correct={row['Correct sol.']}, "
                 f"nodes={row['Nodes']}, "
                 f"bal={row['Bal.']}, "
-                f"mech={row['Mech.']}, "
-                f"dom_red={row['Dom. red.']}, "
-                f"prune={row['Prune']}"
+                f"mech={row['Mech.']}"
+                f"{trace_metrics}"
             )
 
         except Exception as exception:
@@ -1544,19 +1463,18 @@ def run_ablation_benchmark(
                 config=config,
                 repetition=repetition,
                 exception=exception,
+                benchmark_mode=benchmark_mode,
             )
 
         # Remove an older row with the same exact study/run number.
         # This is useful when retrying a previously failed run.
         if not run_rows_df.empty:
-            same_network = (
-                run_rows_df["Network"].astype(str)
-                == str(network_name)
-            )
+            same_network = run_rows_df["Network"].astype(str) == str(network_name)
 
-            same_config = (
-                run_rows_df["Config."].astype(str)
-                == str(config_name)
+            same_config = run_rows_df["Config."].astype(str) == str(config_name)
+
+            same_mode = (
+                run_rows_df["Benchmark mode"].astype(str).str.lower() == benchmark_mode
             )
 
             same_run = (
@@ -1567,24 +1485,14 @@ def run_ablation_benchmark(
                 == repetition
             )
 
-            stored_paths = (
-                run_rows_df["Data path"]
-                .fillna("")
-                .astype(str)
-            )
+            stored_paths = run_rows_df["Data path"].fillna("").astype(str)
 
-            same_path = (
-                (stored_paths == normalize_path(network_path))
-                | (stored_paths == "")
+            same_path = (stored_paths == normalize_path(network_path)) | (
+                stored_paths == ""
             )
 
             run_rows_df = run_rows_df.loc[
-                ~(
-                    same_network
-                    & same_config
-                    & same_run
-                    & same_path
-                )
+                ~(same_network & same_config & same_mode & same_run & same_path)
             ].copy()
 
         run_rows_df = pd.concat(
@@ -1624,32 +1532,40 @@ def run_ablation_benchmark(
 
     return final_df
 
+
 if __name__ == "__main__":
     logging.disable(logging.INFO)
     results_df = run_ablation_benchmark(
         data_paths={
-            "NOG-72": "Data/NOG/mod_network_control/network_72.json"
+            # "NOG-60": "Data/NOG/mod_network_control/network_60.json",
+            # "NOG-30": "Data/NOG/mod_network_control/network_30.json",
+            "NOG-21": "Data/NOG/mod_network_control/network_21.json",
         },
         configurations=DEFAULT_CONFIGURATIONS,
         config_names=[
-            # "B0",
-            "B5",
-            # "B2",
-            "B6",
-            "B7",
-        ],
+            "B0", 
+            "B1",
+            "B2",  
+            "B3", 
+            "B4", 
+            "B5", 
+            "B6", 
+            "B7", 
+            "B8", 
+            "B9", 
+            "B10", 
+            "B11"
+            ],
         repeats=6,
-
         # Read previous runs from this CSV.
         # It may be the same path as output_csv.
-        existing_csv="Results/NOG_ablation/ablation_results_cd.csv",
-
+        existing_csv="Results/NOG_ablation/ablation_results.csv",
         # The combined old + new table is saved here.
-        output_csv="Results/NOG_ablation/ablation_results_cd.csv",
-
+        output_csv="Results/NOG_ablation/ablation_results.csv",
         # Continue missing runs rather than starting again.
         resume=True,
-
         # Retry run numbers whose previous status was "failed".
         retry_failed=True,
+        # Use "diagnostic" only when trace-derived pruning data is needed.
+        benchmark_mode="performance",
     )

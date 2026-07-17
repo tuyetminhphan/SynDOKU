@@ -126,36 +126,50 @@ class Problem:
         letters_set = set(str(letter) for letter in letters)
 
         try:
-            from synkit.CRN.Hypergraph.conversion import rxns_to_hypergraph
-            from synkit.CRN.Topo.canon import CRNCanonicalizer
-        except Exception as exc:
-            logger.warning(
-                "Symmetry detection disabled; cannot import SynKit: %r",
-                exc,
-            )
-            return tuple()
+            try:
+                # SynKit >= 2.0 canonical CRN API.
+                from synkit.CRN.Structure import SynCRN
+                from synkit.CRN.Symmetry import CRNCanonicalizer
 
-        try:
-            hypergraph = rxns_to_hypergraph(
-                rxn_strings,
-                parse_rule_from_suffix=False,
-            )
+                syncrn = SynCRN.from_reaction_strings(list(rxn_strings))
+                canonicalizer = CRNCanonicalizer(
+                    syncrn,
+                    include_rule=include_rule,
+                    include_stoich=include_stoich,
+                )
+                raw_orbits = canonicalizer.orbits(
+                    timeout_sec=timeout_sec,
+                )
+                node_to_letter = {
+                    node: str(attrs.get("label"))
+                    for node, attrs in canonicalizer.G.nodes(data=True)
+                    if attrs.get("kind") == "species"
+                    and str(attrs.get("label")) in letters_set
+                }
 
-            canonicalizer = CRNCanonicalizer(
-                hypergraph,
-                include_rule=include_rule,
-                node_attr_keys=node_attr_keys,
-                edge_attr_keys=edge_attr_keys,
-                integer_ids=integer_ids,
-                include_stoich=include_stoich,
-            )
+            except (ImportError, ModuleNotFoundError):
+                # SynKit <= 1.x legacy hypergraph API.
+                from synkit.CRN.Hypergraph.conversion import rxns_to_hypergraph
+                from synkit.CRN.Topo.canon import CRNCanonicalizer
 
-            info: Dict[str, Any] = canonicalizer.summary(
-                max_depth=max_depth,
-                timeout_sec=timeout_sec,
-            )
-
-            raw_orbits = info.get("orbits", []) or []
+                hypergraph = rxns_to_hypergraph(
+                    rxn_strings,
+                    parse_rule_from_suffix=False,
+                )
+                canonicalizer = CRNCanonicalizer(
+                    hypergraph,
+                    include_rule=include_rule,
+                    node_attr_keys=node_attr_keys,
+                    edge_attr_keys=edge_attr_keys,
+                    integer_ids=integer_ids,
+                    include_stoich=include_stoich,
+                )
+                info: Dict[str, Any] = canonicalizer.summary(
+                    max_depth=max_depth,
+                    timeout_sec=timeout_sec,
+                )
+                raw_orbits = info.get("orbits", []) or []
+                node_to_letter = {letter: letter for letter in letters_set}
 
         except Exception as exc:
             logger.warning(
@@ -169,9 +183,9 @@ class Problem:
         for orbit in raw_orbits:
             try:
                 orbit_letters = {
-                    str(node)
+                    node_to_letter.get(node, str(node))
                     for node in orbit
-                    if str(node) in letters_set
+                    if node_to_letter.get(node, str(node)) in letters_set
                 }
             except Exception:
                 continue
@@ -442,8 +456,7 @@ class Problem:
                 problem.conservation_law = None
 
         logger.info(
-            "Problem parsed successfully: %d letters, %d reactions, "
-            "%d pool entries",
+            "Problem parsed successfully: %d letters, %d reactions, " "%d pool entries",
             len(inferred_letters),
             len(rxns),
             len(fpool_map),
@@ -570,12 +583,8 @@ class Problem:
         :return: Set of letters.
         :rtype: Set[str]
         """
-        return {
-            str(term.letter)
-            for term in rxn.lhs
-        } | {
-            str(term.letter)
-            for term in rxn.rhs
+        return {str(term.letter) for term in rxn.lhs} | {
+            str(term.letter) for term in rxn.rhs
         }
 
     def letter_cooccurrence_graph(self) -> nx.Graph:
@@ -611,10 +620,7 @@ class Problem:
         :rtype: Tuple[FrozenSet[str], ...]
         """
         graph = self.letter_cooccurrence_graph()
-        comps = [
-            frozenset(component)
-            for component in nx.connected_components(graph)
-        ]
+        comps = [frozenset(component) for component in nx.connected_components(graph)]
 
         comps.sort(
             key=lambda component: (
@@ -799,9 +805,7 @@ class Problem:
         key_set = set(str(key) for key in keys)
 
         sub_fpool = {
-            key: value
-            for key, value in self.fpool.items()
-            if str(key) in key_set
+            key: value for key, value in self.fpool.items() if str(key) in key_set
         }
 
         logger.debug(

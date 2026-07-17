@@ -1,20 +1,19 @@
 import unittest
-from syndoku.Opt.solver_backtrack import BacktrackSolver
+from syndoku.Solver.solver_backtrack_disjoint_edited import BacktrackSolver
 from syndoku.Constraint.atom_balance import AtomBalance
-from syndoku.Constraint.chx_feasible import CHxFeasible
-from syndoku.Constraint.dbe_identity import DBEIdentity
-from syndoku.Benchmark.load_data import from_json
+from syndoku.Opt.problem import Problem
 
 
 class TestBacktrackSolver(unittest.TestCase):
     def setUp(self):
-        # Create the canonical ground-truth problem from Problem.ground_truth_problem()
-        self.problem, self.ground_truth = from_json(
-            path="Data/examples.json", example_id="ex_2"
+        self.problem = Problem.parse(
+            reactions=["2A>>B"],
+            fpool=["H2", "H4"],
+            detect_symmetry=False,
+            build_mass_poset=False,
         )
-        self.solver = BacktrackSolver(
-            constraints=[AtomBalance(), CHxFeasible(), DBEIdentity()]
-        )
+        self.ground_truth = {"A": "H2", "B": "H4"}
+        self.solver = BacktrackSolver(constraints=[AtomBalance()])
 
     def test_ground_truth(self):
         """The provided ground-truth problem should admit >=1 solution."""
@@ -22,14 +21,14 @@ class TestBacktrackSolver(unittest.TestCase):
 
         # solver backend and info presence
         self.assertEqual(res.backend, "backtrack")
-        self.assertIn("count", res.info)
+        self.assertIn("solution_count", res.info)
 
         # Expect at least one solution for the ground truth instance
-        self.assertGreaterEqual(res.info["count"], 1)
+        self.assertGreaterEqual(res.info["solution_count"], 1)
         self.assertGreaterEqual(len(res.solutions), 1)
 
-        # Each solution must map each letter to a pool key present in problem.pool
-        pool_keys = set(self.problem.pool.keys())
+        # Each solution must map each letter to a pool key present in fpool.
+        pool_keys = set(self.problem.fpool.keys())
         for sol in res.solutions:
             self.assertEqual(set(sol.keys()), set(self.problem.letters))
             for v in sol.values():
