@@ -1537,26 +1537,27 @@ if __name__ == "__main__":
     logging.disable(logging.INFO)
     results_df = run_ablation_benchmark(
         data_paths={
+            # "NOG-51": "Data/NOG/mod_network_control/network_51.json",
             # "NOG-60": "Data/NOG/mod_network_control/network_60.json",
-            # "NOG-30": "Data/NOG/mod_network_control/network_30.json",
-            "NOG-21": "Data/NOG/mod_network_control/network_21.json",
+            "NOG-72": "Data/NOG/mod_network_control/network_72.json",
+            "NOG-81": "Data/NOG/mod_network_control/network_81.json",
         },
         configurations=DEFAULT_CONFIGURATIONS,
         config_names=[
-            "B0", 
-            "B1",
+            # "B0", 
+            # "B1",
             "B2",  
-            "B3", 
-            "B4", 
-            "B5", 
-            "B6", 
-            "B7", 
-            "B8", 
-            "B9", 
-            "B10", 
-            "B11"
+            # "B3", 
+            # "B4", 
+            # "B5", 
+            # "B6", 
+            # "B7", 
+            # "B8", 
+            # "B9", 
+            # "B10", 
+            # "B11"
             ],
-        repeats=6,
+        repeats=1,
         # Read previous runs from this CSV.
         # It may be the same path as output_csv.
         existing_csv="Results/NOG_ablation/ablation_results.csv",
@@ -1567,5 +1568,5 @@ if __name__ == "__main__":
         # Retry run numbers whose previous status was "failed".
         retry_failed=True,
         # Use "diagnostic" only when trace-derived pruning data is needed.
-        benchmark_mode="performance",
+        benchmark_mode="diagnostic",
     )
