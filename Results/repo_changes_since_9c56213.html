@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SynDOKU changes since 9c56213</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f4f7fb;
+      --panel: #ffffff;
+      --text: #172033;
+      --muted: #5c667a;
+      --line: #dce3ee;
+      --accent: #3157d5;
+      --accent-soft: #e9efff;
+      --good: #137a4b;
+      --good-soft: #e6f6ee;
+      --warn: #9a5b00;
+      --warn-soft: #fff2d7;
+      --code: #111827;
+      --shadow: 0 12px 30px rgba(30, 48, 87, 0.08);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0d111a;
+        --panel: #151b27;
+        --text: #edf2ff;
+        --muted: #aeb8cd;
+        --line: #2a3447;
+        --accent: #8da5ff;
+        --accent-soft: #222d52;
+        --good: #69d9a2;
+        --good-soft: #173c2d;
+        --warn: #f3bc65;
+        --warn-soft: #493515;
+        --code: #090c12;
+        --shadow: none;
+      }
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font: 15px/1.6 Inter, ui-sans-serif, system-ui, -apple-system,
+        BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    main { width: min(1120px, calc(100% - 32px)); margin: 42px auto 70px; }
+    header, section {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      box-shadow: var(--shadow);
+    }
+    header { padding: 34px; }
+    section { padding: 28px; margin-top: 22px; }
+    h1, h2, h3 { line-height: 1.2; margin-top: 0; }
+    h1 { margin-bottom: 10px; font-size: clamp(28px, 5vw, 44px); }
+    h2 { font-size: 23px; margin-bottom: 18px; }
+    h3 { font-size: 17px; margin: 22px 0 8px; }
+    p { margin: 8px 0 14px; }
+    a { color: var(--accent); }
+    code {
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: var(--accent-soft);
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    pre {
+      overflow-x: auto;
+      padding: 18px;
+      border-radius: 12px;
+      background: var(--code);
+      color: #f8fafc;
+      font: 14px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    ul { padding-left: 22px; }
+    li + li { margin-top: 6px; }
+    .subtitle { color: var(--muted); font-size: 17px; }
+    .meta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+    .pill {
+      padding: 5px 10px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 14px;
+      margin-top: 22px;
+    }
+    .metric {
+      padding: 18px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: color-mix(in srgb, var(--panel) 88%, var(--accent-soft));
+    }
+    .metric strong { display: block; font-size: 27px; line-height: 1.1; }
+    .metric span { color: var(--muted); font-size: 13px; }
+    .callout {
+      padding: 16px 18px;
+      border-left: 4px solid var(--accent);
+      border-radius: 8px;
+      background: var(--accent-soft);
+    }
+    .callout.good { border-color: var(--good); background: var(--good-soft); }
+    .callout.warn { border-color: var(--warn); background: var(--warn-soft); }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; min-width: 760px; }
+    th, td { padding: 12px 11px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+    td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .status-good { color: var(--good); font-weight: 700; }
+    .status-warn { color: var(--warn); font-weight: 700; }
+    footer { color: var(--muted); text-align: center; margin-top: 28px; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>SynDOKU working-tree change report</h1>
+      <p class="subtitle">
+        A review of uncommitted work since the current repository baseline.
+      </p>
+      <div class="meta">
+        <span class="pill">Branch: dev</span>
+        <span class="pill">Baseline: 9c56213</span>
+        <span class="pill">Baseline date: 2026-07-17 18:29 CEST</span>
+        <span class="pill">Report date: 2026-07-17</span>
+        <span class="pill">State: unstaged</span>
+      </div>
+      <div class="grid">
+        <div class="metric"><strong>8</strong><span>modified tracked files</span></div>
+        <div class="metric"><strong>+572</strong><span>lines added</span></div>
+        <div class="metric"><strong>−127</strong><span>lines removed</span></div>
+        <div class="metric"><strong>504</strong><span>jobs in the configured full study</span></div>
+      </div>
+    </header>
+
+    <section>
+      <h2>Executive summary</h2>
+      <p>
+        The changes implement two connected initiatives: faster and more focused
+        symmetry breaking in the backtracking solver, and a reproducible ablation
+        benchmark workflow with seeded scheduling, cache isolation, provenance,
+        checkpointing, and study-aware resume behavior.
+      </p>
+      <div class="callout good">
+        The implementation compiles, the existing 72-test unittest suite passes,
+        focused symmetry and benchmark checks pass, and a NOG-21 performance smoke
+        study completed successfully.
+      </div>
+    </section>
+
+    <section>
+      <h2>Changed files</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>File</th><th class="num">Added</th><th class="num">Removed</th><th>Purpose</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><a href="../syndoku/Benchmark/experiment_setting.py">syndoku/Benchmark/experiment_setting.py</a></td>
+              <td class="num">346</td><td class="num">83</td>
+              <td>Seeded job scheduling, cold/shared caches, provenance, study-aware resume, summaries, and the full-study entry point.</td>
+            </tr>
+            <tr>
+              <td><a href="../syndoku/Chem/utils.py">syndoku/Chem/utils.py</a></td>
+              <td class="num">15</td><td class="num">1</td>
+              <td>Adds a public helper to clear chemistry caches before cold benchmark runs.</td>
+            </tr>
+            <tr>
+              <td><a href="../syndoku/Constraint/template_validation.py">syndoku/Constraint/template_validation.py</a></td>
+              <td class="num">10</td><td class="num">0</td>
+              <td>Adds a helper to clear the process-global legacy template conversion cache.</td>
+            </tr>
+            <tr>
+              <td><a href="../syndoku/Solver/solver_backtrack_disjoint_edited.py">syndoku/Solver/solver_backtrack_disjoint_edited.py</a></td>
+              <td class="num">12</td><td class="num">10</td>
+              <td>Precomputes stable symmetry keys and consumes precise changed-letter tracking.</td>
+            </tr>
+            <tr>
+              <td><a href="../syndoku/Symmetry/dominance.py">syndoku/Symmetry/dominance.py</a></td>
+              <td class="num">15</td><td class="num">6</td>
+              <td>Canonicalizes both values and the assigned subset of symmetric letters.</td>
+            </tr>
+            <tr>
+              <td><a href="../syndoku/Symmetry/nogood.py">syndoku/Symmetry/nogood.py</a></td>
+              <td class="num">45</td><td class="num">7</td>
+              <td>Deduplicates no-goods, indexes them by letter, and preserves failure context.</td>
+            </tr>
+            <tr>
+              <td><a href="../syndoku/Symmetry/symmetry_breaking.py">syndoku/Symmetry/symmetry_breaking.py</a></td>
+              <td class="num">91</td><td class="num">20</td>
+              <td>Indexes active orbits, skips irrelevant work, avoids redundant dynamic methods, and reports changed domains.</td>
+            </tr>
+            <tr>
+              <td><a href="../test/Benchmark/test_experiment_setting.py">test/Benchmark/test_experiment_setting.py</a></td>
+              <td class="num">38</td><td class="num">0</td>
+              <td>Adds regression checks for cache aliases, seeded interleaving, and study-aware resume matching.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <h2>Symmetry-breaking enhancements</h2>
+      <ul>
+        <li>Candidate ordering keys are computed once per solve, with a stable discriminator for mass failures.</li>
+        <li>Lex-leader orbit ordering handles equal-initial-domain orbits; SBDS and SBDD are disabled for those already-covered orbits.</li>
+        <li>Active orbits are indexed by letter so each branch touches only relevant symmetry structures.</li>
+        <li>Forward orbit pruning reports exactly which domains changed, avoiding full domain snapshots in the solver hot path.</li>
+        <li>SBDS no-goods are deduplicated and indexed by participating letter for focused violation checks.</li>
+        <li>Learned symmetric no-goods retain the surrounding assignment context, avoiding overly broad pruning.</li>
+        <li>SBDD partial assignments now canonicalize the assigned letter subset as well as its values.</li>
+      </ul>
+      <h3>Observed smoke result</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Configuration</th><th class="num">Solutions</th><th class="num">Correct</th><th class="num">Nodes</th><th class="num">Time</th></tr></thead>
+          <tbody>
+            <tr><td>B9 (without symmetry)</td><td class="num">8</td><td class="num">8</td><td class="num">53</td><td class="num">1.053 s</td></tr>
+            <tr><td>B11 (with symmetry)</td><td class="num">1</td><td class="num">1</td><td class="num">30</td><td class="num">0.684 s</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p><small>Single NOG-21 smoke measurements demonstrate behavior, not a statistically meaningful speed comparison.</small></p>
+    </section>
+
+    <section>
+      <h2>Benchmark workflow</h2>
+      <h3>Scheduling modes</h3>
+      <ul>
+        <li><code>interleaved</code>: seeded configuration shuffle inside each network/repetition block; recommended for reducing temporal bias.</li>
+        <li><code>random</code>: seeded global shuffle of all pending jobs.</li>
+        <li><code>config_major</code>: legacy B0×N, B1×N ordering.</li>
+      </ul>
+      <h3>Measurement modes</h3>
+      <ul>
+        <li><code>performance</code>: traces disabled for representative elapsed times.</li>
+        <li><code>diagnostic</code>: traces enabled for pruning and domain-reduction metrics.</li>
+        <li><code>cold</code> cache policy clears known chemistry/template caches immediately before timing.</li>
+        <li><code>shared</code> preserves warmed process caches for explicit steady-state studies.</li>
+      </ul>
+      <h3>Recorded provenance</h3>
+      <p>
+        Each run records a study ID, source fingerprint, effective configuration
+        fingerprint, input SHA-256, SynKit version, cache policy, job-order mode,
+        and random seed. Resume matching uses the study ID so incompatible runs
+        are not silently combined.
+      </p>
+      <h3>Configured entry point</h3>
+      <p>
+        The <code>__main__</code> block now selects NOG-21, 30, 42, 51, 60, 72,
+        and 81; all B0–B11 configurations; six repetitions; cold-cache performance
+        mode; interleaved seed 42; checkpointing; resume; and failed-run retry.
+      </p>
+      <pre>conda run -n syndoku python -m syndoku.Benchmark.experiment_setting</pre>
+      <p>
+        Results are written after every job to
+        <code>Results/NOG_ablation/ablation_performance_cold_interleaved_seed42.csv</code>.
+        Re-running the same command resumes missing compatible runs.
+      </p>
+    </section>
+
+    <section>
+      <h2>Validation performed</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Check</th><th>Status</th><th>Result</th></tr></thead>
+          <tbody>
+            <tr><td>Python compilation</td><td class="status-good">Passed</td><td>All eight modified Python files compile.</td></tr>
+            <tr><td>Existing unittest suite</td><td class="status-good">Passed</td><td>72 tests passed in the <code>syndoku</code Conda environment.</td></tr>
+            <tr><td>Benchmark unit tests</td><td class="status-good">Passed</td><td>5 targeted benchmark tests passed after the entry-point update.</td></tr>
+            <tr><td>Focused symmetry checks</td><td class="status-good">Passed</td><td>Lex pruning, changed-letter tracking, no-good context/deduplication, and partial SBDD canonicalization.</td></tr>
+            <tr><td>Focused benchmark checks</td><td class="status-good">Passed</td><td>All ordering modes, repeat blocks, seed stability, provenance changes, cache reset, and compatible resume.</td></tr>
+            <tr><td>Whitespace validation</td><td class="status-good">Passed</td><td><code>git diff --check</code> reports no errors.</td></tr>
+            <tr><td>Full 504-job study</td><td class="status-warn">Not run</td><td>The entry point is configured, but the long experiment was intentionally not launched during validation.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <h2>Known remaining work</h2>
+      <div class="callout warn">
+        The implementation is usable for the ablation study, but the following
+        items should be addressed before treating the patch as fully finished.
+      </div>
+      <ol>
+        <li><strong>Exact seeded resume order:</strong> pending jobs are filtered and then reshuffled, so an interrupted run may not preserve the precise remainder of its original seeded schedule.</li>
+        <li><strong>Permanent symmetry regression tests:</strong> focused checks passed, but no committed test module directly covers the modified symmetry classes and end-to-end orbit behavior.</li>
+        <li><strong>Second symmetry pass propagation:</strong> the later orbit-order pruning pass does not feed its returned changed-letter set through another domain-pruning fixed point.</li>
+        <li><strong>Whole-batch provenance:</strong> study IDs describe each network/configuration but do not encode the complete companion configuration set, network set, repetition count, or scheduled position.</li>
+        <li><strong>Experiment documentation:</strong> the executable entry point is updated, while the notebook still does not explicitly demonstrate all new scheduling and cache options.</li>
+      </ol>
+    </section>
+
+    <section>
+      <h2>Repository state</h2>
+      <p>
+        All eight implementation/test changes are currently unstaged. No commit
+        was created. This report compares the working tree with commit
+        <code>9c5621383c5a8382a9e5e1e40fa19a178fa1f1fa</code> on <code>dev</code>.
+      </p>
+      <p>
+        The generated HTML report itself is intentionally excluded from the
+        8-file and line-change totals shown above.
+      </p>
+    </section>
+
+    <footer>Generated for the SynDOKU workspace · 2026-07-17</footer>
+  </main>
+</body>
+</html>

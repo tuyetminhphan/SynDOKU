@@ -926,12 +926,19 @@ class BacktrackSolver:
             maybe_orbits = getattr(problem, "symmetry_orbits", None)
 
             if maybe_orbits:
+                value_keys: Dict[str, Tuple] = {}
+                for candidate_id, formula in problem.fpool.items():
+                    try:
+                        value_keys[candidate_id] = (
+                            0,
+                            float(formula.monoisotopic_mass()),
+                            candidate_id,
+                        )
+                    except Exception:
+                        value_keys[candidate_id] = (1, candidate_id)
 
                 def value_key(cid: str) -> Tuple:
-                    try:
-                        return (float(problem.fpool[cid].monoisotopic_mass()), cid)
-                    except Exception:
-                        return (cid,)
+                    return value_keys.get(cid, (1, cid))
 
                 self.symmetry = SymmetryBreaking.from_orbits(
                     maybe_orbits,
@@ -2060,8 +2067,6 @@ class BacktrackSolver:
 
                 # Symmetry pre-branch pruning.
                 if self.symmetry is not None:
-                    before_symmetry = {other: domains[other][:] for other in letters}
-
                     ok_sym = self._call_traced_method(
                         self.symmetry,
                         "pre_branch",
@@ -2090,10 +2095,7 @@ class BacktrackSolver:
                         assigned.pop(letter, None)
                         continue
 
-                    affected_letters |= changed_letters_from_snapshot(
-                        before_symmetry,
-                        domains,
-                    )
+                    affected_letters |= self.symmetry.last_changed_letters
 
                     if any(
                         other not in assigned and not domains[other]

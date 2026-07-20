@@ -70,14 +70,23 @@ class SBDDDominance:
         items: Dict[Letter, Candidate] = dict(assigned)
 
         for orb in self.orbits:
-            present = [L for L in orb.letters if L in items]
-            if len(present) < 2:
+            values = [items[L] for L in orb.letters if L in items]
+            if not values:
                 continue
 
-            letters = sorted(present)
-            vals = sorted([items[L] for L in letters], key=self.value_key)
-            for i, L in enumerate(letters):
-                items[L] = vals[i]
+            # Canonicalize both the values and the subset of orbit letters that
+            # is currently assigned.  Mapping values only over the *present*
+            # letters left {A: x} and {B: x} as different keys even when A and
+            # B are symmetric, delaying dominance detection until both were
+            # assigned.
+            for letter in orb.letters:
+                items.pop(letter, None)
+
+            for letter, value in zip(
+                orb.letters,
+                sorted(values, key=self.value_key),
+            ):
+                items[letter] = value
 
         return tuple(sorted(items.items(), key=lambda kv: kv[0]))
 

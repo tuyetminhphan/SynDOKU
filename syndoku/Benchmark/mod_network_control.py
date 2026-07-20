@@ -18,9 +18,15 @@ import math
 import random
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Optional, Sequence
-from syndoku.Benchmark.make_abs import AbstractedNetwork, abstract_reactions, _canonicalize_molecule
+from syndoku.Benchmark.make_abs import (
+    AbstractedNetwork,
+    _canonicalize_molecule,
+    abstract_reactions,
+    process_reactions,
+)
 from syndoku.Chem.reaction import Reaction, ReactionTerm, ReactionNetwork
 from syndoku.Benchmark.reaction_patterns import REACTION_PATTERN_ORDER
+from syndoku.Opt.problem import Problem
 
 
 class NetworkTargetError(RuntimeError):
@@ -827,6 +833,111 @@ def analyse_reaction_patterns(
     }
 
 
+def analyse_symmetry_orbits(
+    source: SelectedNetwork | AbstractedNetwork,
+    *,
+    canonicalize: bool = True,
+) -> dict[str, Any]:
+    """Analyze nontrivial species-symmetry orbits using solver semantics.
+
+    Concrete selected networks are abstracted before analysis. Orbit detection
+    then uses the same :class:`Problem` helper and options as normal SynDOKU
+    problem construction: reaction direction and stoichiometry are respected,
+    while reaction-rule labels are not included.
+
+    ``factorial_redundancy_proxy`` is the product of the orbit-size
+    factorials. It is useful for comparing orbit profiles, but is not claimed
+    to be the exact automorphism-group order for every network.
+
+    :param source: Concrete selected network or already abstracted network.
+    :type source: SelectedNetwork | AbstractedNetwork
+    :param canonicalize: Whether concrete molecule strings are canonicalized
+        during abstraction.
+    :type canonicalize: bool
+    :return: JSON-compatible symmetry-orbit analysis.
+    :rtype: dict[str, Any]
+    :raises TypeError: If ``source`` has an unsupported type.
+    """
+    if isinstance(source, SelectedNetwork):
+        abstracted = abstract_reactions(
+            full_reactions=[reaction.text() for reaction in source.reactions],
+            clean_and_dedup=True,
+            canonicalize=canonicalize,
+            save_as=None,
+        )
+    elif isinstance(source, AbstractedNetwork):
+        abstracted = source
+    else:
+        raise TypeError(
+            "source must be a SelectedNetwork or AbstractedNetwork, got "
+            f"{type(source).__name__}"
+        )
+
+    orbits = Problem._detect_symmetry_orbits(
+        abstracted.reactions,
+        letters=abstracted.ground_truth.keys(),
+        include_rule=False,
+        node_attr_keys=("kind",),
+        edge_attr_keys=("role", "stoich"),
+        integer_ids=False,
+        include_stoich=True,
+        max_depth=None,
+        timeout_sec=None,
+    )
+    ordered_orbits = [sorted(orbit) for orbit in orbits]
+    ordered_orbits.sort(key=lambda orbit: (orbit[0], len(orbit), orbit))
+    orbit_sizes = sorted(len(orbit) for orbit in ordered_orbits)
+    return {
+        "n_orbits": len(ordered_orbits),
+        "orbit_sizes": orbit_sizes,
+        "n_symmetric_species": sum(orbit_sizes),
+        "factorial_redundancy_proxy": math.prod(
+            math.factorial(size) for size in orbit_sizes
+        ),
+        "orbits": ordered_orbits,
+    }
+
+
+def _normalize_symmetry_targets(
+    target_symmetry_orbits: Optional[int],
+    target_symmetry_orbit_sizes: Optional[Sequence[int]],
+) -> tuple[Optional[int], Optional[tuple[int, ...]]]:
+    """Validate and normalize optional exact symmetry constraints."""
+    if target_symmetry_orbits is not None:
+        if isinstance(target_symmetry_orbits, bool):
+            raise ValueError("target_symmetry_orbits must be a non-negative integer")
+        normalized_count = int(target_symmetry_orbits)
+        if normalized_count != target_symmetry_orbits or normalized_count < 0:
+            raise ValueError("target_symmetry_orbits must be a non-negative integer")
+        target_symmetry_orbits = normalized_count
+
+    normalized_sizes: Optional[tuple[int, ...]] = None
+    if target_symmetry_orbit_sizes is not None:
+        if isinstance(target_symmetry_orbit_sizes, (str, bytes)):
+            raise ValueError("target_symmetry_orbit_sizes must be a sequence of integers")
+        sizes: list[int] = []
+        for value in target_symmetry_orbit_sizes:
+            if isinstance(value, bool):
+                raise ValueError("symmetry orbit sizes must be integers of at least 2")
+            size = int(value)
+            if size != value or size < 2:
+                raise ValueError("symmetry orbit sizes must be integers of at least 2")
+            sizes.append(size)
+        normalized_sizes = tuple(sorted(sizes))
+        implied_count = len(normalized_sizes)
+        if (
+            target_symmetry_orbits is not None
+            and target_symmetry_orbits != implied_count
+        ):
+            raise ValueError(
+                "target_symmetry_orbits conflicts with the number of entries in "
+                "target_symmetry_orbit_sizes"
+            )
+        target_symmetry_orbits = implied_count
+
+    return target_symmetry_orbits, normalized_sizes
+
+
 def _pattern_counts(reactions: Iterable[ConcreteReaction]) -> Counter[str]:
     return Counter(
         concrete_reaction_to_reaction(reaction).pattern
@@ -853,6 +964,8 @@ def select_connected_subnetwork(
     canonicalize: bool = True,
     reaction_pattern_ratios: Optional[Sequence[float] | Mapping[str, float]] = None,
     strict_pattern_counts: bool = True,
+    target_symmetry_orbits: Optional[int] = None,
+    target_symmetry_orbit_sizes: Optional[Sequence[int]] = None,
 ) -> SelectedNetwork:
     """Select an exact-size connected subnetwork from candidate reactions.
 
@@ -888,6 +1001,13 @@ def select_connected_subnetwork(
     :param canonicalize: Whether to canonicalize molecule SMILES before
         identity removal, duplicate removal, counting, and selection.
     :type canonicalize: bool
+    :param target_symmetry_orbits: Optional exact number of nontrivial species
+        symmetry orbits in the completed abstract network.
+    :type target_symmetry_orbits: Optional[int]
+    :param target_symmetry_orbit_sizes: Optional exact orbit-size profile. The
+        order is ignored; for example, ``(2, 2)`` requires two pair orbits.
+        An empty sequence requires an asymmetric network.
+    :type target_symmetry_orbit_sizes: Optional[Sequence[int]]
     :return: Exact connected selected network.
     :rtype: SelectedNetwork
     :raises ValueError: If arguments or the mandatory base network are invalid.
@@ -910,6 +1030,12 @@ def select_connected_subnetwork(
         raise ValueError(
             "target_reactions is required when reaction_pattern_ratios is set"
         )
+
+    target_symmetry_orbits, normalized_orbit_sizes = _normalize_symmetry_targets(
+        target_symmetry_orbits,
+        target_symmetry_orbit_sizes,
+    )
+    symmetry_control_enabled = target_symmetry_orbits is not None
 
     pattern_targets = (
         reaction_pattern_target_counts(target_reactions, reaction_pattern_ratios)
@@ -995,6 +1121,7 @@ def select_connected_subnetwork(
 
     max_new_per_edge = max((len(s) for s in species_sets), default=0)
     master_rng = random.Random(random_seed)
+    rejected_symmetry_profiles: Counter[tuple[int, ...]] = Counter()
 
     for attempt in range(attempts):
         rng = random.Random(master_rng.randrange(2**63))
@@ -1055,7 +1182,45 @@ def select_connected_subnetwork(
                         "Internal selection error: the concrete target was met, "
                         "but canonical abstract cleaning changed the final counts"
                     )
-                return network
+
+                symmetry_analysis: Optional[dict[str, Any]] = None
+                if symmetry_control_enabled:
+                    symmetry_analysis = analyse_symmetry_orbits(abstracted)
+                    observed_sizes = tuple(symmetry_analysis["orbit_sizes"])
+                    symmetry_matches = (
+                        symmetry_analysis["n_orbits"] == target_symmetry_orbits
+                    )
+                    if normalized_orbit_sizes is not None:
+                        symmetry_matches = (
+                            symmetry_matches
+                            and observed_sizes == normalized_orbit_sizes
+                        )
+                    if not symmetry_matches:
+                        rejected_symmetry_profiles[observed_sizes] += 1
+                        # With a molecule-only target, internal reactions can
+                        # still change the orbit structure without exceeding
+                        # the molecule count. Keep growing this attempt. An
+                        # exact reaction target has no remaining slots, so a
+                        # new randomized attempt is required.
+                        if target_reactions is not None:
+                            break
+                    else:
+                        network = SelectedNetwork(
+                            reactions=network.reactions,
+                            seed_molecules=network.seed_molecules,
+                            metadata={
+                                **dict(network.metadata),
+                                "target_symmetry_orbits": target_symmetry_orbits,
+                                "target_symmetry_orbit_sizes": (
+                                    list(normalized_orbit_sizes)
+                                    if normalized_orbit_sizes is not None else None
+                                ),
+                                "symmetry_analysis": symmetry_analysis,
+                            },
+                        )
+                        return network
+                else:
+                    return network
 
             if target_reactions is not None and len(selected) >= target_reactions:
                 break
@@ -1187,6 +1352,15 @@ def select_connected_subnetwork(
         "attempts": attempts,
         "growth_mode": growth_mode,
         "reaction_pattern_targets": pattern_targets,
+        "target_symmetry_orbits": target_symmetry_orbits,
+        "target_symmetry_orbit_sizes": (
+            list(normalized_orbit_sizes)
+            if normalized_orbit_sizes is not None else None
+        ),
+        "rejected_symmetry_profiles": {
+            str(list(profile)): count
+            for profile, count in sorted(rejected_symmetry_profiles.items())
+        },
         "base_reaction_pattern_counts": {
             name: int(base_pattern_counts[name]) for name in REACTION_PATTERN_ORDER
         },
@@ -1475,6 +1649,8 @@ def generate_mod_network(
     selection_scope: str = "seeded",
     reaction_pattern_ratios: Optional[Sequence[float] | Mapping[str, float]] = None,
     strict_pattern_counts: bool = True,
+    target_symmetry_orbits: Optional[int] = None,
+    target_symmetry_orbit_sizes: Optional[Sequence[int]] = None,
 ) -> SelectedNetwork | tuple[SelectedNetwork, SelectedNetwork]:
     """Generate a network from seeds and MØD rules.
 
@@ -1552,6 +1728,12 @@ def generate_mod_network(
         to select an arbitrary connected subnetwork from the full cleaned MØD
         derivation graph. It is unused in ``all`` mode.
     :type selection_scope: str
+    :param target_symmetry_orbits: Optional exact number of nontrivial species
+        symmetry orbits in the selected abstract network.
+    :type target_symmetry_orbits: Optional[int]
+    :param target_symmetry_orbit_sizes: Optional exact selected-network
+        orbit-size profile, such as ``(2, 2)``.
+    :type target_symmetry_orbit_sizes: Optional[Sequence[int]]
     :return: A selected network, the full expanded network, or a tuple
         ``(selected_network, full_network)`` according to ``output_mode``.
     :rtype: SelectedNetwork | tuple[SelectedNetwork, SelectedNetwork]
@@ -1583,6 +1765,14 @@ def generate_mod_network(
             "reaction_pattern_ratios controls selected subnetworks only; "
             "use output_mode='selected' or 'both'"
         )
+    if output_mode == "all" and (
+        target_symmetry_orbits is not None
+        or target_symmetry_orbit_sizes is not None
+    ):
+        raise ValueError(
+            "symmetry targets control selected subnetworks only; "
+            "use output_mode='selected' or 'both'"
+        )
 
     if output_mode in {"selected", "both"}:
         if target_molecules is None and target_reactions is None:
@@ -1595,6 +1785,12 @@ def generate_mod_network(
             "target_molecules and target_reactions are not used when "
             "output_mode='all'; omit both targets or use output_mode='both'"
         )
+
+    target_symmetry_orbits, normalized_orbit_sizes = _normalize_symmetry_targets(
+        target_symmetry_orbits,
+        target_symmetry_orbit_sizes,
+    )
+    target_symmetry_orbit_sizes = normalized_orbit_sizes
 
     dg, canonical_seeds, candidates = expand_mod_candidate_dg(
         seed_molecules,
@@ -1675,6 +1871,8 @@ def generate_mod_network(
         canonicalize=False,
         reaction_pattern_ratios=reaction_pattern_ratios,
         strict_pattern_counts=strict_pattern_counts,
+        target_symmetry_orbits=target_symmetry_orbits,
+        target_symmetry_orbit_sizes=target_symmetry_orbit_sizes,
     )
     selected_metadata = {
         **dict(selected.metadata),
@@ -1724,6 +1922,8 @@ def extend_mod_network(
     canonicalize: bool = True,
     reaction_pattern_ratios: Optional[Sequence[float] | Mapping[str, float]] = None,
     strict_pattern_counts: bool = True,
+    target_symmetry_orbits: Optional[int] = None,
+    target_symmetry_orbit_sizes: Optional[Sequence[int]] = None,
 ) -> SelectedNetwork:
     """Extend an existing connected network to exact target counts.
 
@@ -1762,6 +1962,12 @@ def extend_mod_network(
     :param canonicalize: Whether to canonicalize and clean both the original
         and generated reactions before exact target counting.
     :type canonicalize: bool
+    :param target_symmetry_orbits: Optional exact number of nontrivial species
+        symmetry orbits in the extended abstract network.
+    :type target_symmetry_orbits: Optional[int]
+    :param target_symmetry_orbit_sizes: Optional exact extended-network
+        orbit-size profile, such as ``(2, 2)``.
+    :type target_symmetry_orbit_sizes: Optional[Sequence[int]]
     :return: Extended exact connected network.
     :rtype: SelectedNetwork
     :raises ValueError: If targets are below original counts or inputs are invalid.
@@ -1797,6 +2003,12 @@ def extend_mod_network(
     if target_reactions is not None and target_reactions < base.n_reactions:
         raise ValueError("target_reactions cannot be below the original count")
 
+    target_symmetry_orbits, normalized_orbit_sizes = _normalize_symmetry_targets(
+        target_symmetry_orbits,
+        target_symmetry_orbit_sizes,
+    )
+    target_symmetry_orbit_sizes = normalized_orbit_sizes
+
     _, canonical_base_molecules, candidates = expand_mod_candidate_dg(
         base.molecules,
         rules,
@@ -1820,6 +2032,8 @@ def extend_mod_network(
         canonicalize=canonicalize,
         reaction_pattern_ratios=reaction_pattern_ratios,
         strict_pattern_counts=strict_pattern_counts,
+        target_symmetry_orbits=target_symmetry_orbits,
+        target_symmetry_orbit_sizes=target_symmetry_orbit_sizes,
     )
     metadata = {
         **dict(base.metadata),
@@ -2226,6 +2440,8 @@ __all__ = [
     "NetworkTargetError",
     "abstract_reactions",
     "process_reactions",
+    "analyse_reaction_patterns",
+    "analyse_symmetry_orbits",
     "clean_concrete_reactions",
     "canonicalize_with_mod",
     "expand_mod_candidate_dg",

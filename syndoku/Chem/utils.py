@@ -586,6 +586,20 @@ def formula_from_smiles(smiles: str) -> HillFormula:
     return HillFormula.from_smiles(clean_smiles(smiles), sum_comp=True)
 
 
+def clear_chemistry_caches() -> None:
+    """Clear process-global chemistry caches used by benchmarked solves.
+
+    Normal application code benefits from warm caches. A benchmark can call
+    this helper immediately before timing a solve so an earlier configuration
+    does not prime RDKit parsing, canonicalization, mass, or formula results for
+    a later configuration.
+    """
+    mol_from_smiles.cache_clear()
+    canonicalize_smiles.cache_clear()
+    exact_mass.cache_clear()
+    formula_from_smiles.cache_clear()
+
+
 def element_counts_from_smiles(smiles: str) -> Dict[str, int]:
     """
     Convert a SMILES string into normalized element counts.

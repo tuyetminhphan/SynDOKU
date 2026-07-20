@@ -30,6 +30,16 @@ def _legacy_typesgh_rule(rule: str) -> str | SynRule:
     return SynRule(graph, format="typesGH")
 
 
+def clear_template_validation_caches() -> None:
+    """Clear the process-global legacy rule-conversion cache.
+
+    Execution and signature caches already start empty on every new
+    :class:`TemplateValidation` instance. This resets the remaining cache that
+    otherwise persists across benchmark configurations.
+    """
+    _legacy_typesgh_rule.cache_clear()
+
+
 @dataclass(frozen=True)
 class TemplateValidation(Constraint):
     """

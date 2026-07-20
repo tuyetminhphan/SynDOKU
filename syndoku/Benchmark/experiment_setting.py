@@ -3,6 +3,7 @@ import logging
 import gc
 import json
 import math
+import random
 import traceback
 from collections import Counter
 from copy import deepcopy
@@ -13,9 +14,12 @@ import pandas as pd
 
 from syndoku.Benchmark.check_result import assess_solve_result
 from syndoku.Benchmark.load_data import from_json
-from syndoku.Chem.utils import canonicalize_smiles
+from syndoku.Chem.utils import canonicalize_smiles, clear_chemistry_caches
 from syndoku.Constraint.atom_balance import AtomBalance
-from syndoku.Constraint.template_validation import TemplateValidation
+from syndoku.Constraint.template_validation import (
+    TemplateValidation,
+    clear_template_validation_caches,
+)
 from syndoku.Solver.solver_backtrack_disjoint_edited import BacktrackSolver
 from syndoku.Symmetry.base import Orbit
 
@@ -273,6 +277,26 @@ DEFAULT_CONFIGURATIONS = {
             "use_symmetry_lex_leader": True,
         },
     },
+    # A + T + M + F + lex-order symmetry breaking only
+    "B12": {
+        "A": True,
+        "T": True,
+        "M": True,
+        "I/O": False,
+        "C": False,
+        "F": True,
+        "S": True,
+        "solver_kwargs": {
+            "use_mass_pruning": True,
+            "io_pruning": False,
+            "exhaustive_formula_pruning": False,
+            "use_frontier_pruning": True,
+            # Lex leader only: no dynamic SBDS no-goods or SBDD state cache.
+            "use_symmetry_no_good": False,
+            "use_symmetry_dominance": False,
+            "use_symmetry_lex_leader": True,
+        },
+    },
 }
 
 
@@ -284,6 +308,17 @@ CONFIG_COLUMNS = [
     "C",
     "F",
     "S",
+]
+
+
+EXCLUDED_CSV_COLUMNS = [
+    "Study ID",
+    "Code fingerprint",
+    "Config fingerprint",
+    "Data SHA256",
+    "SynKit version",
+    "Cache policy",
+    "Job order",
 ]
 
 
@@ -318,6 +353,7 @@ RESULT_COLUMNS = [
     "Data path",
     "Config.",
     "Benchmark mode",
+    "Random seed",
     "Row type",
     "Run",
     *CONFIG_COLUMNS,
@@ -361,6 +397,35 @@ def normalize_path(path: str | Path) -> str:
     return str(Path(path).expanduser().resolve())
 
 
+def normalize_cache_policy(policy: str) -> str:
+    """Normalize benchmark cache handling."""
+    normalized = str(policy).strip().lower().replace("-", "_")
+    aliases = {"clear": "cold", "isolated": "cold", "warm": "shared"}
+    normalized = aliases.get(normalized, normalized)
+    if normalized not in {"cold", "shared"}:
+        raise ValueError("cache_policy must be 'cold' or 'shared'.")
+    return normalized
+
+
+def normalize_job_order(order: str) -> str:
+    """Normalize benchmark job scheduling."""
+    normalized = str(order).strip().lower().replace("-", "_")
+    aliases = {"blocked": "config_major", "shuffle": "random"}
+    normalized = aliases.get(normalized, normalized)
+    if normalized not in {"interleaved", "random", "config_major"}:
+        raise ValueError(
+            "job_order must be 'interleaved', 'random', or 'config_major'."
+        )
+    return normalized
+
+
+def clear_benchmark_caches() -> None:
+    """Reset known process-global caches before one cold timed solve."""
+    clear_template_validation_caches()
+    clear_chemistry_caches()
+    gc.collect()
+
+
 def infer_network_name(path: str | Path) -> str:
     """
     Infer a network name from the JSON filename.
@@ -378,6 +443,7 @@ def ensure_result_columns(df: pd.DataFrame) -> pd.DataFrame:
     Add missing result columns when loading an older CSV.
     """
     df = df.copy()
+    df = df.drop(columns=EXCLUDED_CSV_COLUMNS, errors="ignore")
 
     # Before benchmark modes were recorded, every run unconditionally enabled
     # solver traces.  Classify those rows as diagnostic so a new performance
@@ -604,6 +670,47 @@ def normalize_networks(
     return networks
 
 
+def order_benchmark_jobs(
+    jobs: Sequence[Mapping[str, Any]],
+    *,
+    job_order: str = "interleaved",
+    random_seed: int = 0,
+) -> list[dict[str, Any]]:
+    """Order jobs reproducibly, preferring one config per repeat block.
+
+    ``interleaved`` groups jobs by network and repetition, then applies a
+    seeded shuffle within each group. This prevents all repetitions of one
+    configuration from occupying the same temporal/cache block.
+    """
+    ordered = [dict(job) for job in jobs]
+    mode = normalize_job_order(job_order)
+    rng = random.Random(int(random_seed))
+
+    if mode == "config_major":
+        return ordered
+    if mode == "random":
+        rng.shuffle(ordered)
+        return ordered
+
+    network_rank: dict[str, int] = {}
+    for job in ordered:
+        name = str(job["network_name"])
+        network_rank.setdefault(name, len(network_rank))
+
+    grouped: dict[tuple[str, int], list[dict[str, Any]]] = {}
+    for job in ordered:
+        key = (str(job["network_name"]), int(job["repetition"]))
+        grouped.setdefault(key, []).append(job)
+
+    result: list[dict[str, Any]] = []
+    keys = sorted(grouped, key=lambda item: (item[1], network_rank[item[0]]))
+    for key in keys:
+        block = grouped[key]
+        rng.shuffle(block)
+        result.extend(block)
+    return result
+
+
 # =============================================================================
 # Trace aggregation
 # =============================================================================
@@ -735,8 +842,11 @@ def run_once(
     repetition: int,
     base_solver_kwargs: Mapping[str, Any] | None = None,
     benchmark_mode: str = "performance",
+    cache_policy: str = "cold",
+    random_seed: int = 0,
 ) -> dict[str, Any]:
     benchmark_mode = normalize_benchmark_mode(benchmark_mode)
+    cache_policy = normalize_cache_policy(cache_policy)
     collect_traces = benchmark_mode == "diagnostic"
 
     problem, ground_truth_canonical = load_problem_and_ground_truth(network_path)
@@ -745,6 +855,12 @@ def run_once(
         config,
         base_solver_kwargs=base_solver_kwargs,
     )
+
+    if cache_policy == "cold":
+        # Clear immediately before the timer starts. Problem parsing and solver
+        # construction remain outside the solve-time measurement, while no
+        # prior configuration can prime process-global chemistry/template data.
+        clear_benchmark_caches()
 
     result = solver.solve(
         problem=problem,
@@ -802,11 +918,12 @@ def run_once(
         "TemplateValidation",
     )
 
-    return {
+    row = {
         "Network": network_name,
         "Data path": normalize_path(network_path),
         "Config.": config_name,
         "Benchmark mode": benchmark_mode,
+        "Random seed": int(random_seed),
         "Row type": "run",
         "Run": repetition,
         "A": bool(config["A"]),
@@ -847,6 +964,7 @@ def run_once(
         "Status": "ok",
         "Error": "",
     }
+    return row
 
 
 def make_failed_row(
@@ -858,12 +976,14 @@ def make_failed_row(
     repetition: int,
     exception: Exception,
     benchmark_mode: str = "performance",
+    random_seed: int = 0,
 ) -> dict[str, Any]:
     row = {
         "Network": network_name,
         "Data path": normalize_path(network_path),
         "Config.": config_name,
         "Benchmark mode": normalize_benchmark_mode(benchmark_mode),
+        "Random seed": int(random_seed),
         "Row type": "run",
         "Run": repetition,
         "A": bool(config["A"]),
@@ -941,9 +1061,10 @@ def matching_existing_runs(
     network_path: str | Path,
     config_name: str,
     benchmark_mode: str = "performance",
+    random_seed: int | None = None,
 ) -> pd.DataFrame:
     """
-    Find existing rows for one exact study.
+    Find existing rows for one benchmark series.
 
     Data path is included in the identity so that two different files with the
     same display name are not accidentally merged.
@@ -961,6 +1082,14 @@ def matching_existing_runs(
         str
     ).str.lower() == normalize_benchmark_mode(benchmark_mode)
 
+    if random_seed is None:
+        seed_match = True
+    else:
+        seed_match = (
+            pd.to_numeric(run_rows_df["Random seed"], errors="coerce")
+            == int(random_seed)
+        )
+
     if "Data path" in run_rows_df.columns:
         stored_paths = run_rows_df["Data path"].fillna("").astype(str)
 
@@ -973,7 +1102,7 @@ def matching_existing_runs(
         path_match = True
 
     return run_rows_df.loc[
-        network_match & config_match & mode_match & path_match
+        network_match & config_match & mode_match & seed_match & path_match
     ].copy()
 
 
@@ -985,6 +1114,7 @@ def completed_run_numbers(
     config_name: str,
     benchmark_mode: str = "performance",
     only_successful: bool = True,
+    random_seed: int | None = None,
 ) -> set[int]:
     """
     Return already completed run numbers for one study.
@@ -995,6 +1125,7 @@ def completed_run_numbers(
         network_path=network_path,
         config_name=config_name,
         benchmark_mode=benchmark_mode,
+        random_seed=random_seed,
     )
 
     if only_successful and "Status" in matched.columns:
@@ -1018,6 +1149,7 @@ def next_run_number(
     network_path: str | Path,
     config_name: str,
     benchmark_mode: str = "performance",
+    random_seed: int | None = None,
 ) -> int:
     matched = matching_existing_runs(
         run_rows_df,
@@ -1025,6 +1157,7 @@ def next_run_number(
         network_path=network_path,
         config_name=config_name,
         benchmark_mode=benchmark_mode,
+        random_seed=random_seed,
     )
 
     numbers = []
@@ -1053,7 +1186,11 @@ def make_summary_rows(
         return pd.DataFrame(columns=run_rows_df.columns)
 
     successful_runs = run_rows_df.loc[
-        run_rows_df["Status"].astype(str).str.lower() == "ok"
+        (run_rows_df["Status"].astype(str).str.lower() == "ok")
+        & (
+            run_rows_df["Benchmark mode"].astype(str).str.lower()
+            == "performance"
+        )
     ].copy()
 
     if successful_runs.empty:
@@ -1070,6 +1207,7 @@ def make_summary_rows(
         "Data path",
         "Config.",
         "Benchmark mode",
+        "Random seed",
         *CONFIG_COLUMNS,
     ]
 
@@ -1243,6 +1381,9 @@ def run_ablation_benchmark(
     output_csv: str | Path = DEFAULT_OUTPUT_CSV,
     base_solver_kwargs: Mapping[str, Any] | None = None,
     benchmark_mode: str = "performance",
+    cache_policy: str = "cold",
+    job_order: str = "interleaved",
+    random_seed: int = 0,
     resume: bool = True,
     retry_failed: bool = True,
 ) -> pd.DataFrame:
@@ -1283,6 +1424,19 @@ def run_ablation_benchmark(
         timings. ``"diagnostic"`` enables traces and populates trace-derived
         columns. The two modes have separate run identities and summaries.
 
+    cache_policy:
+        ``"cold"`` clears known process-global chemistry/template caches just
+        before every timed solve. ``"shared"`` preserves warm caches and should
+        be used only when that steady-state behavior is explicitly desired.
+
+    job_order:
+        ``"interleaved"`` (recommended) runs one seeded, shuffled configuration
+        block per network/repetition. ``"random"`` shuffles every pending job;
+        ``"config_major"`` preserves the legacy B0xN, B1xN, ... ordering.
+
+    random_seed:
+        Seed controlling reproducible interleaved/random job ordering.
+
     resume:
         When True, skip already completed successful run numbers and run only
         the missing repetitions up to `repeats`.
@@ -1302,6 +1456,9 @@ def run_ablation_benchmark(
         raise ValueError("repeats must be positive.")
 
     benchmark_mode = normalize_benchmark_mode(benchmark_mode)
+    cache_policy = normalize_cache_policy(cache_policy)
+    job_order = normalize_job_order(job_order)
+    random_seed = int(random_seed)
 
     networks = normalize_networks(data_paths)
 
@@ -1340,7 +1497,7 @@ def run_ablation_benchmark(
         name for name in selected_configs if name not in existing_config_order
     ]
 
-    planned_jobs: list[tuple[str, str, str, dict[str, Any], int]] = []
+    planned_jobs: list[dict[str, Any]] = []
 
     for network_name, network_path in networks.items():
         for config_name, config in selected_configs.items():
@@ -1352,6 +1509,7 @@ def run_ablation_benchmark(
                     config_name=config_name,
                     benchmark_mode=benchmark_mode,
                     only_successful=retry_failed,
+                    random_seed=random_seed,
                 )
 
                 run_numbers = [
@@ -1367,6 +1525,7 @@ def run_ablation_benchmark(
                     network_path=network_path,
                     config_name=config_name,
                     benchmark_mode=benchmark_mode,
+                    random_seed=random_seed,
                 )
 
                 run_numbers = list(
@@ -1378,14 +1537,20 @@ def run_ablation_benchmark(
 
             for run_number in run_numbers:
                 planned_jobs.append(
-                    (
-                        network_name,
-                        network_path,
-                        config_name,
-                        config,
-                        run_number,
-                    )
+                    {
+                        "network_name": network_name,
+                        "network_path": network_path,
+                        "config_name": config_name,
+                        "config": config,
+                        "repetition": run_number,
+                    }
                 )
+
+    planned_jobs = order_benchmark_jobs(
+        planned_jobs,
+        job_order=job_order,
+        random_seed=random_seed,
+    )
 
     total_jobs = len(planned_jobs)
 
@@ -1408,13 +1573,12 @@ def run_ablation_benchmark(
 
         return final_df
 
-    for job_index, (
-        network_name,
-        network_path,
-        config_name,
-        config,
-        repetition,
-    ) in enumerate(planned_jobs, start=1):
+    for job_index, job in enumerate(planned_jobs, start=1):
+        network_name = str(job["network_name"])
+        network_path = str(job["network_path"])
+        config_name = str(job["config_name"])
+        config = dict(job["config"])
+        repetition = int(job["repetition"])
         print(
             f"[{job_index}/{total_jobs}] "
             f"{network_name} | "
@@ -1432,6 +1596,8 @@ def run_ablation_benchmark(
                 repetition=repetition,
                 base_solver_kwargs=base_solver_kwargs,
                 benchmark_mode=benchmark_mode,
+                cache_policy=cache_policy,
+                random_seed=random_seed,
             )
 
             trace_metrics = ""
@@ -1464,9 +1630,10 @@ def run_ablation_benchmark(
                 repetition=repetition,
                 exception=exception,
                 benchmark_mode=benchmark_mode,
+                random_seed=random_seed,
             )
 
-        # Remove an older row with the same exact study/run number.
+        # Remove an older row with the same run identity.
         # This is useful when retrying a previously failed run.
         if not run_rows_df.empty:
             same_network = run_rows_df["Network"].astype(str) == str(network_name)
@@ -1475,6 +1642,11 @@ def run_ablation_benchmark(
 
             same_mode = (
                 run_rows_df["Benchmark mode"].astype(str).str.lower() == benchmark_mode
+            )
+
+            same_seed = (
+                pd.to_numeric(run_rows_df["Random seed"], errors="coerce")
+                == random_seed
             )
 
             same_run = (
@@ -1492,16 +1664,24 @@ def run_ablation_benchmark(
             )
 
             run_rows_df = run_rows_df.loc[
-                ~(same_network & same_config & same_mode & same_run & same_path)
+                ~(
+                    same_network
+                    & same_config
+                    & same_mode
+                    & same_seed
+                    & same_run
+                    & same_path
+                )
             ].copy()
 
-        run_rows_df = pd.concat(
-            [
-                run_rows_df,
-                pd.DataFrame([row]),
-            ],
-            ignore_index=True,
-        )
+        new_row_df = pd.DataFrame([row])
+        if run_rows_df.empty:
+            run_rows_df = ensure_result_columns(new_row_df)
+        else:
+            run_rows_df = pd.concat(
+                [run_rows_df, new_row_df],
+                ignore_index=True,
+            )
 
         # Recalculate mean/std and save after every completed run.
         checkpoint_df = build_combined_results(
@@ -1535,38 +1715,31 @@ def run_ablation_benchmark(
 
 if __name__ == "__main__":
     logging.disable(logging.INFO)
+
+    output_path = Path(
+        "Results/NOG_ablation/"
+        "ablation_performance_cold_interleaved_seed42_1807.csv"
+    )
+
     results_df = run_ablation_benchmark(
         data_paths={
-            # "NOG-51": "Data/NOG/mod_network_control/network_51.json",
-            # "NOG-60": "Data/NOG/mod_network_control/network_60.json",
+            "NOG-21": "Data/NOG/mod_network_control/network_21.json",
+            "NOG-30": "Data/NOG/mod_network_control/network_30.json",
+            "NOG-42": "Data/NOG/mod_network_control/network_42.json",
+            "NOG-51": "Data/NOG/mod_network_control/network_51.json",
+            "NOG-60": "Data/NOG/mod_network_control/network_60.json",
             "NOG-72": "Data/NOG/mod_network_control/network_72.json",
             "NOG-81": "Data/NOG/mod_network_control/network_81.json",
         },
         configurations=DEFAULT_CONFIGURATIONS,
-        config_names=[
-            # "B0", 
-            # "B1",
-            "B2",  
-            # "B3", 
-            # "B4", 
-            # "B5", 
-            # "B6", 
-            # "B7", 
-            # "B8", 
-            # "B9", 
-            # "B10", 
-            # "B11"
-            ],
-        repeats=1,
-        # Read previous runs from this CSV.
-        # It may be the same path as output_csv.
-        existing_csv="Results/NOG_ablation/ablation_results.csv",
-        # The combined old + new table is saved here.
-        output_csv="Results/NOG_ablation/ablation_results.csv",
-        # Continue missing runs rather than starting again.
+        config_names=["B12"],
+        repeats=6,
+        existing_csv=output_path,
+        output_csv=output_path,
+        benchmark_mode="performance",
+        cache_policy="cold",
+        job_order="interleaved",
+        random_seed=42,
         resume=True,
-        # Retry run numbers whose previous status was "failed".
         retry_failed=True,
-        # Use "diagnostic" only when trace-derived pruning data is needed.
-        benchmark_mode="diagnostic",
     )

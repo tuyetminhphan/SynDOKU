@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from itertools import permutations
-from typing import FrozenSet, List, Mapping, Optional, Tuple
+from typing import Dict, FrozenSet, List, Mapping, Optional, Set, Tuple
 
 from .base import Assignment, Candidate, Letter, Orbit
 
@@ -94,8 +94,35 @@ class SBDSNoGoodStore:
     enabled: bool = True
     max_permutations: int = 24  # e.g. 4! = 24
     nogoods: List[NoGood] = field(default_factory=list)
+    _nogood_index: Set[NoGood] = field(default_factory=set, init=False, repr=False)
+    _by_letter: Dict[Letter, List[NoGood]] = field(
+        default_factory=dict,
+        init=False,
+        repr=False,
+    )
 
-    def violated(self, assigned: Assignment) -> bool:
+    def __post_init__(self) -> None:
+        """Build de-duplication and focus-letter indexes for initial no-goods."""
+        initial = list(self.nogoods)
+        self.nogoods = []
+        for nogood in initial:
+            self._add_nogood(nogood)
+
+    def _add_nogood(self, nogood: NoGood) -> None:
+        """Add one no-good once and index it by every participating letter."""
+        if nogood in self._nogood_index:
+            return
+        self._nogood_index.add(nogood)
+        self.nogoods.append(nogood)
+        for letter, _ in nogood.items:
+            self._by_letter.setdefault(letter, []).append(nogood)
+
+    def violated(
+        self,
+        assigned: Assignment,
+        *,
+        focus_letter: Optional[Letter] = None,
+    ) -> bool:
         """
         Test whether any learned no-good is violated by the current assignment.
 
@@ -109,7 +136,12 @@ class SBDSNoGoodStore:
         """
         if not self.enabled or not self.nogoods:
             return False
-        return any(ng.violated_by(assigned) for ng in self.nogoods)
+        candidates = (
+            self._by_letter.get(focus_letter, ())
+            if focus_letter is not None
+            else self.nogoods
+        )
+        return any(ng.violated_by(assigned) for ng in candidates)
 
     def on_failure(
         self, assigned: Assignment, *, focus_letter: Optional[Letter] = None
@@ -154,13 +186,17 @@ class SBDSNoGoodStore:
 
             letters = tuple(sorted(present))
             values = [assigned[L] for L in letters]
+            context = dict(assigned)
 
             # Common cheap case: 2-letter swap
             if len(letters) == 2:
                 a, b = letters
                 va, vb = values
                 if va != vb:
-                    self.nogoods.append(NoGood.from_mapping({a: vb, b: va}))
+                    symmetric = dict(context)
+                    symmetric[a] = vb
+                    symmetric[b] = va
+                    self._add_nogood(NoGood.from_mapping(symmetric))
                 continue
 
             # Larger orbit: permute values across the same letter set (capped)
@@ -171,5 +207,7 @@ class SBDSNoGoodStore:
             for perm in perms:
                 if list(perm) == values:
                     continue
-                ng_map = {letters[i]: perm[i] for i in range(len(letters))}
-                self.nogoods.append(NoGood.from_mapping(ng_map))
+                ng_map = dict(context)
+                for index, letter in enumerate(letters):
+                    ng_map[letter] = perm[index]
+                self._add_nogood(NoGood.from_mapping(ng_map))

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Callable, Dict, Iterable, List, Mapping, Optional, Tuple
+from typing import Callable, Dict, Iterable, List, Mapping, Optional, Set, Tuple
 
 from .base import Assignment, Candidate, Domains, Letter, Orbit, _default_value_key
 from .orbits import OrbitBucketModel
@@ -58,7 +58,10 @@ class SymmetryBreaking:
     require_equal_init_domains: bool = True
 
     _active_orbits: Tuple[Orbit, ...] = field(default_factory=tuple)
+    _active_by_letter: Dict[Letter, Tuple[Orbit, ...]] = field(default_factory=dict)
+    _symmetry_letters: Set[Letter] = field(default_factory=set)
     last_traces: List[PruningTrace] = field(default_factory=list)
+    last_changed_letters: Set[Letter] = field(default_factory=set)
 
     @classmethod
     def from_orbits(
@@ -120,7 +123,38 @@ class SymmetryBreaking:
             require_equal_init_domains=require_equal_init_domains,
         )
         inst._active_orbits = inst._choose_active_orbits(domains_at_init)
+
+        # A strict orbit-order constraint already selects one representative for
+        # every permutation in a safe (equal-domain) orbit. Running SBDS and
+        # SBDD on those same orbits is redundant and was a substantial cost on
+        # large instances. Keep dynamic methods only for orbits not covered by
+        # the lex leader.
+        covered = {orbit.as_frozenset() for orbit in inst._active_orbits}
+        dynamic_orbits = tuple(
+            orbit for orbit in orb_objs if orbit.as_frozenset() not in covered
+        )
+        inst.sbds.orbits = dynamic_orbits
+        inst.sbds.enabled = bool(sbds_enabled and dynamic_orbits)
+        inst.sbdd.orbits = dynamic_orbits
+        inst.sbdd.enabled = bool(sbdd_enabled and dynamic_orbits)
+        inst._active_by_letter = {
+            letter: tuple(
+                orbit for orbit in inst._active_orbits if letter in orbit.letters
+            )
+            for letter in {
+                item for orbit in inst._active_orbits for item in orbit.letters
+            }
+        }
+        inst._symmetry_letters = {
+            letter
+            for orbit in (*inst._active_orbits, *dynamic_orbits)
+            for letter in orbit.letters
+        }
         return inst
+
+    def affects(self, letter: Optional[Letter]) -> bool:
+        """Return whether assigning ``letter`` can activate symmetry work."""
+        return letter is None or letter in self._symmetry_letters
 
     @staticmethod
     def _snapshot(
@@ -242,6 +276,7 @@ class SymmetryBreaking:
     def _orbit_order_violation(
         self,
         assigned: Assignment,
+        focus_letter: Optional[Letter] = None,
     ) -> Optional[Tuple[Orbit, Letter, Letter]]:
         """
         Return the first orbit-order violation, if any.
@@ -257,7 +292,12 @@ class SymmetryBreaking:
 
         value_key = self.bucket.value_key
 
-        for orb in self._active_orbits:
+        orbits = (
+            self._active_by_letter.get(focus_letter, ())
+            if focus_letter is not None
+            else self._active_orbits
+        )
+        for orb in orbits:
             for i in range(len(orb.letters) - 1):
                 left = orb.letters[i]
                 right = orb.letters[i + 1]
@@ -288,7 +328,7 @@ class SymmetryBreaking:
         depth: Optional[int] = None,
         focus_letter: Optional[Letter] = None,
         trace_preview_limit: int = 10,
-    ) -> None:
+    ) -> Set[Letter]:
         """
         Forward-prune domains using orbit-order implied bounds.
 
@@ -326,12 +366,19 @@ class SymmetryBreaking:
         :rtype: None
         """
         if not self.enforce_orbit_order or not self._active_orbits:
-            return
+            return set()
 
         value_key = self.bucket.value_key
         trace_enabled = bool(traces)
 
-        for orb in self._active_orbits:
+        changed_set: Set[Letter] = set()
+        orbits = (
+            self._active_by_letter.get(focus_letter, ())
+            if focus_letter is not None
+            else self._active_orbits
+        )
+
+        for orb in orbits:
             before = (
                 self._snapshot(domains, orb.letters)
                 if trace_enabled
@@ -366,7 +413,7 @@ class SymmetryBreaking:
                 lo = lower[letter]
                 hi = upper[letter]
 
-                old_values = list(domains.get(letter, []))
+                old_values = domains.get(letter, [])
                 kept: List[Candidate] = []
 
                 for value in old_values:
@@ -386,8 +433,7 @@ class SymmetryBreaking:
                     domains[letter] = kept
                     changed = True
                     changed_letters.append(str(letter))
-                else:
-                    domains[letter] = old_values
+                    changed_set.add(letter)
 
             if changed and trace_enabled:
                 after = self._snapshot(domains, orb.letters)
@@ -411,6 +457,8 @@ class SymmetryBreaking:
                         preview_limit=trace_preview_limit,
                     )
                 )
+
+        return changed_set
 
     def pre_branch(
         self,
@@ -455,12 +503,16 @@ class SymmetryBreaking:
         :rtype: bool
         """
         trace_enabled = bool(traces)
+        self.last_changed_letters.clear()
 
         if trace_enabled:
             self.last_traces = []
 
+        if not self.affects(focus_letter):
+            return True
+
         # SBDS learned no-goods
-        if self.sbds.violated(assigned):
+        if self.sbds.violated(assigned, focus_letter=focus_letter):
             if trace_enabled:
                 self.last_traces.append(
                     PruningTrace(
@@ -483,7 +535,10 @@ class SymmetryBreaking:
             return False
 
         # Orbit-order fast reject
-        violation = self._orbit_order_violation(assigned)
+        violation = self._orbit_order_violation(
+            assigned,
+            focus_letter=focus_letter,
+        )
         if violation is not None:
             orb, left, right = violation
 
@@ -509,17 +564,19 @@ class SymmetryBreaking:
                 )
             return False
 
-        self.forward_prune_orbit_order(
-            domains,
-            assigned,
-            traces=trace_enabled,
-            depth=depth,
-            focus_letter=focus_letter,
-            trace_preview_limit=trace_preview_limit,
+        self.last_changed_letters.update(
+            self.forward_prune_orbit_order(
+                domains,
+                assigned,
+                traces=trace_enabled,
+                depth=depth,
+                focus_letter=focus_letter,
+                trace_preview_limit=trace_preview_limit,
+            )
         )
 
         # SBDD dominance pruning
-        if self.sbdd.should_prune(assigned):
+        if self.sbdd.enabled and self.sbdd.should_prune(assigned):
             if trace_enabled:
                 self.last_traces.append(
                     PruningTrace(
@@ -569,6 +626,13 @@ class SymmetryBreaking:
         :return: ``None``.
         :rtype: None
         """
+        if not self.sbds.enabled:
+            return
+        if focus_letter is not None and not any(
+            focus_letter in orbit.letters for orbit in self.sbds.orbits
+        ):
+            return
+
         before_count = len(self.sbds.nogoods)
         self.sbds.on_failure(assigned, focus_letter=focus_letter)
         after_count = len(self.sbds.nogoods)
@@ -622,8 +686,15 @@ class SymmetryBreaking:
         :return: ``None``.
         :rtype: None
         """
+        if not self.sbdd.enabled:
+            return
+        if focus_letter is not None and not any(
+            focus_letter in orbit.letters for orbit in self.sbdd.orbits
+        ):
+            return
+
         before_count = len(self.sbdd.visited)
-        canonical_key = self._safe_canonical_key(assigned)
+        canonical_key = self._safe_canonical_key(assigned) if traces else None
 
         self.sbdd.mark_done(assigned)
 
