@@ -21,7 +21,7 @@ from typing import (
     Any
 )
 from syndoku.Benchmark.load_data import from_json
-from syndoku.Benchmark.mod_network_control_with_patterns import (
+from syndoku.Benchmark.mod_network_control import (
     analyse_reaction_patterns,
 )
 

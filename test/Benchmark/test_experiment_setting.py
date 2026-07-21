@@ -6,6 +6,7 @@ from syndoku.Benchmark.experiment_setting import (
     DEFAULT_CONFIGURATIONS,
     RESULT_COLUMNS,
     ensure_result_columns,
+    infer_network_size,
     make_summary_rows,
     matching_existing_runs,
     normalize_benchmark_mode,
@@ -71,6 +72,39 @@ class TestBenchmarkModes(unittest.TestCase):
 
         diagnostic_only = rows.loc[rows["Benchmark mode"] == "diagnostic"].copy()
         self.assertTrue(make_summary_rows(diagnostic_only).empty)
+
+    def test_summary_can_group_independent_networks_by_size(self):
+        rows = []
+        for seed, elapsed in zip(range(41, 47), range(1, 7)):
+            row = self._run_row("performance", float(elapsed))
+            row.update(
+                {
+                    "Network": f"network_42_seed{seed}",
+                    "Network size": 42,
+                    "Data path": f"/tmp/network_42_seed{seed}.json",
+                }
+            )
+            rows.append(row)
+
+        summaries = make_summary_rows(
+            ensure_result_columns(pd.DataFrame(rows)),
+            summary_grouping="network_size",
+        )
+
+        self.assertEqual(list(summaries["Row type"]), ["mean", "std"])
+        self.assertEqual(set(summaries["Network"]), {"NOG-42"})
+        self.assertEqual(set(summaries["Network size"]), {42})
+        self.assertAlmostEqual(summaries.iloc[0]["Time (s)"], 3.5)
+        self.assertAlmostEqual(summaries.iloc[1]["Time (s)"], 1.870828693)
+
+    def test_network_size_is_inferred_from_seeded_filename(self):
+        self.assertEqual(
+            infer_network_size(
+                "network_126_seed46",
+                "/tmp/network_126_seed46.json",
+            ),
+            126,
+        )
 
     def test_interleaved_order_is_seeded_and_repeat_blocked(self):
         jobs = [

@@ -360,7 +360,7 @@ class TemplateExecutionCache:
 
     backend: ReactionBackend
     allow_output_permutations: bool
-    max_tuples: int
+    max_tuples: Union[int, None]
     _cache: Dict[Tuple[str, str, Tuple[str, ...]], Set[Tuple[str, ...]]]
     hits: int
     misses: int
@@ -369,9 +369,9 @@ class TemplateExecutionCache:
         self,
         backend: ReactionBackend,
         allow_output_permutations: bool = True,
-        max_tuples: int = 200,
+        max_tuples: Union[int, None] = 200,
     ) -> None:
-        if max_tuples <= 0:
+        if max_tuples is not None and max_tuples <= 0:
             raise ValueError("max_tuples must be positive")
 
         self.backend = backend
@@ -500,7 +500,7 @@ class TemplateExecutionCache:
 
             output |= generated
 
-            if len(output) >= self.max_tuples:
+            if self.max_tuples is not None and len(output) >= self.max_tuples:
                 return set(sorted(output)[: self.max_tuples])
 
         return output
@@ -553,12 +553,15 @@ class TemplateExecutionCache:
                 ):
                     generated.add(tuple(permuted_tuple))
 
-                    if len(generated) >= self.max_tuples:
+                    if (
+                        self.max_tuples is not None
+                        and len(generated) >= self.max_tuples
+                    ):
                         return generated
             else:
                 generated.add(output_tuple)
 
-            if len(generated) >= self.max_tuples:
+            if self.max_tuples is not None and len(generated) >= self.max_tuples:
                 return generated
 
         return generated

@@ -4,6 +4,7 @@ import gc
 import json
 import math
 import random
+import re
 import traceback
 from collections import Counter
 from copy import deepcopy
@@ -38,30 +39,31 @@ DEFAULT_BASE_SOLVER_KWARGS = {
     "max_iters": 1000,
     "max_formula_sums": 1_000_000,
     "split_merge_pruning": False,
-    "template_explicit_h": True,
+    "use_template_propagation": False,
+    "template_explicit_h": False,
     "template_implicit_temp": False,
 }
 
 
 DEFAULT_CONFIGURATIONS = {
-    "B0": {
-        "A": True,
-        "T": True,
-        "M": False,
-        "I/O": False,
-        "C": False,
-        "F": False,
-        "S": False,
-        "solver_kwargs": {
-            "use_mass_pruning": False,
-            "io_pruning": False,
-            "exhaustive_formula_pruning": False,
-            "use_frontier_pruning": False,
-            "use_symmetry_no_good": False,
-            "use_symmetry_dominance": False,
-            "use_symmetry_lex_leader": False,
-        },
-    },
+    # "B0": {
+    #     "A": True,
+    #     "T": True,
+    #     "M": False,
+    #     "I/O": False,
+    #     "C": False,
+    #     "F": False,
+    #     "S": False,
+    #     "solver_kwargs": {
+    #         "use_mass_pruning": False,
+    #         "io_pruning": False,
+    #         "exhaustive_formula_pruning": False,
+    #         "use_frontier_pruning": False,
+    #         "use_symmetry_no_good": False,
+    #         "use_symmetry_dominance": False,
+    #         "use_symmetry_lex_leader": False,
+    #     },
+    # },
     # A + T + M
     "B1": {
         "A": True,
@@ -81,25 +83,25 @@ DEFAULT_CONFIGURATIONS = {
             "use_symmetry_lex_leader": False,
         },
     },
-    # A + T + I/O
-    "B2": {
-        "A": True,
-        "T": True,
-        "M": False,
-        "I/O": True,
-        "C": False,
-        "F": False,
-        "S": False,
-        "solver_kwargs": {
-            "use_mass_pruning": False,
-            "io_pruning": True,
-            "exhaustive_formula_pruning": False,
-            "use_frontier_pruning": False,
-            "use_symmetry_no_good": False,
-            "use_symmetry_dominance": False,
-            "use_symmetry_lex_leader": False,
-        },
-    },
+    # # A + T + I/O
+    # "B2": {
+    #     "A": True,
+    #     "T": True,
+    #     "M": False,
+    #     "I/O": True,
+    #     "C": False,
+    #     "F": False,
+    #     "S": False,
+    #     "solver_kwargs": {
+    #         "use_mass_pruning": False,
+    #         "io_pruning": True,
+    #         "exhaustive_formula_pruning": False,
+    #         "use_frontier_pruning": False,
+    #         "use_symmetry_no_good": False,
+    #         "use_symmetry_dominance": False,
+    #         "use_symmetry_lex_leader": False,
+    #     },
+    # },
     # A + T + C
     "B3": {
         "A": True,
@@ -277,26 +279,6 @@ DEFAULT_CONFIGURATIONS = {
             "use_symmetry_lex_leader": True,
         },
     },
-    # A + T + M + F + lex-order symmetry breaking only
-    "B12": {
-        "A": True,
-        "T": True,
-        "M": True,
-        "I/O": False,
-        "C": False,
-        "F": True,
-        "S": True,
-        "solver_kwargs": {
-            "use_mass_pruning": True,
-            "io_pruning": False,
-            "exhaustive_formula_pruning": False,
-            "use_frontier_pruning": True,
-            # Lex leader only: no dynamic SBDS no-goods or SBDD state cache.
-            "use_symmetry_no_good": False,
-            "use_symmetry_dominance": False,
-            "use_symmetry_lex_leader": True,
-        },
-    },
 }
 
 
@@ -350,6 +332,7 @@ NUMERIC_COLUMNS = [
 
 RESULT_COLUMNS = [
     "Network",
+    "Network size",
     "Data path",
     "Config.",
     "Benchmark mode",
@@ -438,6 +421,48 @@ def infer_network_name(path: str | Path) -> str:
     return Path(path).stem
 
 
+def infer_network_size(
+    network_name: str,
+    path: str | Path | None = None,
+) -> int | str:
+    """Infer ``|X|`` from a network name, filename, or SynDOKU JSON file."""
+    candidates = [str(network_name)]
+    if path is not None:
+        candidates.append(Path(path).stem)
+
+    for candidate in candidates:
+        match = re.search(
+            r"(?:^|[_-])(?:network|nog)[_-]?(\d+)(?:[_-]|$)",
+            candidate,
+            flags=re.IGNORECASE,
+        )
+        if match:
+            return int(match.group(1))
+
+    if path is None:
+        return ""
+
+    json_path = Path(path)
+    if not json_path.exists():
+        return ""
+
+    try:
+        data = json.loads(json_path.read_text(encoding="utf-8"))
+        metadata = data.get("meta", {})
+        if metadata.get("n_molecules") is not None:
+            return int(metadata["n_molecules"])
+
+        examples = data.get("examples", [])
+        if examples:
+            example = examples[0]
+            pool = example.get("spool") or example.get("ground_truth") or {}
+            return len(pool)
+    except (OSError, TypeError, ValueError, json.JSONDecodeError):
+        return ""
+
+    return ""
+
+
 def ensure_result_columns(df: pd.DataFrame) -> pd.DataFrame:
     """
     Add missing result columns when loading an older CSV.
@@ -458,6 +483,21 @@ def ensure_result_columns(df: pd.DataFrame) -> pd.DataFrame:
     for column in RESULT_COLUMNS:
         if column not in df.columns:
             df[column] = ""
+
+    missing_size = pd.to_numeric(df["Network size"], errors="coerce").isna()
+    if missing_size.any():
+        df.loc[missing_size, "Network size"] = df.loc[missing_size].apply(
+            lambda row: infer_network_size(
+                str(row.get("Network", "")),
+                (
+                    None
+                    if pd.isna(row.get("Data path"))
+                    or not str(row.get("Data path", "")).strip()
+                    else str(row.get("Data path"))
+                ),
+            ),
+            axis=1,
+        )
 
     extra_columns = [column for column in df.columns if column not in RESULT_COLUMNS]
 
@@ -920,6 +960,7 @@ def run_once(
 
     row = {
         "Network": network_name,
+        "Network size": infer_network_size(network_name, network_path),
         "Data path": normalize_path(network_path),
         "Config.": config_name,
         "Benchmark mode": benchmark_mode,
@@ -980,6 +1021,7 @@ def make_failed_row(
 ) -> dict[str, Any]:
     row = {
         "Network": network_name,
+        "Network size": infer_network_size(network_name, network_path),
         "Data path": normalize_path(network_path),
         "Config.": config_name,
         "Benchmark mode": normalize_benchmark_mode(benchmark_mode),
@@ -1178,9 +1220,15 @@ def next_run_number(
 
 def make_summary_rows(
     run_rows_df: pd.DataFrame,
+    *,
+    summary_grouping: str = "network",
 ) -> pd.DataFrame:
     """
-    Recalculate mean and sample standard deviation using all successful runs.
+    Recalculate mean and sample standard deviation using successful runs.
+
+    ``network`` summarizes repetitions of each individual input file.
+    ``network_size`` summarizes independent network files having the same
+    ``|X|``; this is the appropriate mode for the seeded NOG experiment.
     """
     if run_rows_df.empty:
         return pd.DataFrame(columns=run_rows_df.columns)
@@ -1202,14 +1250,34 @@ def make_summary_rows(
             errors="coerce",
         )
 
-    grouping_columns = [
-        "Network",
-        "Data path",
-        "Config.",
-        "Benchmark mode",
-        "Random seed",
-        *CONFIG_COLUMNS,
-    ]
+    summary_grouping = str(summary_grouping).strip().lower().replace("-", "_")
+    if summary_grouping not in {"network", "network_size"}:
+        raise ValueError("summary_grouping must be 'network' or 'network_size'.")
+
+    if summary_grouping == "network_size":
+        successful_runs["Network size"] = pd.to_numeric(
+            successful_runs["Network size"],
+            errors="coerce",
+        )
+        successful_runs = successful_runs.loc[
+            successful_runs["Network size"].notna()
+        ].copy()
+        grouping_columns = [
+            "Network size",
+            "Config.",
+            "Benchmark mode",
+            *CONFIG_COLUMNS,
+        ]
+    else:
+        grouping_columns = [
+            "Network",
+            "Network size",
+            "Data path",
+            "Config.",
+            "Benchmark mode",
+            "Random seed",
+            *CONFIG_COLUMNS,
+        ]
 
     mean_rows = (
         successful_runs.groupby(
@@ -1230,6 +1298,14 @@ def make_summary_rows(
         .std(ddof=1)
         .reset_index()
     )
+
+    if summary_grouping == "network_size":
+        for frame in (mean_rows, std_rows):
+            frame["Network"] = frame["Network size"].map(
+                lambda value: f"NOG-{int(value)}"
+            )
+            frame["Data path"] = ""
+            frame["Random seed"] = ""
 
     mean_rows["Row type"] = "mean"
     mean_rows["Run"] = "mean"
@@ -1267,6 +1343,7 @@ def sort_combined_results(
     *,
     network_order: Sequence[str],
     config_order: Sequence[str],
+    summary_grouping: str = "network",
 ) -> pd.DataFrame:
     result = combined_df.copy()
 
@@ -1315,15 +1392,33 @@ def sort_combined_results(
         axis=1,
     )
 
+    result["_network_size_order"] = pd.to_numeric(
+        result["Network size"],
+        errors="coerce",
+    ).fillna(float("inf"))
+
+    summary_grouping = str(summary_grouping).strip().lower().replace("-", "_")
+    if summary_grouping == "network_size":
+        sort_columns = [
+            "_network_size_order",
+            "_config_order",
+            "_mode_order",
+            "_row_type_order",
+            "_network_order",
+            "_run_order",
+        ]
+    else:
+        sort_columns = [
+            "_network_order",
+            "_config_order",
+            "_mode_order",
+            "_row_type_order",
+            "_run_order",
+        ]
+
     result = (
         result.sort_values(
-            [
-                "_network_order",
-                "_config_order",
-                "_mode_order",
-                "_row_type_order",
-                "_run_order",
-            ],
+            sort_columns,
             kind="stable",
         )
         .drop(
@@ -1333,6 +1428,7 @@ def sort_combined_results(
                 "_mode_order",
                 "_row_type_order",
                 "_run_order",
+                "_network_size_order",
             ]
         )
         .reset_index(drop=True)
@@ -1346,10 +1442,14 @@ def build_combined_results(
     *,
     network_order: Sequence[str],
     config_order: Sequence[str],
+    summary_grouping: str = "network",
 ) -> pd.DataFrame:
     run_rows_df = ensure_result_columns(run_rows_df)
 
-    summary_df = make_summary_rows(run_rows_df)
+    summary_df = make_summary_rows(
+        run_rows_df,
+        summary_grouping=summary_grouping,
+    )
 
     combined_df = pd.concat(
         [
@@ -1363,6 +1463,7 @@ def build_combined_results(
         combined_df,
         network_order=network_order,
         config_order=config_order,
+        summary_grouping=summary_grouping,
     )
 
 
@@ -1386,6 +1487,7 @@ def run_ablation_benchmark(
     random_seed: int = 0,
     resume: bool = True,
     retry_failed: bool = True,
+    summary_grouping: str = "network",
 ) -> pd.DataFrame:
     """
     Run benchmark studies and append them to an existing CSV.
@@ -1451,6 +1553,11 @@ def run_ablation_benchmark(
     retry_failed:
         When True, failed run numbers do not count as completed and may be
         attempted again.
+
+    summary_grouping:
+        ``"network"`` calculates summaries over repeated solves of each file.
+        ``"network_size"`` calculates summaries across successful input files
+        with the same molecule count.
     """
     if repeats <= 0:
         raise ValueError("repeats must be positive.")
@@ -1459,6 +1566,9 @@ def run_ablation_benchmark(
     cache_policy = normalize_cache_policy(cache_policy)
     job_order = normalize_job_order(job_order)
     random_seed = int(random_seed)
+    summary_grouping = str(summary_grouping).strip().lower().replace("-", "_")
+    if summary_grouping not in {"network", "network_size"}:
+        raise ValueError("summary_grouping must be 'network' or 'network_size'.")
 
     networks = normalize_networks(data_paths)
 
@@ -1564,6 +1674,7 @@ def run_ablation_benchmark(
             run_rows_df,
             network_order=network_order,
             config_order=config_order,
+            summary_grouping=summary_grouping,
         )
 
         final_df.to_csv(
@@ -1688,6 +1799,7 @@ def run_ablation_benchmark(
             run_rows_df,
             network_order=network_order,
             config_order=config_order,
+            summary_grouping=summary_grouping,
         )
 
         checkpoint_df.to_csv(
@@ -1701,6 +1813,7 @@ def run_ablation_benchmark(
         run_rows_df,
         network_order=network_order,
         config_order=config_order,
+        summary_grouping=summary_grouping,
     )
 
     final_df.to_csv(
@@ -1716,24 +1829,39 @@ def run_ablation_benchmark(
 if __name__ == "__main__":
     logging.disable(logging.INFO)
 
+    network_sizes = (42, 63, 84, 105, 126)
+    # Use six independent nested chains.  Seed 42 is deliberately excluded:
+    # its size-42 network has an additional chemical ambiguity unrelated to
+    # the controlled (2, 2) structural symmetry profile.
+    network_seeds = range(43, 49)
+    seeded_data_dir = Path("Data/NOG/mod_network_control_seeded")
+    network_paths = [
+        seeded_data_dir / f"network_{size}_seed{seed}.json"
+        for size in network_sizes
+        for seed in network_seeds
+    ]
+
     output_path = Path(
         "Results/NOG_ablation/"
-        "ablation_performance_cold_interleaved_seed42_1807.csv"
+        "ablation_seeds_4348_2107.csv"
     )
 
     results_df = run_ablation_benchmark(
-        data_paths={
-            "NOG-21": "Data/NOG/mod_network_control/network_21.json",
-            "NOG-30": "Data/NOG/mod_network_control/network_30.json",
-            "NOG-42": "Data/NOG/mod_network_control/network_42.json",
-            "NOG-51": "Data/NOG/mod_network_control/network_51.json",
-            "NOG-60": "Data/NOG/mod_network_control/network_60.json",
-            "NOG-72": "Data/NOG/mod_network_control/network_72.json",
-            "NOG-81": "Data/NOG/mod_network_control/network_81.json",
-        },
+        data_paths=network_paths,
         configurations=DEFAULT_CONFIGURATIONS,
-        config_names=["B12"],
-        repeats=6,
+        config_names=[
+            "B1",
+            "B3",
+            "B4",
+            "B5",
+            "B6",
+            "B7",
+            "B8",
+            "B9",
+            "B10",
+            "B11",
+        ],
+        repeats=1,
         existing_csv=output_path,
         output_csv=output_path,
         benchmark_mode="performance",
@@ -1742,4 +1870,5 @@ if __name__ == "__main__":
         random_seed=42,
         resume=True,
         retry_failed=True,
+        summary_grouping="network_size",
     )

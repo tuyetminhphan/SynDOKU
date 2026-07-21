@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, Dict, FrozenSet, Iterable, Optional, Set, Tuple
 
@@ -51,7 +52,11 @@ class Problem:
     :type spool: Dict[str, str]
     :param tpool: Template pool or template metadata.
     :type tpool: Dict[str, str]
-    :param symmetry_orbits: Optional symmetry orbits over letters.
+    :param symmetry_orbits: Optional species orbits of the reaction-network
+        automorphism group. An orbit can contain coupled automorphisms: moving
+        one member to another may require simultaneous moves in other orbits.
+        Consumers that need independently applicable transpositions must use
+        :meth:`_detect_pure_swap_orbits` instead.
     :type symmetry_orbits: Tuple[FrozenSet[str], ...]
     :param mass_poset: Optional mass partial order.
     :type mass_poset: Optional[MassPoset]
@@ -85,6 +90,83 @@ class Problem:
     # ------------------------------------------------------------------
 
     @staticmethod
+    def _reaction_multiset_signature(
+        reactions: Iterable[Reaction],
+        *,
+        swap: Optional[Tuple[str, str]] = None,
+    ) -> Counter[Tuple[Tuple[Tuple[str, int], ...], Tuple[Tuple[str, int], ...]]]:
+        """Return a direction- and stoichiometry-aware network signature."""
+        first, second = swap or ("", "")
+
+        def mapped(letter: str) -> str:
+            if swap is None:
+                return letter
+            if letter == first:
+                return second
+            if letter == second:
+                return first
+            return letter
+
+        def side_signature(side: Iterable[Any]) -> Tuple[Tuple[str, int], ...]:
+            counts: Counter[str] = Counter()
+            for term in side:
+                counts[mapped(str(term.letter))] += int(term.coeff)
+            return tuple(sorted(counts.items()))
+
+        return Counter(
+            (side_signature(reaction.lhs), side_signature(reaction.rhs))
+            for reaction in reactions
+        )
+
+    @staticmethod
+    def _independent_symmetry_blocks(
+        rxn_strings: Iterable[str],
+        group_orbits: Iterable[Iterable[str]],
+    ) -> Tuple[FrozenSet[str], ...]:
+        """Split mathematical group orbits into solver-safe symmetry blocks.
+
+        A standard group orbit only says that some automorphism maps one member
+        to another.  It may require simultaneous changes in other orbits.  The
+        solver's orbit ordering, SBDS, and SBDD logic instead require every
+        within-block transposition to be an automorphism while all letters
+        outside the block remain fixed.
+
+        Pure-transposition membership is an equivalence relation.  Connected
+        components of that relation therefore give maximal independently
+        permutable blocks.  Coupled symmetries have no pure-transposition edge
+        and are deliberately omitted.
+        """
+        reactions = tuple(Reaction.parse(str(text)) for text in rxn_strings)
+        baseline = Problem._reaction_multiset_signature(reactions)
+        blocks: Set[FrozenSet[str]] = set()
+
+        for raw_orbit in group_orbits:
+            members = tuple(sorted(set(str(letter) for letter in raw_orbit)))
+            if len(members) < 2:
+                continue
+
+            swap_graph = nx.Graph()
+            swap_graph.add_nodes_from(members)
+            for index, first in enumerate(members):
+                for second in members[index + 1 :]:
+                    swapped = Problem._reaction_multiset_signature(
+                        reactions,
+                        swap=(first, second),
+                    )
+                    if swapped == baseline:
+                        swap_graph.add_edge(first, second)
+
+            for component in nx.connected_components(swap_graph):
+                if len(component) >= 2:
+                    blocks.add(frozenset(component))
+
+        def block_key(block: FrozenSet[str]) -> Tuple[str, int, Tuple[str, ...]]:
+            ordered = tuple(sorted(block))
+            return ordered[0], len(ordered), ordered
+
+        return tuple(sorted(blocks, key=block_key))
+
+    @staticmethod
     def _detect_symmetry_orbits(
         rxn_strings: Iterable[str],
         *,
@@ -98,9 +180,13 @@ class Problem:
         timeout_sec: Optional[float] = None,
     ) -> Tuple[FrozenSet[str], ...]:
         """
-        Detect letter orbits using SynKit CRN automorphism analysis.
+        Detect species orbits of the complete automorphism group.
 
-        Reaction nodes are discarded. Only non-trivial letter orbits are kept.
+        SynKit supplies mathematical automorphism-group orbits. Unlike the
+        pure-swap helper below, this method retains coupled automorphisms: a
+        returned orbit may require simultaneous changes to other species in
+        order to preserve the network. Reaction direction and stoichiometry
+        are included; reaction-rule labels are optional.
 
         :param rxn_strings: Reaction strings.
         :type rxn_strings: Iterable[str]
@@ -120,9 +206,10 @@ class Problem:
         :type max_depth: Optional[int]
         :param timeout_sec: Optional timeout.
         :type timeout_sec: Optional[float]
-        :return: Tuple of non-trivial letter orbits.
+        :return: Tuple of non-trivial automorphism-group species orbits.
         :rtype: Tuple[FrozenSet[str], ...]
         """
+        reaction_strings = tuple(str(reaction) for reaction in rxn_strings)
         letters_set = set(str(letter) for letter in letters)
 
         try:
@@ -131,7 +218,7 @@ class Problem:
                 from synkit.CRN.Structure import SynCRN
                 from synkit.CRN.Symmetry import CRNCanonicalizer
 
-                syncrn = SynCRN.from_reaction_strings(list(rxn_strings))
+                syncrn = SynCRN.from_reaction_strings(list(reaction_strings))
                 canonicalizer = CRNCanonicalizer(
                     syncrn,
                     include_rule=include_rule,
@@ -178,7 +265,7 @@ class Problem:
             )
             return tuple()
 
-        orbits_set: Set[FrozenSet[str]] = set()
+        group_orbits: Set[FrozenSet[str]] = set()
 
         for orbit in raw_orbits:
             try:
@@ -191,13 +278,48 @@ class Problem:
                 continue
 
             if len(orbit_letters) >= 2:
-                orbits_set.add(frozenset(orbit_letters))
+                group_orbits.add(frozenset(orbit_letters))
 
-        def _key(orbit: FrozenSet[str]) -> Tuple[str, int, Tuple[str, ...]]:
-            sorted_orbit = tuple(sorted(orbit))
-            return sorted_orbit[0], len(sorted_orbit), sorted_orbit
+        def orbit_key(orbit: FrozenSet[str]) -> Tuple[str, int, Tuple[str, ...]]:
+            ordered = tuple(sorted(orbit))
+            return ordered[0], len(ordered), ordered
 
-        return tuple(sorted(orbits_set, key=_key))
+        return tuple(sorted(group_orbits, key=orbit_key))
+
+    @staticmethod
+    def _detect_pure_swap_orbits(
+        rxn_strings: Iterable[str],
+        *,
+        letters: Iterable[str],
+        include_rule: bool = False,
+        node_attr_keys: Tuple[str, ...] = ("kind",),
+        edge_attr_keys: Iterable[str] = ("role", "stoich"),
+        integer_ids: bool = False,
+        include_stoich: bool = True,
+        max_depth: Optional[int] = None,
+        timeout_sec: Optional[float] = None,
+    ) -> Tuple[FrozenSet[str], ...]:
+        """Detect solver-safe blocks formed by independently valid swaps.
+
+        This intentionally filters full automorphism-group orbits to
+        components whose pairwise transpositions preserve the full network
+        while every other letter remains fixed. It is appropriate for
+        consumers, such as network-generation targets, that specifically mean
+        pure swaps.
+        """
+        reaction_strings = tuple(str(reaction) for reaction in rxn_strings)
+        group_orbits = Problem._detect_symmetry_orbits(
+            reaction_strings,
+            letters=letters,
+            include_rule=include_rule,
+            node_attr_keys=node_attr_keys,
+            edge_attr_keys=edge_attr_keys,
+            integer_ids=integer_ids,
+            include_stoich=include_stoich,
+            max_depth=max_depth,
+            timeout_sec=timeout_sec,
+        )
+        return Problem._independent_symmetry_blocks(reaction_strings, group_orbits)
 
     # ------------------------------------------------------------------
     # Construction
@@ -241,7 +363,8 @@ class Problem:
         :type fpool: Optional[Iterable[str]]
         :param tpool: Optional template pool or metadata.
         :type tpool: Optional[Dict[str, str]]
-        :param detect_symmetry: Whether to detect symmetry orbits.
+        :param detect_symmetry: Whether to detect full automorphism-group
+            symmetry orbits, including coupled automorphisms.
         :type detect_symmetry: bool
         :param reaction_pattern_order: Optional reaction ordering.
             ``"ascending"`` gives one-to-one, one-to-many, many-to-many;

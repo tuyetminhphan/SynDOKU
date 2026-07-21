@@ -7,6 +7,7 @@ from syndoku.Benchmark.mod_network_control import (
     analyse_symmetry_orbits,
     select_connected_subnetwork,
 )
+from syndoku.Opt.problem import Problem
 
 
 class TestSymmetryOrbitControl(unittest.TestCase):
@@ -26,6 +27,31 @@ class TestSymmetryOrbitControl(unittest.TestCase):
             ConcreteReaction(("N",), ("O",)),
         )
 
+    @staticmethod
+    def _coupled_orbit_candidates():
+        # Abstract topology: A>>B, C>>D, B>>E, D>>E. The only non-identity
+        # automorphism swaps A/C and B/D simultaneously. Neither pair is an
+        # independently valid swap and must not be exposed to the solver.
+        return (
+            ConcreteReaction(("C",), ("N",)),
+            ConcreteReaction(("O",), ("S",)),
+            ConcreteReaction(("N",), ("P",)),
+            ConcreteReaction(("S",), ("P",)),
+        )
+
+    @staticmethod
+    def _independent_orbit_candidates():
+        # The two input pairs can be swapped separately while the rest of the
+        # network remains fixed.
+        return (
+            ConcreteReaction(("C",), ("P",)),
+            ConcreteReaction(("N",), ("P",)),
+            ConcreteReaction(("O",), ("S",)),
+            ConcreteReaction(("F",), ("S",)),
+            ConcreteReaction(("P",), ("Cl",)),
+            ConcreteReaction(("S",), ("Cl",)),
+        )
+
     def test_symmetry_analysis_reports_orbit_profile(self):
         symmetric = SelectedNetwork(self._symmetric_candidates())
         asymmetric = SelectedNetwork(self._asymmetric_candidates())
@@ -39,6 +65,52 @@ class TestSymmetryOrbitControl(unittest.TestCase):
         self.assertEqual(symmetric_analysis["factorial_redundancy_proxy"], 2)
         self.assertEqual(asymmetric_analysis["n_orbits"], 0)
         self.assertEqual(asymmetric_analysis["orbit_sizes"], [])
+
+    def test_coupled_group_orbits_are_not_solver_symmetry_blocks(self):
+        analysis = analyse_symmetry_orbits(
+            SelectedNetwork(self._coupled_orbit_candidates())
+        )
+
+        self.assertEqual(analysis["semantics"], "independently_permutable_blocks")
+        self.assertEqual(analysis["n_orbits"], 0)
+        self.assertEqual(analysis["orbit_sizes"], [])
+        self.assertEqual(analysis["independent_permutation_count"], 1)
+
+    def test_problem_keeps_coupled_group_orbits(self):
+        reactions = ("A>>B", "C>>D", "B>>E", "D>>E")
+
+        orbits = Problem._detect_symmetry_orbits(
+            reactions,
+            letters=("A", "B", "C", "D", "E"),
+        )
+
+        self.assertEqual(
+            orbits,
+            (frozenset({"A", "C"}), frozenset({"B", "D"})),
+        )
+
+    def test_two_independent_pairs_are_reported_as_two_blocks(self):
+        analysis = analyse_symmetry_orbits(
+            SelectedNetwork(self._independent_orbit_candidates())
+        )
+
+        self.assertEqual(analysis["orbit_sizes"], [2, 2])
+        self.assertEqual(analysis["independent_permutation_count"], 4)
+
+    def test_symmetry_control_rejects_coupled_pair_profile(self):
+        with self.assertRaisesRegex(
+            NetworkTargetError,
+            "rejected_symmetry_profiles",
+        ):
+            select_connected_subnetwork(
+                self._coupled_orbit_candidates(),
+                target_molecules=5,
+                target_reactions=4,
+                growth_mode="connected",
+                attempts=2,
+                canonicalize=False,
+                target_symmetry_orbit_sizes=(2, 2),
+            )
 
     def test_exact_orbit_size_profile_is_accepted_and_recorded(self):
         selected = select_connected_subnetwork(

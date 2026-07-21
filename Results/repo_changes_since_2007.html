@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SynDOKU repository changes since 9c56213</title>
+  <style>
+    :root {
+      --bg:#f5f7fb; --panel:#fff; --ink:#172033; --muted:#637087;
+      --line:#dce3ee; --blue:#3157d5; --blue-soft:#eaf0ff;
+      --green:#147a4c; --green-soft:#e8f7ef; --amber:#986000;
+      --amber-soft:#fff3d9; --red:#b42318; --red-soft:#ffebe8;
+      --shadow:0 12px 32px rgba(30,48,87,.08);
+    }
+    @media (prefers-color-scheme:dark) {
+      :root { --bg:#0d111a; --panel:#151b27; --ink:#edf2ff; --muted:#aeb8cd;
+        --line:#2a3447; --blue:#9badff; --blue-soft:#222d52;
+        --green:#70dda8; --green-soft:#173c2d; --amber:#f3bc65;
+        --amber-soft:#493515; --red:#ff8c84; --red-soft:#4a211f; --shadow:none; }
+    }
+    *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);
+      font:15px/1.6 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+    main{width:min(1160px,calc(100% - 32px));margin:40px auto 70px}
+    header,section{background:var(--panel);border:1px solid var(--line);border-radius:16px;
+      box-shadow:var(--shadow)} header{padding:34px} section{padding:27px;margin-top:20px}
+    h1,h2,h3{line-height:1.2;margin-top:0} h1{font-size:clamp(28px,5vw,43px);margin-bottom:8px}
+    h2{font-size:23px;margin-bottom:16px} h3{font-size:17px;margin:22px 0 8px}
+    p{margin:8px 0 14px} a{color:var(--blue)} code{font-family:ui-monospace,SFMono-Regular,
+      Menlo,monospace;background:var(--blue-soft);padding:2px 6px;border-radius:6px}
+    ul{padding-left:22px} li+li{margin-top:6px}.subtitle{color:var(--muted);font-size:17px}
+    .meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}.pill{border:1px solid var(--line);
+      color:var(--muted);padding:5px 10px;border-radius:999px;font-size:13px}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:13px;margin-top:22px}
+    .metric{border:1px solid var(--line);border-radius:12px;padding:17px;background:var(--blue-soft)}
+    .metric strong{display:block;font-size:27px;line-height:1.1}.metric span{color:var(--muted);font-size:13px}
+    .callout{padding:15px 17px;border-left:4px solid var(--blue);border-radius:8px;background:var(--blue-soft)}
+    .good{border-color:var(--green);background:var(--green-soft)}
+    .warn{border-color:var(--amber);background:var(--amber-soft)}
+    .danger{border-color:var(--red);background:var(--red-soft)}
+    .table-wrap{overflow-x:auto} table{width:100%;border-collapse:collapse;min-width:760px}
+    th,td{padding:11px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+    th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+    td.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+    .tag{font-size:12px;font-weight:700;padding:3px 7px;border-radius:999px;white-space:nowrap}
+    .tag.code{color:var(--blue);background:var(--blue-soft)}.tag.data{color:var(--green);background:var(--green-soft)}
+    .tag.review{color:var(--amber);background:var(--amber-soft)}
+    footer{text-align:center;color:var(--muted);font-size:13px;margin-top:26px}
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>SynDOKU repository change report</h1>
+    <p class="subtitle">Code, experiments, datasets, and working-tree artifacts changed since baseline commit <code>9c56213</code>.</p>
+    <div class="meta">
+      <span class="pill">Branch: dev</span><span class="pill">Baseline: 9c56213 · 2026-07-17</span>
+      <span class="pill">Current HEAD: f951c28 · 2026-07-20</span><span class="pill">Report date: 2026-07-20</span>
+    </div>
+    <div class="grid">
+      <div class="metric"><strong>25</strong><span>tracked paths differ from baseline</span></div>
+      <div class="metric"><strong>+8,098</strong><span>tracked lines added</span></div>
+      <div class="metric"><strong>−7,463</strong><span>tracked lines removed</span></div>
+      <div class="metric"><strong>83</strong><span>unit tests passing</span></div>
+      <div class="metric"><strong>39.85 s</strong><span>optimized NOG-126 runtime</span></div>
+    </div>
+  </header>
+
+  <section>
+    <h2>Executive summary</h2>
+    <p>The repository now has a reproducible ablation workflow, improved symmetry breaking, a lex-only B12 configuration, symmetry-orbit-controlled MØD network selection, and closed-domain template propagation for the backtracking solver.</p>
+    <div class="callout good"><strong>Largest measured improvement:</strong> the slow <code>network_126.json</code> case fell from approximately one hour to <strong>39.85 seconds</strong>, while retaining one solution. The optimized search visits 161 recursive states and 326 branches.</div>
+    <p>This report covers the complete diff from <code>9c56213</code> through current HEAD plus the present uncommitted working tree. It inventories user-owned data changes too; inclusion does not imply those files were created by one particular editing session.</p>
+  </section>
+
+  <section>
+    <h2>Solver and template propagation</h2>
+    <ul>
+      <li><code>BacktrackSolver</code> can propagate template support as soon as a reaction LHS is fully assigned, instead of waiting until the entire reaction is assigned.</li>
+      <li>Generated outputs intersect the closed candidate domains; multi-output dependencies are retained as tuple constraints.</li>
+      <li>Template calls and propagated reaction inputs are cached across deeper recursion.</li>
+      <li>Closed-domain support is not truncated at 200 tuples, avoiding unsound deletion of a valid candidate.</li>
+      <li>A composite backend unions explicit-H and implicit-template results when exact validation accepts both modes.</li>
+      <li><code>use_io_selector_bonus</code> is explicit. When unspecified it follows <code>io_pruning</code>, so <code>io_pruning=False</code> now produces plain MRV without a hidden IO tie-break.</li>
+      <li>The benchmark defaults enable <code>use_template_propagation=True</code> and retain <code>use_weighted_degree=False</code>.</li>
+    </ul>
+    <div class="table-wrap"><table>
+      <thead><tr><th>NOG-126 measurement</th><th class="num">Time</th><th class="num">Solutions</th><th class="num">Nodes</th><th class="num">Branches</th></tr></thead>
+      <tbody>
+        <tr><td>Original slow behavior, reported</td><td class="num">≈1 hour</td><td class="num">1</td><td class="num">—</td><td class="num">—</td></tr>
+        <tr><td>Final B12/plain-MRV template propagation</td><td class="num"><strong>39.85 s</strong></td><td class="num">1</td><td class="num">161</td><td class="num">326</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section>
+    <h2>Symmetry breaking and B12</h2>
+    <ul>
+      <li>Orbit membership is indexed so branch operations touch only relevant symmetry structures.</li>
+      <li>Lex-leader ordering uses stable value keys and reports precise changed domains.</li>
+      <li>SBDS no-goods are deduplicated, letter-indexed, and retain failure context.</li>
+      <li>SBDD canonicalization includes both the assigned subset and assigned values.</li>
+      <li>B12 enables lex-order symmetry breaking only; dynamic SBDS no-goods and SBDD dominance state are disabled.</li>
+      <li>On the seven recorded NOG instances, B10 and B12 produced identical solution counts, node counts, branch counts, pruner calls, and reaction visits; runtime differences were measurement noise.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Benchmark workflow</h2>
+    <ul>
+      <li>Seeded <code>interleaved</code>, global <code>random</code>, and legacy <code>config_major</code> job ordering.</li>
+      <li>Separate performance and diagnostic modes; performance summaries exclude diagnostic rows.</li>
+      <li>Cold/shared cache behavior and cache-clearing helpers for chemistry and template conversion.</li>
+      <li>Checkpointed CSV writing, resume matching, run/summary rows, and seeded reproducibility.</li>
+      <li>The CSV schema no longer records Study ID, code/config fingerprints, data SHA-256, SynKit version, cache policy, or job order. Random seed remains.</li>
+      <li>The <code>__main__</code> entry point is configured for a B12 ablation run.</li>
+    </ul>
+    <p>The recorded performance file contains 681 CSV lines: <a href="NOG_ablation/ablation_performance_cold_interleaved_seed42_1807.csv">ablation_performance_cold_interleaved_seed42_1807.csv</a>.</p>
+  </section>
+
+  <section>
+    <h2>Controlled network generation</h2>
+    <ul>
+      <li>Completed selected networks can be filtered by exact nontrivial orbit count using <code>target_symmetry_orbits</code>.</li>
+      <li>Exact profiles such as <code>target_symmetry_orbit_sizes=(2, 2)</code> are supported; an empty profile requires no nontrivial orbit.</li>
+      <li>Orbit detection matches solver semantics: directed reactions and stoichiometry are respected, rule labels are ignored.</li>
+      <li>Accepted profiles, orbit members, symmetric-species count, and factorial redundancy proxy are recorded in metadata.</li>
+      <li>Molecule-only selection may add internal reactions to reach a requested symmetry profile without increasing molecule count.</li>
+      <li>Rejected profiles are summarized in target-failure diagnostics.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Changed implementation and test files</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Area</th><th>File</th><th>Summary</th></tr></thead>
+      <tbody>
+        <tr><td><span class="tag code">Benchmark</span></td><td><a href="../syndoku/Benchmark/experiment_setting.py">experiment_setting.py</a></td><td>Ablation scheduling, modes, B12, CSV schema, cache handling, entry point, and template-propagation default.</td></tr>
+        <tr><td><span class="tag code">Generator</span></td><td><a href="../syndoku/Benchmark/mod_network_control.py">mod_network_control.py</a></td><td>Symmetry analysis and exact orbit-count/profile controls across selection, generation, and extension.</td></tr>
+        <tr><td><span class="tag code">Solver</span></td><td><a href="../syndoku/Solver/solver_backtrack_disjoint_edited.py">solver_backtrack_disjoint_edited.py</a></td><td>Symmetry hot-path updates, closed-domain template propagation, tuple support, caching, and selector controls.</td></tr>
+        <tr><td><span class="tag code">Templates</span></td><td><a href="../syndoku/TempConstraint/applicability.py">applicability.py</a> · <a href="../syndoku/TempConstraint/backend.py">backend.py</a></td><td>Unbounded closed-domain support and composite reaction backend.</td></tr>
+        <tr><td><span class="tag code">Symmetry</span></td><td><a href="../syndoku/Symmetry/symmetry_breaking.py">symmetry_breaking.py</a> · <a href="../syndoku/Symmetry/nogood.py">nogood.py</a> · <a href="../syndoku/Symmetry/dominance.py">dominance.py</a></td><td>Focused orbit operations, contextual indexed no-goods, and stronger canonical state keys.</td></tr>
+        <tr><td><span class="tag code">Caches</span></td><td><a href="../syndoku/Chem/utils.py">Chem/utils.py</a> · <a href="../syndoku/Constraint/template_validation.py">template_validation.py</a></td><td>Public cache-reset helpers used by cold benchmarking.</td></tr>
+        <tr><td><span class="tag code">Tests</span></td><td><a href="../test/Benchmark/test_experiment_setting.py">test_experiment_setting.py</a> · <a href="../test/Benchmark/test_mod_network_control.py">test_mod_network_control.py</a> · <a href="../test/Opt/test_solver_backtrack.py">test_solver_backtrack.py</a></td><td>Regression coverage for scheduling/schema/B12, orbit controls, template propagation, composite backends, and IO selector behavior.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section>
+    <h2>Datasets, results, and notebook</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Status</th><th>Path or group</th><th>Notes</th></tr></thead>
+      <tbody>
+        <tr><td><span class="tag data">Added</span></td><td><a href="../Data/NOG/mod_network_control_new/">Data/NOG/mod_network_control_new/</a></td><td>Tracked networks at 42, 63, 84, 105, and 126 molecules; an additional untracked <code>network_126_new.json</code> is present.</td></tr>
+        <tr><td><span class="tag data">Added</span></td><td><a href="../benchmark_new.ipynb">benchmark_new.ipynb</a></td><td>216 KiB working notebook for controlled network generation and solver experiments.</td></tr>
+        <tr><td><span class="tag data">Results</span></td><td><a href="NOG_ablation/">Results/NOG_ablation/</a></td><td>New 681-line performance CSV; previous <code>ablation_results.csv</code> renamed to <code>ablation_results_1707.csv</code>.</td></tr>
+        <tr><td><span class="tag review">Untracked</span></td><td>Data/kegg_M00001/M00001_graphormer_abs*.json</td><td>Three Graphormer-derived JSON artifacts totaling about 108 KiB.</td></tr>
+        <tr><td><span class="tag review">Deleted</span></td><td>Data/kegg_M00001/M00001.json, M00001.kegg, M00001_kegg_abs.json</td><td>Three tracked KEGG files are deleted relative to the baseline, including the 6,982-line source file.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section>
+    <h2>Validation and pre-commit review</h2>
+    <div class="callout good"><strong>Validation:</strong> Python compilation passed, <code>git diff --check</code> passed, and all 83 discovered unit tests passed.</div>
+    <h3>Items to review before committing</h3>
+    <ul>
+      <li><span class="tag review">Remove</span> The LibreOffice lock file <code>.~lock.ablation_performance_cold_interleaved_seed42_1807.csv#</code> should normally not be committed.</li>
+      <li><span class="tag review">Confirm</span> Verify that deletion of the three tracked KEGG files is intentional.</li>
+      <li><span class="tag review">Decide</span> Choose whether <code>network_126_new.json</code> and the three Graphormer JSON files belong in version control.</li>
+      <li><span class="tag review">Notebook</span> Review notebook outputs and metadata before committing the 216 KiB notebook.</li>
+      <li><span class="tag review">Results</span> Large generated CSVs are useful research artifacts but may be better stored or versioned under an explicit project policy.</li>
+    </ul>
+  </section>
+
+  <footer>Generated from the SynDOKU workspace on 2026-07-20 · baseline 9c56213 · current HEAD f951c28</footer>
+</main>
+</body>
+</html>

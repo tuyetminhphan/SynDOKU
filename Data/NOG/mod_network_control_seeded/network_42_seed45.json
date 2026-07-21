@@ -1,0 +1,217 @@
+{
+  "meta": {
+    "name": "NOG-42-seed45",
+    "version": 1,
+    "canonicalize_smiles": true,
+    "n_molecules": 42,
+    "n_reactions": 42,
+    "random_seed": 45,
+    "parent_size": null,
+    "target_molecules": 42,
+    "target_reactions": 42,
+    "reaction_pattern_ratios": [
+      1,
+      1,
+      1
+    ],
+    "strict_pattern_counts": false,
+    "reaction_pattern_analysis": {
+      "n_reactions": 42,
+      "counts": {
+        "one_to_one": 14,
+        "one_to_many": 14,
+        "many_to_many": 14
+      },
+      "fractions": {
+        "one_to_one": 0.3333333333333333,
+        "one_to_many": 0.3333333333333333,
+        "many_to_many": 0.3333333333333333
+      },
+      "normalized_ratio": {
+        "one_to_one": 1.0,
+        "one_to_many": 1.0,
+        "many_to_many": 1.0
+      },
+      "distinct_arity_counts": {
+        "1-to-1": 14,
+        "2-to-1": 14,
+        "2-to-2": 14
+      },
+      "stoichiometric_arity_counts": {
+        "1-to-1": 10,
+        "2-to-1": 18,
+        "2-to-2": 14
+      }
+    },
+    "target_symmetry_orbit_sizes": [
+      2,
+      2
+    ],
+    "symmetry_orbit_analysis": {
+      "semantics": "independently_permutable_blocks",
+      "n_orbits": 2,
+      "orbit_sizes": [
+        2,
+        2
+      ],
+      "n_symmetric_species": 4,
+      "independent_permutation_count": 4,
+      "factorial_redundancy_proxy": 4,
+      "orbits": [
+        [
+          "D",
+          "E"
+        ],
+        [
+          "H",
+          "O"
+        ]
+      ]
+    }
+  },
+  "examples": [
+    {
+      "spool": [
+        "O=C(CO)C(O)C(O)C(O)CO",
+        "O=CC(O)C(O)C(O)C(O)CO",
+        "O=CCOP(=O)(O)O",
+        "O=C(CO)C(O)(C(O)COP(=O)(O)O)C(O)C(O)CO",
+        "O=C(C(O)C(O)COP(=O)(O)O)C(O)C(O)C(O)CO",
+        "O=C(CO)C(O)COP(=O)(O)O",
+        "O=CC(O)C(O)CO",
+        "O=C(CO)C(O)(COP(=O)(O)O)C(O)COP(=O)(O)O",
+        "O=CC(O)(C(O)CO)C(O)C(O)C(O)CO",
+        "O=C(CO)C(O)CO",
+        "O=C(CO)C(O)(COP(=O)(O)O)C(O)C(O)C(O)CO",
+        "O=CC(O)(C(O)CO)C(O)COP(=O)(O)O",
+        "O=CC(O)C(O)COP(=O)(O)O",
+        "O=C(CO)C(O)C(O)C(O)COP(=O)(O)O",
+        "O=C(C(O)COP(=O)(O)O)C(O)C(O)COP(=O)(O)O",
+        "O=CC(O)(COP(=O)(O)O)C(O)C(O)COP(=O)(O)O",
+        "O=C(CO)C(O)C(O)(COP(=O)(O)O)C(O)C(O)COP(=O)(O)O",
+        "O=CC(O)COP(=O)(O)O",
+        "O=CC(O)CO",
+        "O=C(CO)C(O)C(O)C(O)C(O)COP(=O)(O)O",
+        "O=C(CO)C(O)C(O)CO",
+        "O=C(CO)C(O)C(O)COP(=O)(O)O",
+        "O=C(CO)COP(=O)(O)O",
+        "O=C(CO)C(O)(C(O)COP(=O)(O)O)C(O)C(O)COP(=O)(O)O",
+        "O=CC(O)C(O)C(O)COP(=O)(O)O",
+        "O=C(COP(=O)(O)O)C(O)C(O)COP(=O)(O)O",
+        "O=CC(O)C(O)C(O)CO",
+        "O=CC(O)(C(O)C(O)CO)C(O)C(O)COP(=O)(O)O",
+        "C=O",
+        "O=CCO",
+        "O=C(CO)CO",
+        "O=C(COP(=O)(O)O)C(O)C(O)C(O)C(O)CO",
+        "O=CC(O)(C(O)COP(=O)(O)O)C(O)C(O)C(O)COP(=O)(O)O",
+        "O=C(CO)C(O)C(O)C(O)C(O)CO",
+        "O=CC(O)(C(O)COP(=O)(O)O)C(O)C(O)C(O)CO",
+        "O=CC(O)(CO)C(O)C(O)CO",
+        "O=C(CO)C(O)(CO)COP(=O)(O)O",
+        "O=C(CO)C(O)C(O)C(O)C(O)C(O)CO",
+        "O=C(CO)C(O)(COP(=O)(O)O)C(O)C(O)COP(=O)(O)O",
+        "O=C(CO)C(O)C(O)C(O)C(O)C(O)COP(=O)(O)O",
+        "O=CC(O)C(O)C(O)C(O)C(O)COP(=O)(O)O",
+        "O=CC(O)(COP(=O)(O)O)C(O)COP(=O)(O)O"
+      ],
+      "reactions": [
+        "A>>B",
+        "A+C>>D",
+        "A+C>>E",
+        "A+C>>F+G",
+        "F+C>>H",
+        "G+G>>I",
+        "G>>J",
+        "F+G>>K",
+        "G+C>>L",
+        "M>>F",
+        "A+M>>N+G",
+        "F+C>>O",
+        "N+P>>Q+M",
+        "R+R>>P",
+        "A+R>>N+S",
+        "A+M>>T+S",
+        "U+P>>Q+S",
+        "A+R>>V+G",
+        "R>>W",
+        "N+C>>X",
+        "T+M>>N+Y",
+        "W+C>>Z",
+        "AA>>U",
+        "AA+R>>AB",
+        "AC+A>>J+S",
+        "U+S>>A+AD",
+        "S>>AE",
+        "W+G>>AF",
+        "M+M>>AG",
+        "T+AA>>AH+Y",
+        "G+M>>AI",
+        "S+S>>AJ",
+        "AC+F>>AK",
+        "AH+AA>>AL+G",
+        "V>>Y",
+        "F+R>>AM",
+        "AN+AA>>AL+Y",
+        "T>>AO",
+        "V+G>>AH+C",
+        "W>>R",
+        "R+C>>AP",
+        "F>>M"
+      ],
+      "tpool": {
+        "AL": "[C:4]([H:5])([OH:6])[C:8]=[O:9].[CH:1]=[O:2]>>[CH:1]([O:2][H:5])[C:4]([OH:6])[C:8]=[O:9]",
+        "AlKe": "[CH:1](=[O:2])[C:4]([H:5])[O:6][H:7]>>[CH:1]([O:2][H:7])([C:4]=[O:6])[H:5]",
+        "KeAl": "[CH:1]([O:2][H:7])([C:4]=[O:6])[H:5]>>[CH:1](=[O:2])[C:4]([H:5])[O:6][H:7]",
+        "PHL": "[C:1][O:2][P:3](=[O:4])([OH:5])[OH:9].[OH:7][H:8]>>[C:1][O:2][H:8].[P:3](=[O:4])([OH:5])([OH:7])[OH:9]",
+        "PK": "[CH:1]([O:3][H:4])[C:5](=[O:6])[CH:7][OH:9].[P:11]([O:12][H:13])(=[O:14])([OH:15])[OH:17]>>[CH:1]=[O:3].[H:4][CH:7][C:5](=[O:6])[O:12][P:11](=[O:14])([OH:15])[OH:17].[OH:9][H:13]",
+        "TAL": "[CH2:4]([OH:5])[C:9](=[O:10])[CH:11]([OH:13])[CH:15][O:17][H:18].[CH:1]=[O:2]>>[CH:15]=[O:17].[CH:1]([O:2][H:18])[CH:11]([C:9]([CH2:4][OH:5])=[O:10])[OH:13]",
+        "TKL": "[CH2:4]([OH:5])[C:9](=[O:10])[CH:11][O:13][H:14].[CH:1]=[O:2]>>[CH:11]=[O:13].[CH:1]([O:2][H:14])[C:9]([CH2:4][OH:5])=[O:10]"
+      },
+      "ground_truth": {
+        "A": "O=C(CO)C(O)C(O)C(O)CO",
+        "B": "O=CC(O)C(O)C(O)C(O)CO",
+        "C": "O=CCOP(=O)(O)O",
+        "D": "O=C(CO)C(O)(C(O)COP(=O)(O)O)C(O)C(O)CO",
+        "E": "O=C(C(O)C(O)COP(=O)(O)O)C(O)C(O)C(O)CO",
+        "F": "O=C(CO)C(O)COP(=O)(O)O",
+        "G": "O=CC(O)C(O)CO",
+        "H": "O=C(CO)C(O)(COP(=O)(O)O)C(O)COP(=O)(O)O",
+        "I": "O=CC(O)(C(O)CO)C(O)C(O)C(O)CO",
+        "J": "O=C(CO)C(O)CO",
+        "K": "O=C(CO)C(O)(COP(=O)(O)O)C(O)C(O)C(O)CO",
+        "L": "O=CC(O)(C(O)CO)C(O)COP(=O)(O)O",
+        "M": "O=CC(O)C(O)COP(=O)(O)O",
+        "N": "O=C(CO)C(O)C(O)C(O)COP(=O)(O)O",
+        "O": "O=C(C(O)COP(=O)(O)O)C(O)C(O)COP(=O)(O)O",
+        "P": "O=CC(O)(COP(=O)(O)O)C(O)C(O)COP(=O)(O)O",
+        "Q": "O=C(CO)C(O)C(O)(COP(=O)(O)O)C(O)C(O)COP(=O)(O)O",
+        "R": "O=CC(O)COP(=O)(O)O",
+        "S": "O=CC(O)CO",
+        "T": "O=C(CO)C(O)C(O)C(O)C(O)COP(=O)(O)O",
+        "U": "O=C(CO)C(O)C(O)CO",
+        "V": "O=C(CO)C(O)C(O)COP(=O)(O)O",
+        "W": "O=C(CO)COP(=O)(O)O",
+        "X": "O=C(CO)C(O)(C(O)COP(=O)(O)O)C(O)C(O)COP(=O)(O)O",
+        "Y": "O=CC(O)C(O)C(O)COP(=O)(O)O",
+        "Z": "O=C(COP(=O)(O)O)C(O)C(O)COP(=O)(O)O",
+        "AA": "O=CC(O)C(O)C(O)CO",
+        "AB": "O=CC(O)(C(O)C(O)CO)C(O)C(O)COP(=O)(O)O",
+        "AC": "C=O",
+        "AD": "O=CCO",
+        "AE": "O=C(CO)CO",
+        "AF": "O=C(COP(=O)(O)O)C(O)C(O)C(O)C(O)CO",
+        "AG": "O=CC(O)(C(O)COP(=O)(O)O)C(O)C(O)C(O)COP(=O)(O)O",
+        "AH": "O=C(CO)C(O)C(O)C(O)C(O)CO",
+        "AI": "O=CC(O)(C(O)COP(=O)(O)O)C(O)C(O)C(O)CO",
+        "AJ": "O=CC(O)(CO)C(O)C(O)CO",
+        "AK": "O=C(CO)C(O)(CO)COP(=O)(O)O",
+        "AL": "O=C(CO)C(O)C(O)C(O)C(O)C(O)CO",
+        "AM": "O=C(CO)C(O)(COP(=O)(O)O)C(O)C(O)COP(=O)(O)O",
+        "AN": "O=C(CO)C(O)C(O)C(O)C(O)C(O)COP(=O)(O)O",
+        "AO": "O=CC(O)C(O)C(O)C(O)C(O)COP(=O)(O)O",
+        "AP": "O=CC(O)(COP(=O)(O)O)C(O)COP(=O)(O)O"
+      }
+    }
+  ]
+}

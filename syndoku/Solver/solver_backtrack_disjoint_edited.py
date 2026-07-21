@@ -17,7 +17,11 @@ from ..TempConstraint.applicability import (
     TemplateUseIndex,
     rxn2temp,
 )
-from ..TempConstraint.backend import ReactionBackend
+from ..TempConstraint.backend import (
+    CompositeReactionBackend,
+    ReactionBackend,
+    SynReactorBackend,
+)
 from ..Constraint.base import Constraint
 from ..Domain.tuple_constraint import TupleConstraint
 from ..Symmetry import SymmetryBreaking
@@ -60,6 +64,7 @@ class BacktrackSolver:
         constraints: Sequence[Constraint],
         use_range_pruning: bool = True,
         use_weighted_degree: bool = True,
+        use_io_selector_bonus: Optional[bool] = None,
         use_mass_pruning: bool = True,
         mass_decimals: int = 5,
         io_pruning: bool = True,
@@ -77,9 +82,10 @@ class BacktrackSolver:
         decompose_cache: bool = True,
         allow_unknown: bool = False,
         rule_backend: Optional[ReactionBackend] = None,
+        use_template_propagation: bool = False,
         unknown_token: Optional[str] = None,
-        allow_generated: bool = True,
-        allow_rule_gaps: bool = True,
+        allow_generated: bool = False,
+        allow_rule_gaps: bool = False,
         stop_when_frontier_exhausted: bool = True,
         rule_relaxed: bool = True,
         invert_template: bool = True,
@@ -99,6 +105,10 @@ class BacktrackSolver:
         :param use_weighted_degree: Whether to use dom/wdeg as the primary score.
             If False, plain MRV domain size is used instead.
         :type use_weighted_degree: bool
+        :param use_io_selector_bonus: Whether conservation-law IO groups break
+            MRV ties. If ``None``, this follows ``io_pruning`` so disabling IO
+            pruning also disables the previously hidden selector influence.
+        :type use_io_selector_bonus: Optional[bool]
         :param use_mass_pruning: Whether to enable mass propagation in
             :class:`DomainPruner`.
         :type use_mass_pruning: bool
@@ -141,6 +151,11 @@ class BacktrackSolver:
             complete-side rule propagation. Required when unknown mode is used
             with a non-empty template pool.
         :type rule_backend: Optional[ReactionBackend]
+        :param use_template_propagation: Whether normal closed-domain solving
+            should execute a fully assigned reaction LHS immediately and
+            intersect generated products with RHS domains. This is independent
+            of unknown-mode generation.
+        :type use_template_propagation: bool
         :param unknown_token: Token used for unresolved species. Defaults to
             ``problem.unknown_token`` or ``"__UNKNOWN__"``.
         :type unknown_token: Optional[str]
@@ -184,6 +199,11 @@ class BacktrackSolver:
         self.mass_decimals: int = int(mass_decimals)
 
         self.io_pruning: bool = bool(io_pruning)
+        self.use_io_selector_bonus: bool = (
+            self.io_pruning
+            if use_io_selector_bonus is None
+            else bool(use_io_selector_bonus)
+        )
         self.split_merge_pruning: bool = bool(split_merge_pruning)
         self.exhaustive_formula_pruning: bool = bool(exhaustive_formula_pruning)
         self.max_formula_sums: int = int(max_formula_sums)
@@ -205,6 +225,7 @@ class BacktrackSolver:
         # full-assignment solver path below is intentionally unchanged.
         self.allow_unknown: bool = bool(allow_unknown)
         self.rule_backend: Optional[ReactionBackend] = rule_backend
+        self.use_template_propagation: bool = bool(use_template_propagation)
         self.unknown_token: Optional[str] = unknown_token
         self.allow_generated: bool = bool(allow_generated)
         self.allow_rule_gaps: bool = bool(allow_rule_gaps)
@@ -235,6 +256,31 @@ class BacktrackSolver:
         self.global_cons: List[Constraint] = [
             c for c in self.constraints if c not in self.unary_cons
         ]
+
+    def _template_propagation_backend(self) -> ReactionBackend:
+        """Return a backend consistent with exact template-validation options."""
+        if self.rule_backend is not None:
+            return self.rule_backend
+
+        explicit_h = self.template_explicit_h
+        implicit_temp = self.template_implicit_temp
+
+        if explicit_h is None and implicit_temp is None:
+            return CompositeReactionBackend(
+                (
+                    SynReactorBackend(explicit_h=True, implicit_temp=False),
+                    SynReactorBackend(explicit_h=False, implicit_temp=True),
+                )
+            )
+
+        if explicit_h is None:
+            explicit_h = not bool(implicit_temp)
+        if implicit_temp is None:
+            implicit_temp = not bool(explicit_h)
+        return SynReactorBackend(
+            explicit_h=bool(explicit_h),
+            implicit_temp=bool(implicit_temp),
+        )
 
     # ------------------------------------------------------------------
     # Trace compatibility helpers
@@ -1057,7 +1103,10 @@ class BacktrackSolver:
 
             dom_obj = Domain({letter: tuple(domains[letter]) for letter in letters})
             selector = LetterSelector(
-                problem, dom_obj, use_weighted_degree=use_weighted_degree
+                problem,
+                dom_obj,
+                use_io_bonus=self.use_io_selector_bonus,
+                use_weighted_degree=use_weighted_degree,
             )
 
             return selector.next_letter(unassigned)
@@ -1215,23 +1264,54 @@ class BacktrackSolver:
         rule_support: Dict[str, Set[str]] = defaultdict(set)
         generated_by: Dict[str, Set[str]] = defaultdict(set)
         rule_gaps: Set[Tuple[str, str, Tuple[str, ...]]] = set()
+        propagated_rule_inputs: Set[Tuple[str, str, Tuple[str, ...]]] = set()
 
         template_use_index: Optional[TemplateUseIndex] = None
         template_cache: Optional[TemplateExecutionCache] = None
+        has_template_constraint = any(
+            "temp" in str(getattr(c, "name", "")).lower()
+            for c in self.global_cons
+        )
+        closed_template_propagation = bool(
+            not unknown_mode
+            and self.use_template_propagation
+            and problem.tpool
+            and has_template_constraint
+        )
+        template_propagation_enabled = bool(
+            unknown_mode or closed_template_propagation
+        )
 
-        if unknown_mode and problem.tpool and self.rule_backend is not None:
+        if template_propagation_enabled and problem.tpool:
+            propagation_backend = (
+                self.rule_backend
+                if unknown_mode
+                else self._template_propagation_backend()
+            )
+            if propagation_backend is None:
+                raise ValueError(
+                    "template propagation requires a reaction backend"
+                )
             template_use_index = TemplateUseIndex(
                 problem.reactions,
                 problem.tpool,
                 relaxed=self.rule_relaxed,
-                invert_template=self.invert_template,
-                map_backwards=self.map_backwards,
+                invert_template=(self.invert_template if unknown_mode else False),
+                map_backwards=(self.map_backwards if unknown_mode else False),
             )
             template_cache = TemplateExecutionCache(
-                self.rule_backend,
+                propagation_backend,
                 allow_output_permutations=self.allow_output_permutations,
-                max_tuples=self.max_generated_tuples_per_application,
+                # Closed-domain pruning must not truncate generated support:
+                # omitting one valid output could remove the true candidate.
+                max_tuples=(
+                    self.max_generated_tuples_per_application
+                    if unknown_mode else None
+                ),
             )
+
+        permit_rule_gaps = bool(unknown_mode and self.allow_rule_gaps)
+        permit_generated_values = bool(unknown_mode and self.allow_generated)
 
         def side_letters(rxn: Reaction, side: str) -> Tuple[str, ...]:
             terms = rxn.lhs if side == "lhs" else rxn.rhs
@@ -1387,7 +1467,7 @@ class BacktrackSolver:
                     old_values = list(domains.get(letter, []))
                     expanded = list(old_values)
 
-                    if self.allow_generated:
+                    if permit_generated_values:
                         seen = set(expanded)
 
                         for value in sorted(projection):
@@ -1420,7 +1500,7 @@ class BacktrackSolver:
             current = list(domains.get(letter, []))
             expanded = list(current)
 
-            if self.allow_generated:
+            if permit_generated_values:
                 seen = set(expanded)
 
                 for value in sorted(supported):
@@ -1475,7 +1555,11 @@ class BacktrackSolver:
             input_values = tuple(assigned[letter] for letter in input_letters)
             app_key = (rxn.rxn_str, input_side, input_values)
 
-            if app_key in applied or app_key in rule_gaps:
+            if (
+                app_key in applied
+                or app_key in rule_gaps
+                or app_key in propagated_rule_inputs
+            ):
                 return True, False, set()
 
             applied.add(app_key)
@@ -1487,7 +1571,7 @@ class BacktrackSolver:
                 ):
                     return True, False, set()
 
-                if self.allow_rule_gaps:
+                if permit_rule_gaps:
                     record_rule_gap(
                         rxn,
                         input_side,
@@ -1531,7 +1615,7 @@ class BacktrackSolver:
                 )
             }
 
-            if not self.allow_generated:
+            if not permit_generated_values:
                 allowed = {
                     output_tuple
                     for output_tuple in allowed
@@ -1539,7 +1623,7 @@ class BacktrackSolver:
                 }
 
             if not allowed:
-                if self.allow_rule_gaps:
+                if permit_rule_gaps:
                     record_rule_gap(
                         rxn,
                         input_side,
@@ -1566,7 +1650,7 @@ class BacktrackSolver:
                 actual = tuple(assigned[letter] for letter in output_letters)
 
                 if actual not in allowed:
-                    if self.allow_rule_gaps:
+                    if permit_rule_gaps:
                         record_rule_gap(
                             rxn,
                             input_side,
@@ -1587,6 +1671,7 @@ class BacktrackSolver:
                     return False, False, set()
 
                 rule_support[rxn.rxn_str].update(support_labels)
+                propagated_rule_inputs.add(app_key)
                 stats["rule_propagation_events"] += 1
                 append_rule_trace(
                     "rule_validate",
@@ -1656,6 +1741,7 @@ class BacktrackSolver:
                     changed = True
 
             rule_support[rxn.rxn_str].update(support_labels)
+            propagated_rule_inputs.add(app_key)
 
             for output_tuple in allowed:
                 for out_letter, out_value in zip(output_letters, output_tuple):
@@ -1680,8 +1766,9 @@ class BacktrackSolver:
             )
             return True, changed, affected
 
-        def propagate_unknown_rules() -> Tuple[bool, Set[str]]:
-            if not unknown_mode:
+        def propagate_template_rules() -> Tuple[bool, Set[str]]:
+            """Propagate complete-side rule support in unknown or closed mode."""
+            if not template_propagation_enabled:
                 return True, set()
 
             changed = True
@@ -1701,7 +1788,8 @@ class BacktrackSolver:
                     affected_total.update(tuple_affected)
 
                 for rxn in problem.reactions:
-                    for input_side in ("lhs", "rhs"):
+                    input_sides = ("lhs", "rhs") if unknown_mode else ("lhs",)
+                    for input_side in input_sides:
                         ok, rule_changed, rule_affected = generate_for_complete_side(
                             rxn,
                             input_side,
@@ -1981,12 +2069,14 @@ class BacktrackSolver:
                     {key: set(value) for key, value in generated_by.items()},
                 )
                 orig_rule_gaps = set(rule_gaps)
+                orig_propagated_rule_inputs = set(propagated_rule_inputs)
 
                 def restore_branch_state() -> None:
                     nonlocal tuple_constraints
                     nonlocal rule_support
                     nonlocal generated_by
                     nonlocal rule_gaps
+                    nonlocal propagated_rule_inputs
 
                     for other in letters:
                         domains[other] = orig_domains[other]
@@ -2009,6 +2099,7 @@ class BacktrackSolver:
                         {key: set(value) for key, value in orig_generated_by.items()},
                     )
                     rule_gaps = set(orig_rule_gaps)
+                    propagated_rule_inputs = set(orig_propagated_rule_inputs)
 
                 affected_letters: Set[str] = {letter}
 
@@ -2172,8 +2263,8 @@ class BacktrackSolver:
                         focus_letter=letter,
                     )
 
-                if unknown_mode:
-                    ok_rules, rule_affected = propagate_unknown_rules()
+                if template_propagation_enabled:
+                    ok_rules, rule_affected = propagate_template_rules()
 
                     if not ok_rules:
                         stats["rule_generation_failures"] += 1
@@ -2341,6 +2432,8 @@ class BacktrackSolver:
             "solution_count": len(solutions),
             "frontier_pruning": self.use_frontier_pruning,
             "allow_unknown": unknown_mode,
+            "template_propagation": closed_template_propagation,
+            "io_selector_bonus": self.use_io_selector_bonus,
             "stats": stats,
         }
 
@@ -2363,12 +2456,12 @@ class BacktrackSolver:
                 for reaction, side, values in sorted(rule_gaps)
             ]
 
-            if template_cache is not None:
-                info["template_cache"] = {
-                    "size": template_cache.size,
-                    "hits": template_cache.hits,
-                    "misses": template_cache.misses,
-                }
+        if template_cache is not None:
+            info["template_cache"] = {
+                "size": template_cache.size,
+                "hits": template_cache.hits,
+                "misses": template_cache.misses,
+            }
 
         if self.symmetry is not None:
             info["orbits_count"] = len(self.symmetry.bucket.orbits)

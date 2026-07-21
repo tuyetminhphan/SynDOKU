@@ -30,11 +30,13 @@ def _default_value_key(v: Candidate) -> Tuple:
 @dataclass(frozen=True)
 class Orbit:
     """
-    Symmetry orbit over letters, stored in canonical sorted order.
+    Independently permutable symmetry block, stored in canonical sorted order.
 
-    An orbit represents a set of letters that are equivalent under a symmetry
-    of the problem (e.g., swapping two letters does not change constraints).
-    Storing the orbit as a sorted tuple ensures a canonical, deterministic form.
+    Every permutation within a block must preserve the problem while fixing all
+    letters outside that block. This is stronger than membership in the same
+    mathematical automorphism-group orbit, where mapping two letters may require
+    simultaneous changes elsewhere. Storing the block as a sorted tuple ensures
+    a canonical, deterministic form.
 
     :param letters: Letters belonging to the orbit in canonical sorted order.
     :type letters: Tuple[Letter, ...]

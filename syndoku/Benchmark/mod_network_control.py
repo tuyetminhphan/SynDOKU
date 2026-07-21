@@ -838,16 +838,21 @@ def analyse_symmetry_orbits(
     *,
     canonicalize: bool = True,
 ) -> dict[str, Any]:
-    """Analyze nontrivial species-symmetry orbits using solver semantics.
+    """Analyze independently permutable species blocks using solver semantics.
 
     Concrete selected networks are abstracted before analysis. Orbit detection
-    then uses the same :class:`Problem` helper and options as normal SynDOKU
-    problem construction: reaction direction and stoichiometry are respected,
-    while reaction-rule labels are not included.
+    then uses :class:`Problem`'s pure-swap helper rather than its full
+    group-orbit detector. Reaction direction and stoichiometry are respected,
+    while reaction-rule labels are not included. Every transposition within a
+    reported block preserves the full abstract reaction multiset without
+    changing letters outside that block. Coupled mathematical group orbits are
+    not reported here.
 
-    ``factorial_redundancy_proxy`` is the product of the orbit-size
-    factorials. It is useful for comparing orbit profiles, but is not claimed
-    to be the exact automorphism-group order for every network.
+    ``independent_permutation_count`` is the order of the direct product of the
+    reported symmetric groups. The full network automorphism group may still
+    contain additional coupled automorphisms, so the legacy
+    ``factorial_redundancy_proxy`` key is retained as an alias rather than a
+    claim about the complete group order.
 
     :param source: Concrete selected network or already abstracted network.
     :type source: SelectedNetwork | AbstractedNetwork
@@ -873,7 +878,7 @@ def analyse_symmetry_orbits(
             f"{type(source).__name__}"
         )
 
-    orbits = Problem._detect_symmetry_orbits(
+    orbits = Problem._detect_pure_swap_orbits(
         abstracted.reactions,
         letters=abstracted.ground_truth.keys(),
         include_rule=False,
@@ -887,13 +892,16 @@ def analyse_symmetry_orbits(
     ordered_orbits = [sorted(orbit) for orbit in orbits]
     ordered_orbits.sort(key=lambda orbit: (orbit[0], len(orbit), orbit))
     orbit_sizes = sorted(len(orbit) for orbit in ordered_orbits)
+    independent_permutation_count = math.prod(
+        math.factorial(size) for size in orbit_sizes
+    )
     return {
+        "semantics": "independently_permutable_blocks",
         "n_orbits": len(ordered_orbits),
         "orbit_sizes": orbit_sizes,
         "n_symmetric_species": sum(orbit_sizes),
-        "factorial_redundancy_proxy": math.prod(
-            math.factorial(size) for size in orbit_sizes
-        ),
+        "independent_permutation_count": independent_permutation_count,
+        "factorial_redundancy_proxy": independent_permutation_count,
         "orbits": ordered_orbits,
     }
 
@@ -1001,11 +1009,14 @@ def select_connected_subnetwork(
     :param canonicalize: Whether to canonicalize molecule SMILES before
         identity removal, duplicate removal, counting, and selection.
     :type canonicalize: bool
-    :param target_symmetry_orbits: Optional exact number of nontrivial species
-        symmetry orbits in the completed abstract network.
+    :param target_symmetry_orbits: Optional exact number of independently
+        permutable species blocks in the completed abstract network.
     :type target_symmetry_orbits: Optional[int]
-    :param target_symmetry_orbit_sizes: Optional exact orbit-size profile. The
-        order is ignored; for example, ``(2, 2)`` requires two pair orbits.
+    :param target_symmetry_orbit_sizes: Optional exact independent-block size
+        profile. Every transposition inside a selected block must preserve the
+        complete network while fixing all outside species. The
+        order is ignored; for example, ``(2, 2)`` requires two independent
+        pair blocks.
         An empty sequence requires an asymmetric network.
     :type target_symmetry_orbit_sizes: Optional[Sequence[int]]
     :return: Exact connected selected network.
@@ -1728,11 +1739,11 @@ def generate_mod_network(
         to select an arbitrary connected subnetwork from the full cleaned MØD
         derivation graph. It is unused in ``all`` mode.
     :type selection_scope: str
-    :param target_symmetry_orbits: Optional exact number of nontrivial species
-        symmetry orbits in the selected abstract network.
+    :param target_symmetry_orbits: Optional exact number of independently
+        permutable species blocks in the selected abstract network.
     :type target_symmetry_orbits: Optional[int]
     :param target_symmetry_orbit_sizes: Optional exact selected-network
-        orbit-size profile, such as ``(2, 2)``.
+        independent-block size profile, such as ``(2, 2)``.
     :type target_symmetry_orbit_sizes: Optional[Sequence[int]]
     :return: A selected network, the full expanded network, or a tuple
         ``(selected_network, full_network)`` according to ``output_mode``.
@@ -1962,11 +1973,11 @@ def extend_mod_network(
     :param canonicalize: Whether to canonicalize and clean both the original
         and generated reactions before exact target counting.
     :type canonicalize: bool
-    :param target_symmetry_orbits: Optional exact number of nontrivial species
-        symmetry orbits in the extended abstract network.
+    :param target_symmetry_orbits: Optional exact number of independently
+        permutable species blocks in the extended abstract network.
     :type target_symmetry_orbits: Optional[int]
     :param target_symmetry_orbit_sizes: Optional exact extended-network
-        orbit-size profile, such as ``(2, 2)``.
+        independent-block size profile, such as ``(2, 2)``.
     :type target_symmetry_orbit_sizes: Optional[Sequence[int]]
     :return: Extended exact connected network.
     :rtype: SelectedNetwork

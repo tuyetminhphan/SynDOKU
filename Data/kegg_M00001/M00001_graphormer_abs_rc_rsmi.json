@@ -1,0 +1,185 @@
+{
+  "meta": {
+    "name": "Data/kegg_M00001/M00001_graphormer_abs_rc_rsmi.json",
+    "version": 1,
+    "canonicalize_smiles": true,
+    "reaction_pattern_order": "ascending",
+    "tpool_representation": "reaction_center_rsmi_typesGH",
+    "clustering": {
+      "library": "syntemp",
+      "version": "1.0.3",
+      "algorithm": "syntemp.SynRule.rc_cluster.RCCluster",
+      "node_labels": [
+        "element",
+        "charge"
+      ],
+      "edge_attribute": "order",
+      "charge_change_nodes": true,
+      "representative": "first source reaction in class",
+      "source_tpool": "Data/kegg_M00001/M00001_graphormer_abs.json",
+      "source_template_count": 15,
+      "class_count": 11,
+      "classes": {
+        "class:0": {
+          "original_id": "M00001:R00200",
+          "member_ids": [
+            "M00001:R00200"
+          ]
+        },
+        "class:1": {
+          "original_id": "M00001:R00658",
+          "member_ids": [
+            "M00001:R00658"
+          ]
+        },
+        "class:2": {
+          "original_id": "M00001:R00756",
+          "member_ids": [
+            "M00001:R00756"
+          ]
+        },
+        "class:3": {
+          "original_id": "M00001:R01015",
+          "member_ids": [
+            "M00001:R01015"
+          ]
+        },
+        "class:4": {
+          "original_id": "M00001:R01061",
+          "member_ids": [
+            "M00001:R01061",
+            "M00001:R01063"
+          ]
+        },
+        "class:5": {
+          "original_id": "M00001:R01068",
+          "member_ids": [
+            "M00001:R01068"
+          ]
+        },
+        "class:6": {
+          "original_id": "M00001:R01512",
+          "member_ids": [
+            "M00001:R01512",
+            "M00001:R01786",
+            "M00001:R05805",
+            "M00001:R09085"
+          ]
+        },
+        "class:7": {
+          "original_id": "M00001:R01518",
+          "member_ids": [
+            "M00001:R01518"
+          ]
+        },
+        "class:8": {
+          "original_id": "M00001:R02189",
+          "member_ids": [
+            "M00001:R02189"
+          ]
+        },
+        "class:9": {
+          "original_id": "M00001:R07159",
+          "member_ids": [
+            "M00001:R07159"
+          ]
+        },
+        "class:10": {
+          "original_id": "M00001:R13199",
+          "member_ids": [
+            "M00001:R13199"
+          ]
+        }
+      }
+    },
+    "its_format": "typesGH"
+  },
+  "examples": [
+    {
+      "spool": [
+        "Nc1ncnc2c1ncn2[C@@H]1O[C@H](COP(=O)(O)OP(=O)(O)O)[C@@H](O)[C@H]1O",
+        "C=C(OP(=O)(O)O)C(=O)O",
+        "Nc1ncnc2c1ncn2[C@@H]1O[C@H](COP(=O)(O)OP(=O)(O)OP(=O)(O)O)[C@@H](O)[C@H]1O",
+        "CC(=O)C(=O)O",
+        "O=C(O)[C@@H](CO)OP(=O)(O)O",
+        "O",
+        "O=P(O)(O)OC[C@H]1OC(O)(CO)[C@@H](O)[C@@H]1O",
+        "O=P(O)(O)OC[C@H]1OC(O)(COP(=O)(O)O)[C@@H](O)[C@@H]1O",
+        "O=C(CO)COP(=O)(O)O",
+        "O=C[C@H](O)COP(=O)(O)O",
+        "O=P(O)(O)O",
+        "NC(=O)c1ccc[n+]([C@@H]2O[C@H](COP(=O)(O)OP(=O)(O)OC[C@H]3O[C@@H](n4cnc5c(N)ncnc54)[C@H](O)[C@@H]3O)[C@@H](O)[C@H]2O)c1",
+        "O=C(OP(=O)(O)O)[C@H](O)COP(=O)(O)O",
+        "NC(=O)C1=CN([C@@H]2O[C@H](COP(=O)(O)OP(=O)(O)OC[C@H]3O[C@@H](n4cnc5c(N)ncnc54)[C@H](O)[C@@H]3O)[C@@H](O)[C@H]2O)C=CC1",
+        "[H+]",
+        "NC(=O)c1ccc[n+]([C@@H]2O[C@H](COP(=O)(O)OP(=O)(O)OC[C@H]3O[C@@H](n4cnc5c(N)ncnc54)[C@H](OP(=O)(O)O)[C@@H]3O)[C@@H](O)[C@H]2O)c1",
+        "NC(=O)C1=CN([C@@H]2O[C@H](COP(=O)(O)OP(=O)(O)OC[C@H]3O[C@@H](n4cnc5c(N)ncnc54)[C@H](OP(=O)(O)O)[C@@H]3O)[C@@H](O)[C@H]2O)C=CC1",
+        "O=C(O)[C@H](O)COP(=O)(O)O",
+        "OC[C@H]1O[C@H](O)[C@H](O)[C@@H](O)[C@@H]1O",
+        "O=P(O)(O)OC[C@H]1O[C@H](O)[C@H](O)[C@@H](O)[C@@H]1O",
+        "O=P(O)(O)OP(=O)(O)OP(=O)(O)O",
+        "O=P(O)(O)OP(=O)(O)O",
+        "Nc1ncnc2c1ncn2[C@@H]1O[C@H](COP(=O)(O)O)[C@@H](O)[C@H]1O",
+        "[S]1[Fe+][S][Fe+]1",
+        "[S]1[Fe][S][Fe+]1"
+      ],
+      "reactions": [
+        "I>>J",
+        "R>>E",
+        "T>>G",
+        "E>>B+F",
+        "H>>I+J",
+        "A+B>>C+D",
+        "C+G>>A+H",
+        "J+K+L>>M+N+O",
+        "J+K+P>>M+Q+O",
+        "A+M>>C+R",
+        "C+S>>A+T",
+        "U+S>>V+T",
+        "A+G>>W+H",
+        "J+F+X+X>>R+O+O+Y+Y",
+        "S+A>>T+W"
+      ],
+      "tpool": {
+        "class:0": "[C:47]([O:48][P:49])=[C:55].[N:17][H:18].[O:39][H:40]>>[H:18][C:55][C:47]=[O:48].[N:17][H:40].[O:39][P:49]",
+        "class:1": "[C:5]([H:6])[C:14][O:17]>>[C:5]=[C:14].[H:6][O:17]",
+        "class:2": "[C:53][O:54].[C:57][H:58].[H:48][O:49].[P:37][O:41][P:42][O:46]>>[C:53][H:58].[O:41]([P:42][O:49])[H:48].[O:54][C:57].[P:37][O:46]",
+        "class:3": "[H:1][O:2][C:3]([H:5])[C:6]=[O:7]>>[H:1][O:7][C:6]([C:3]=[O:2])[H:5]",
+        "class:4": "[C:5][H:6].[N+:75]1=[C:88][C:82]=[C:80][C:78]=[C:76]1.[O:24][H:25]>>[C:5][O:24].[H+:25].[H:6][C:80]1[C:78]=[C:76][N:75][C:88]=[C:82]1",
+        "class:5": "[H:1][O:2][C:3]([O:14])[C:31][C:27][O:29][H:30]>>[C:27]=[O:29].[H:1][C:31][C:3]=[O:2].[O:14][H:30]",
+        "class:6": "[H:1][O:2].[O:39][H:40].[O:49][P:50]>>[H:1][O:49].[O:2][H:40].[O:39][P:50]",
+        "class:7": "[O:12][P:13].[O:7][H:8]>>[H:8][O:12].[O:7][P:13]",
+        "class:8": "[O:20][C:21].[O:7][P:8]>>[O:7][C:21].[P:8][O:20]",
+        "class:9": "[C:5][H:6].[Fe+:24].[Fe+:28].[H:18][O:19]>>[C:5][O:19].[Fe:24].[Fe:28].[H+:18].[H+:6]",
+        "class:10": "[C:3]([H:4])[C:26][C:22]>>[C:3]([C:22])[C:26][H:4]"
+      },
+      "ground_truth": {
+        "A": "Nc1ncnc2c1ncn2[C@@H]1O[C@H](COP(=O)(O)OP(=O)(O)O)[C@@H](O)[C@H]1O",
+        "B": "C=C(OP(=O)(O)O)C(=O)O",
+        "C": "Nc1ncnc2c1ncn2[C@@H]1O[C@H](COP(=O)(O)OP(=O)(O)OP(=O)(O)O)[C@@H](O)[C@H]1O",
+        "D": "CC(=O)C(=O)O",
+        "E": "O=C(O)[C@@H](CO)OP(=O)(O)O",
+        "F": "O",
+        "G": "O=P(O)(O)OC[C@H]1OC(O)(CO)[C@@H](O)[C@@H]1O",
+        "H": "O=P(O)(O)OC[C@H]1OC(O)(COP(=O)(O)O)[C@@H](O)[C@@H]1O",
+        "I": "O=C(CO)COP(=O)(O)O",
+        "J": "O=C[C@H](O)COP(=O)(O)O",
+        "K": "O=P(O)(O)O",
+        "L": "NC(=O)c1ccc[n+]([C@@H]2O[C@H](COP(=O)(O)OP(=O)(O)OC[C@H]3O[C@@H](n4cnc5c(N)ncnc54)[C@H](O)[C@@H]3O)[C@@H](O)[C@H]2O)c1",
+        "M": "O=C(OP(=O)(O)O)[C@H](O)COP(=O)(O)O",
+        "N": "NC(=O)C1=CN([C@@H]2O[C@H](COP(=O)(O)OP(=O)(O)OC[C@H]3O[C@@H](n4cnc5c(N)ncnc54)[C@H](O)[C@@H]3O)[C@@H](O)[C@H]2O)C=CC1",
+        "O": "[H+]",
+        "P": "NC(=O)c1ccc[n+]([C@@H]2O[C@H](COP(=O)(O)OP(=O)(O)OC[C@H]3O[C@@H](n4cnc5c(N)ncnc54)[C@H](OP(=O)(O)O)[C@@H]3O)[C@@H](O)[C@H]2O)c1",
+        "Q": "NC(=O)C1=CN([C@@H]2O[C@H](COP(=O)(O)OP(=O)(O)OC[C@H]3O[C@@H](n4cnc5c(N)ncnc54)[C@H](OP(=O)(O)O)[C@@H]3O)[C@@H](O)[C@H]2O)C=CC1",
+        "R": "O=C(O)[C@H](O)COP(=O)(O)O",
+        "S": "OC[C@H]1O[C@H](O)[C@H](O)[C@@H](O)[C@@H]1O",
+        "T": "O=P(O)(O)OC[C@H]1O[C@H](O)[C@H](O)[C@@H](O)[C@@H]1O",
+        "U": "O=P(O)(O)OP(=O)(O)OP(=O)(O)O",
+        "V": "O=P(O)(O)OP(=O)(O)O",
+        "W": "Nc1ncnc2c1ncn2[C@@H]1O[C@H](COP(=O)(O)O)[C@@H](O)[C@H]1O",
+        "X": "[S]1[Fe+][S][Fe+]1",
+        "Y": "[S]1[Fe][S][Fe+]1"
+      }
+    }
+  ]
+}
