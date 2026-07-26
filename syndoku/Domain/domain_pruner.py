@@ -9,6 +9,7 @@ from ..Chem.pattern import PatternDetector, SplitMergePattern
 from ..Chem.utils import counts_to_key, element_counts
 
 from .domain import Domain
+from .composition_poset import CompositionPoset, CompositionPosetPruner
 from .formula_pruning import (
     ExhaustiveFormulaPruner,
     IOGroupPruner,
@@ -50,6 +51,8 @@ class DomainPruner:
         max_multiplicity: int = 12,
         mass_pruning: bool = True,
         mass_decimals: int = 3,
+        composition_poset_pruning: bool = True,
+        composition_poset_before_io: bool = True,
     ) -> None:
         self.io_pruning = bool(io_pruning)
         self.split_merge_pruning = bool(split_merge_pruning)
@@ -58,6 +61,8 @@ class DomainPruner:
         self.max_multiplicity = int(max_multiplicity)
         self.mass_pruning = bool(mass_pruning)
         self.mass_scale = int(10 ** int(mass_decimals))
+        self.composition_poset_pruning = bool(composition_poset_pruning)
+        self.composition_poset_before_io = bool(composition_poset_before_io)
 
         self.io_group_pruner = IOGroupPruner()
         self.split_merge_pruner = SplitMergePruner()
@@ -67,6 +72,9 @@ class DomainPruner:
 
         self.last_traces: List[PruningTrace] = []
         self.last_stats: Dict[str, int] = {}
+        self._composition_poset_key: Optional[Tuple[Any, ...]] = None
+        self._composition_poset: Optional[CompositionPoset] = None
+        self._composition_pruner: Optional[CompositionPosetPruner] = None
 
     @staticmethod
     def _reaction_letters(reaction: Any) -> Set[str]:
@@ -250,6 +258,8 @@ class DomainPruner:
             "reaction_visits": 0,
             "io_group_visits": 0,
             "io_groups": 0,
+            "composition_poset_visits": 0,
+            "composition_poset_reductions": 0,
         }
 
         unknown_token = str(getattr(problem, "unknown_token", "__UNKNOWN__"))
@@ -299,6 +309,38 @@ class DomainPruner:
             element_order,
             unknown_token=unknown_token,
         )
+
+        composition_pruner: Optional[CompositionPosetPruner] = None
+
+        if self.composition_poset_pruning:
+            poset_key: Tuple[Any, ...] = (
+                tuple(element_order),
+                tuple(sorted((cid, formula_key[cid]) for cid in formula_key)),
+            )
+            if self._composition_poset_key != poset_key:
+                self._composition_poset = CompositionPoset.build(
+                    formula_counts,
+                    element_order,
+                )
+                self._composition_poset_key = poset_key
+                self._composition_pruner = CompositionPosetPruner(
+                    self._composition_poset,
+                    unknown_token=unknown_token,
+                )
+
+            if (
+                self._composition_poset is not None
+                and (
+                    self._composition_pruner is None
+                    or self._composition_pruner.unknown_token != unknown_token
+                )
+            ):
+                self._composition_pruner = CompositionPosetPruner(
+                    self._composition_poset,
+                    unknown_token=unknown_token,
+                )
+
+            composition_pruner = self._composition_pruner
 
         conservation_law = self._get_conservation_law(problem)
         io_groups = tuple(getattr(conservation_law, "io_groups", ()))
@@ -462,6 +504,63 @@ class DomainPruner:
                     )
                 )
 
+            def _apply_composition_poset(
+                reaction: Any,
+                letters_in_reaction: Set[str],
+            ) -> bool:
+                """Apply one composition-poset pass and report contradiction."""
+                if composition_pruner is None:
+                    return False
+
+                before = self._snapshot(working, letters_in_reaction)
+                updates, contradiction = composition_pruner.prune(
+                    reaction,
+                    working=working,
+                    assigned=assigned_known,
+                )
+                stats["composition_poset_visits"] += 1
+
+                for letter, new_values in updates.items():
+                    if _apply_update(
+                        str(letter),
+                        new_values,
+                        refresh_letter_index=True,
+                        refresh_mass_index=True,
+                    ):
+                        stats["composition_poset_reductions"] += 1
+
+                after = self._snapshot(working, letters_in_reaction)
+
+                if contradiction:
+                    for letter in letters_in_reaction:
+                        if str(letter) not in assigned_full:
+                            _apply_update(
+                                str(letter),
+                                [],
+                                refresh_letter_index=True,
+                                refresh_mass_index=True,
+                            )
+
+                    after = self._snapshot(working, letters_in_reaction)
+                    _trace(
+                        event="composition_poset_contradiction",
+                        reaction=reaction,
+                        before=before,
+                        after=after,
+                        reason="composition-subset DAG contradiction",
+                        result=False,
+                    )
+                    return True
+
+                _trace(
+                    event="composition_poset",
+                    reaction=reaction,
+                    before=before,
+                    after=after,
+                    reason="composition-subset DAG pruning",
+                )
+                return False
+
             round_stopped = False
 
             # ------------------------------------------------------------
@@ -536,7 +635,17 @@ class DomainPruner:
                     )
 
                 # --------------------------------------------------------
-                # 2. IOGroup pruning
+                # 2. Composition-subset DAG pruning (paper Update rules)
+                # --------------------------------------------------------
+                if self.composition_poset_before_io and _apply_composition_poset(
+                    rx,
+                    letters_in_rx,
+                ):
+                    round_stopped = True
+                    break
+
+                # --------------------------------------------------------
+                # 3. IOGroup pruning
                 #
                 # IOGroupPruner refreshes letter_index internally.
                 # Therefore, after applying its returned updates to working,
@@ -601,6 +710,13 @@ class DomainPruner:
                             },
                         )
 
+                if not self.composition_poset_before_io and _apply_composition_poset(
+                    rx,
+                    letters_in_rx,
+                ):
+                    round_stopped = True
+                    break
+
                 # Reaction-local exact formula support pruning is skipped
                 # conservatively when the reaction can still contain unknown.
                 # fully_known = all(
@@ -621,7 +737,7 @@ class DomainPruner:
                 pat = reaction_patterns[rx_idx]
 
                 # --------------------------------------------------------
-                # 3. Split/merge pruning
+                # 4. Split/merge pruning
                 # --------------------------------------------------------
                 if self.split_merge_pruning and isinstance(pat, SplitMergePattern):
                     whole = str(pat.whole)
@@ -673,7 +789,7 @@ class DomainPruner:
                     )
 
                 # --------------------------------------------------------
-                # 4. Exhaustive formula-balance pruning
+                # 5. Exhaustive formula-balance pruning
                 # --------------------------------------------------------
                 if self.exhaustive_formula_pruning:
                     before = self._snapshot(working, letters_in_rx)

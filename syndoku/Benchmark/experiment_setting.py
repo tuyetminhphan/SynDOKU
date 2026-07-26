@@ -5,11 +5,12 @@ import json
 import math
 import random
 import re
+import signal
 import traceback
 from collections import Counter
 from copy import deepcopy
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence, TypeVar
 
 import pandas as pd
 
@@ -30,255 +31,183 @@ from syndoku.Symmetry.base import Orbit
 # =============================================================================
 
 DEFAULT_OUTPUT_CSV = Path("Results/NOG_ablation/ablation_results.csv")
+DEFAULT_RUN_TIMEOUT_SEC = 30 * 60
+
+T = TypeVar("T")
+
+
+class BenchmarkTimeoutError(TimeoutError):
+    """Raised when one benchmark solve exceeds its wall-clock limit."""
+
+
+def call_with_timeout(
+    function: Callable[[], T],
+    timeout_sec: float | None,
+) -> T:
+    """Call ``function`` with a Unix wall-clock timeout.
+
+    ``None`` disables the limit. The benchmark runs on Linux, where
+    ``setitimer`` can interrupt the Python backtracking search without moving
+    the solve into another process and changing its cache/timing behavior.
+    """
+    if timeout_sec is None:
+        return function()
+
+    seconds = float(timeout_sec)
+    if seconds <= 0:
+        raise ValueError("timeout_sec must be positive or None.")
+
+    if not hasattr(signal, "SIGALRM") or not hasattr(signal, "setitimer"):
+        raise RuntimeError(
+            "Per-run wall-clock timeouts require SIGALRM and signal.setitimer."
+        )
+
+    previous_handler = signal.getsignal(signal.SIGALRM)
+    previous_timer = signal.getitimer(signal.ITIMER_REAL)
+
+    def raise_timeout(signum: int, frame: Any) -> None:
+        del signum, frame
+        raise BenchmarkTimeoutError(
+            f"Benchmark solve exceeded {seconds:g} seconds."
+        )
+
+    signal.signal(signal.SIGALRM, raise_timeout)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+
+    try:
+        return function()
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0.0)
+        signal.signal(signal.SIGALRM, previous_handler)
+        if previous_timer[0] > 0 or previous_timer[1] > 0:
+            signal.setitimer(
+            signal.ITIMER_REAL,
+            previous_timer[0],
+            previous_timer[1],
+        )
+
 
 DEFAULT_BASE_SOLVER_KWARGS = {
     "use_range_pruning": False,
-    "use_weighted_degree": False,
+    "use_io_selector_bonus": True,
     "mass_decimals": 12,
     "use_poset_pruning": False,
     "max_iters": 1000,
-    "max_formula_sums": 1_000_000,
+    "exhaustive_formula_pruning": False,
     "split_merge_pruning": False,
     "use_template_propagation": False,
     "template_explicit_h": False,
     "template_implicit_temp": False,
 }
 
+# Letter-selection settings are benchmark controls, not ablation dimensions.
+# They are taken from the shared baseline and reapplied after each
+# configuration's pruning options are merged.
+LETTER_SELECTOR_KWARG_NAMES = (
+    "use_io_selector_bonus",
+)
+
+
+def _make_default_configuration(
+    *,
+    mass: bool = False,
+    io: bool = False,
+    composition: bool = False,
+    frontier: bool = False,
+    symmetry: bool = False,
+) -> dict[str, Any]:
+    """Build one ablation configuration on the common solver baseline."""
+    return {
+        "A": True,
+        "T": True,
+        "M": bool(mass),
+        "I/O": bool(io),
+        "C": bool(composition),
+        "F": bool(frontier),
+        "S": bool(symmetry),
+        "solver_kwargs": {
+            "use_mass_pruning": bool(mass),
+            "io_pruning": bool(io),
+            "composition_poset_pruning": bool(composition),
+            "use_frontier_pruning": bool(frontier),
+            "use_symmetry_no_good": bool(symmetry),
+            "use_symmetry_dominance": bool(symmetry),
+            "use_symmetry_lex_leader": bool(symmetry),
+        },
+    }
+
 
 DEFAULT_CONFIGURATIONS = {
-    # "B0": {
-    #     "A": True,
-    #     "T": True,
-    #     "M": False,
-    #     "I/O": False,
-    #     "C": False,
-    #     "F": False,
-    #     "S": False,
-    #     "solver_kwargs": {
-    #         "use_mass_pruning": False,
-    #         "io_pruning": False,
-    #         "exhaustive_formula_pruning": False,
-    #         "use_frontier_pruning": False,
-    #         "use_symmetry_no_good": False,
-    #         "use_symmetry_dominance": False,
-    #         "use_symmetry_lex_leader": False,
-    #     },
-    # },
-    # A + T + M
-    "B1": {
-        "A": True,
-        "T": True,
-        "M": True,
-        "I/O": False,
-        "C": False,
-        "F": False,
-        "S": False,
-        "solver_kwargs": {
-            "use_mass_pruning": True,
-            "io_pruning": False,
-            "exhaustive_formula_pruning": False,
-            "use_frontier_pruning": False,
-            "use_symmetry_no_good": False,
-            "use_symmetry_dominance": False,
-            "use_symmetry_lex_leader": False,
-        },
-    },
-    # # A + T + I/O
-    # "B2": {
-    #     "A": True,
-    #     "T": True,
-    #     "M": False,
-    #     "I/O": True,
-    #     "C": False,
-    #     "F": False,
-    #     "S": False,
-    #     "solver_kwargs": {
-    #         "use_mass_pruning": False,
-    #         "io_pruning": True,
-    #         "exhaustive_formula_pruning": False,
-    #         "use_frontier_pruning": False,
-    #         "use_symmetry_no_good": False,
-    #         "use_symmetry_dominance": False,
-    #         "use_symmetry_lex_leader": False,
-    #     },
-    # },
-    # A + T + C
-    "B3": {
-        "A": True,
-        "T": True,
-        "M": False,
-        "I/O": False,
-        "C": True,
-        "F": False,
-        "S": False,
-        "solver_kwargs": {
-            "use_mass_pruning": False,
-            "io_pruning": False,
-            # Compositional pruning
-            "exhaustive_formula_pruning": True,
-            "use_frontier_pruning": False,
-            "use_symmetry_no_good": False,
-            "use_symmetry_dominance": False,
-            "use_symmetry_lex_leader": False,
-        },
-    },
-    # A + T + M + I/O
-    "B4": {
-        "A": True,
-        "T": True,
-        "M": True,
-        "I/O": True,
-        "C": False,
-        "F": False,
-        "S": False,
-        "solver_kwargs": {
-            "use_mass_pruning": True,
-            "io_pruning": True,
-            "exhaustive_formula_pruning": False,
-            "use_frontier_pruning": False,
-            "use_symmetry_no_good": False,
-            "use_symmetry_dominance": False,
-            "use_symmetry_lex_leader": False,
-        },
-    },
-    # A + T + M + C
-    "B5": {
-        "A": True,
-        "T": True,
-        "M": True,
-        "I/O": False,
-        "C": True,
-        "F": False,
-        "S": False,
-        "solver_kwargs": {
-            "use_mass_pruning": True,
-            "io_pruning": False,
-            # Compositional pruning
-            "exhaustive_formula_pruning": True,
-            "use_frontier_pruning": False,
-            "use_symmetry_no_good": False,
-            "use_symmetry_dominance": False,
-            "use_symmetry_lex_leader": False,
-        },
-    },
-    # A + T + I/O + C
-    "B6": {
-        "A": True,
-        "T": True,
-        "M": False,
-        "I/O": True,
-        "C": True,
-        "F": False,
-        "S": False,
-        "solver_kwargs": {
-            "use_mass_pruning": False,
-            "io_pruning": True,
-            # Compositional pruning
-            "exhaustive_formula_pruning": True,
-            "use_frontier_pruning": False,
-            "use_symmetry_no_good": False,
-            "use_symmetry_dominance": False,
-            "use_symmetry_lex_leader": False,
-        },
-    },
-    # A + T + M + I/O + C
-    "B7": {
-        "A": True,
-        "T": True,
-        "M": True,
-        "I/O": True,
-        "C": True,
-        "F": False,
-        "S": False,
-        "solver_kwargs": {
-            "use_mass_pruning": True,
-            "io_pruning": True,
-            # Compositional pruning
-            "exhaustive_formula_pruning": True,
-            "use_frontier_pruning": False,
-            "use_symmetry_no_good": False,
-            "use_symmetry_dominance": False,
-            "use_symmetry_lex_leader": False,
-        },
-    },
-    # A + T + M + F
-    "B8": {
-        "A": True,
-        "T": True,
-        "M": True,
-        "I/O": False,
-        "C": False,
-        "F": True,
-        "S": False,
-        "solver_kwargs": {
-            "use_mass_pruning": True,
-            "io_pruning": False,
-            "exhaustive_formula_pruning": False,
-            "use_frontier_pruning": True,
-            "use_symmetry_no_good": False,
-            "use_symmetry_dominance": False,
-            "use_symmetry_lex_leader": False,
-        },
-    },
-    # A + T + M + I/O + F
-    "B9": {
-        "A": True,
-        "T": True,
-        "M": True,
-        "I/O": True,
-        "C": False,
-        "F": True,
-        "S": False,
-        "solver_kwargs": {
-            "use_mass_pruning": True,
-            "io_pruning": True,
-            "exhaustive_formula_pruning": False,
-            "use_frontier_pruning": True,
-            "use_symmetry_no_good": False,
-            "use_symmetry_dominance": False,
-            "use_symmetry_lex_leader": False,
-        },
-    },
-    # A + T + M + F + S
-    "B10": {
-        "A": True,
-        "T": True,
-        "M": True,
-        "I/O": False,
-        "C": False,
-        "F": True,
-        "S": True,
-        "solver_kwargs": {
-            "use_mass_pruning": True,
-            "io_pruning": False,
-            "exhaustive_formula_pruning": False,
-            "use_frontier_pruning": True,
-            # Symmetry breaking
-            "use_symmetry_no_good": True,
-            "use_symmetry_dominance": True,
-            "use_symmetry_lex_leader": True,
-        },
-    },
-    # A + T + M + I/O + F + S
-    "B11": {
-        "A": True,
-        "T": True,
-        "M": True,
-        "I/O": True,
-        "C": False,
-        "F": True,
-        "S": True,
-        "solver_kwargs": {
-            "use_mass_pruning": True,
-            "io_pruning": True,
-            "exhaustive_formula_pruning": False,
-            "use_frontier_pruning": True,
-            # Symmetry breaking
-            "use_symmetry_no_good": True,
-            "use_symmetry_dominance": True,
-            "use_symmetry_lex_leader": True,
-        },
-    },
+    # A + T only.
+    "B0": _make_default_configuration(),
+    # Individual pruning components.
+    "B1": _make_default_configuration(mass=True),
+    "B2": _make_default_configuration(io=True),
+    "B3": _make_default_configuration(composition=True),
+    # Combined pruning components.
+    "B4": _make_default_configuration(mass=True, io=True),
+    "B5": _make_default_configuration(
+        mass=True,
+        composition=True,
+    ),
+    "B6": _make_default_configuration(
+        io=True,
+        composition=True,
+    ),
+    "B7": _make_default_configuration(
+        mass=True,
+        io=True,
+        composition=True,
+    ),
+    # Frontier-scheduled pruning configurations without symmetry breaking.
+    "B8": _make_default_configuration(
+        mass=True,
+        frontier=True,
+    ),
+    "B9": _make_default_configuration(
+        composition=True,
+        frontier=True,
+    ),
+    "B10": _make_default_configuration(
+        mass=True,
+        io=True,
+        frontier=True,
+    ),
+    "B11": _make_default_configuration(
+        io=True,
+        composition=True,
+        frontier=True,
+    ),
+    "B12": _make_default_configuration(
+        mass=True,
+        io=True,
+        composition=True,
+        frontier=True,
+    ),
+    "B13": _make_default_configuration(
+        composition=True,
+        frontier=True,
+        symmetry=True,
+    ),
+    "B14": _make_default_configuration(
+        mass=True,
+        io=True,
+        frontier=True,
+        symmetry=True,
+    ),
+    "B15": _make_default_configuration(
+        io=True,
+        composition=True,
+        frontier=True,
+        symmetry=True,
+    ),
+    "B16": _make_default_configuration(
+        mass=True,
+        io=True,
+        composition=True,
+        frontier=True,
+        symmetry=True,
+    ),
 }
 
 
@@ -312,21 +241,6 @@ NUMERIC_COLUMNS = [
     "Bal.",
     "Mech.",
     "Dom. red.",
-    "Prune",
-    "Branches",
-    "Full reaction checks",
-    "Full reaction failures",
-    "Bal. failures",
-    "Mech. failures",
-    "Domain pruner calls",
-    "Domain pruning rounds",
-    "Changed pruning rounds",
-    "Reaction visits",
-    "Forward-check failures",
-    "Domain wipeouts",
-    "Range-prune failures",
-    "Symmetry prunes",
-    "Trace count",
 ]
 
 
@@ -499,9 +413,7 @@ def ensure_result_columns(df: pd.DataFrame) -> pd.DataFrame:
             axis=1,
         )
 
-    extra_columns = [column for column in df.columns if column not in RESULT_COLUMNS]
-
-    return df[RESULT_COLUMNS + extra_columns]
+    return df[RESULT_COLUMNS]
 
 
 def normalize_benchmark_mode(mode: str) -> str:
@@ -856,11 +768,19 @@ def make_solver(
     if config["T"]:
         constraints.append(TemplateValidation())
 
-    solver_kwargs = dict(
+    shared_solver_kwargs = dict(
         DEFAULT_BASE_SOLVER_KWARGS if base_solver_kwargs is None else base_solver_kwargs
     )
+    selector_kwargs = {
+        name: shared_solver_kwargs.get(name, DEFAULT_BASE_SOLVER_KWARGS[name])
+        for name in LETTER_SELECTOR_KWARG_NAMES
+    }
 
+    solver_kwargs = dict(shared_solver_kwargs)
     solver_kwargs.update(config["solver_kwargs"])
+    solver_kwargs.update(selector_kwargs)
+    # Exhaustive formula-sum enumeration is not part of this ablation.
+    solver_kwargs["exhaustive_formula_pruning"] = False
 
     return BacktrackSolver(
         constraints=constraints,
@@ -884,6 +804,7 @@ def run_once(
     benchmark_mode: str = "performance",
     cache_policy: str = "cold",
     random_seed: int = 0,
+    timeout_sec: float | None = DEFAULT_RUN_TIMEOUT_SEC,
 ) -> dict[str, Any]:
     benchmark_mode = normalize_benchmark_mode(benchmark_mode)
     cache_policy = normalize_cache_policy(cache_policy)
@@ -902,18 +823,19 @@ def run_once(
         # prior configuration can prime process-global chemistry/template data.
         clear_benchmark_caches()
 
-    result = solver.solve(
-        problem=problem,
-        stop_at_first=False,
-        traces=collect_traces,
+    result = call_with_timeout(
+        lambda: solver.solve(
+            problem=problem,
+            stop_at_first=False,
+            traces=collect_traces,
+        ),
+        timeout_sec,
     )
 
     result_info = result.info or {}
     stats = result_info.get("stats", {}) or {}
 
     constraint_checks = stats.get("constraint_checks", {}) or {}
-
-    constraint_failures = stats.get("constraint_failures", {}) or {}
 
     traces = list(getattr(solver, "last_traces", []) or [])
 
@@ -948,16 +870,6 @@ def run_once(
         "TemplateValidation",
     )
 
-    atom_balance_failures = get_mapping_value(
-        constraint_failures,
-        "AtomBalance",
-    )
-
-    mechanism_failures = get_mapping_value(
-        constraint_failures,
-        "TemplateValidation",
-    )
-
     row = {
         "Network": network_name,
         "Network size": infer_network_size(network_name, network_path),
@@ -985,23 +897,6 @@ def run_once(
         "Dom. red.": (
             safe_int(trace_summary["domain_reductions"]) if collect_traces else math.nan
         ),
-        "Prune": (
-            safe_int(trace_summary["pruning_count"]) if collect_traces else math.nan
-        ),
-        "Branches": safe_int(stats.get("branches")),
-        "Full reaction checks": safe_int(stats.get("full_reaction_checks")),
-        "Full reaction failures": safe_int(stats.get("full_reaction_failures")),
-        "Bal. failures": atom_balance_failures,
-        "Mech. failures": mechanism_failures,
-        "Domain pruner calls": safe_int(stats.get("domain_pruner_calls")),
-        "Domain pruning rounds": safe_int(stats.get("domain_pruning_rounds")),
-        "Changed pruning rounds": safe_int(stats.get("domain_pruning_changed_rounds")),
-        "Reaction visits": safe_int(stats.get("domain_reaction_visits")),
-        "Forward-check failures": safe_int(stats.get("forward_check_failures")),
-        "Domain wipeouts": safe_int(stats.get("domain_wipeouts")),
-        "Range-prune failures": safe_int(stats.get("range_prune_failures")),
-        "Symmetry prunes": safe_int(stats.get("symmetry_prunes")),
-        "Trace count": len(traces) if collect_traces else math.nan,
         "Status": "ok",
         "Error": "",
     }
@@ -1056,8 +951,8 @@ def load_existing_results(
     """
     Load an existing result CSV.
 
-    Old mean/std rows are retained initially, but they will be removed before
-    new summary rows are calculated.
+    Old mean/std/median/IQR rows are retained initially, but they will be
+    removed before new summary rows are calculated.
     """
     if csv_path is None:
         return pd.DataFrame(columns=RESULT_COLUMNS)
@@ -1078,8 +973,8 @@ def get_existing_run_rows(
     """
     Keep only individual run rows.
 
-    Existing mean/std rows are discarded because they must be recalculated
-    after appending new runs.
+    Existing mean/std/median/IQR rows are discarded because they must be
+    recalculated after appending new runs.
     """
     if existing_df.empty:
         return pd.DataFrame(columns=RESULT_COLUMNS)
@@ -1102,6 +997,7 @@ def matching_existing_runs(
     network_name: str,
     network_path: str | Path,
     config_name: str,
+    config: Mapping[str, Any] | None = None,
     benchmark_mode: str = "performance",
     random_seed: int | None = None,
 ) -> pd.DataFrame:
@@ -1119,6 +1015,19 @@ def matching_existing_runs(
     network_match = run_rows_df["Network"].astype(str) == str(network_name)
 
     config_match = run_rows_df["Config."].astype(str) == str(config_name)
+
+    if config is not None:
+        def stored_bool(value: Any) -> bool:
+            if pd.isna(value):
+                return False
+            if isinstance(value, str):
+                return value.strip().lower() in {"1", "true", "yes"}
+            return bool(value)
+
+        for column in CONFIG_COLUMNS:
+            expected = bool(config[column])
+            stored = run_rows_df[column].map(stored_bool)
+            config_match &= stored == expected
 
     mode_match = run_rows_df["Benchmark mode"].astype(
         str
@@ -1154,6 +1063,7 @@ def completed_run_numbers(
     network_name: str,
     network_path: str | Path,
     config_name: str,
+    config: Mapping[str, Any] | None = None,
     benchmark_mode: str = "performance",
     only_successful: bool = True,
     random_seed: int | None = None,
@@ -1166,6 +1076,7 @@ def completed_run_numbers(
         network_name=network_name,
         network_path=network_path,
         config_name=config_name,
+        config=config,
         benchmark_mode=benchmark_mode,
         random_seed=random_seed,
     )
@@ -1190,6 +1101,7 @@ def next_run_number(
     network_name: str,
     network_path: str | Path,
     config_name: str,
+    config: Mapping[str, Any] | None = None,
     benchmark_mode: str = "performance",
     random_seed: int | None = None,
 ) -> int:
@@ -1198,6 +1110,7 @@ def next_run_number(
         network_name=network_name,
         network_path=network_path,
         config_name=config_name,
+        config=config,
         benchmark_mode=benchmark_mode,
         random_seed=random_seed,
     )
@@ -1224,7 +1137,8 @@ def make_summary_rows(
     summary_grouping: str = "network",
 ) -> pd.DataFrame:
     """
-    Recalculate mean and sample standard deviation using successful runs.
+    Recalculate mean, sample standard deviation, median, and interquartile
+    range using successful runs.
 
     ``network`` summarizes repetitions of each individual input file.
     ``network_size`` summarizes independent network files having the same
@@ -1299,8 +1213,27 @@ def make_summary_rows(
         .reset_index()
     )
 
+    median_rows = (
+        successful_runs.groupby(
+            grouping_columns,
+            dropna=False,
+            sort=False,
+        )[NUMERIC_COLUMNS]
+        .median()
+        .reset_index()
+    )
+
+    grouped_numeric = successful_runs.groupby(
+        grouping_columns,
+        dropna=False,
+        sort=False,
+    )[NUMERIC_COLUMNS]
+    iqr_rows = (
+        grouped_numeric.quantile(0.75) - grouped_numeric.quantile(0.25)
+    ).reset_index()
+
     if summary_grouping == "network_size":
-        for frame in (mean_rows, std_rows):
+        for frame in (mean_rows, std_rows, median_rows, iqr_rows):
             frame["Network"] = frame["Network size"].map(
                 lambda value: f"NOG-{int(value)}"
             )
@@ -1317,6 +1250,16 @@ def make_summary_rows(
     std_rows["Status"] = "summary"
     std_rows["Error"] = ""
 
+    median_rows["Row type"] = "median"
+    median_rows["Run"] = "median"
+    median_rows["Status"] = "summary"
+    median_rows["Error"] = ""
+
+    iqr_rows["Row type"] = "iqr"
+    iqr_rows["Run"] = "iqr"
+    iqr_rows["Status"] = "summary"
+    iqr_rows["Error"] = ""
+
     for column in run_rows_df.columns:
         if column not in mean_rows.columns:
             mean_rows[column] = ""
@@ -1324,10 +1267,18 @@ def make_summary_rows(
         if column not in std_rows.columns:
             std_rows[column] = ""
 
+        if column not in median_rows.columns:
+            median_rows[column] = ""
+
+        if column not in iqr_rows.columns:
+            iqr_rows[column] = ""
+
     return pd.concat(
         [
             mean_rows[run_rows_df.columns],
             std_rows[run_rows_df.columns],
+            median_rows[run_rows_df.columns],
+            iqr_rows[run_rows_df.columns],
         ],
         ignore_index=True,
     )
@@ -1355,6 +1306,8 @@ def sort_combined_results(
         "run": 0,
         "mean": 1,
         "std": 2,
+        "median": 3,
+        "iqr": 4,
     }
 
     mode_rank = {
@@ -1488,6 +1441,7 @@ def run_ablation_benchmark(
     resume: bool = True,
     retry_failed: bool = True,
     summary_grouping: str = "network",
+    timeout_sec: float | None = DEFAULT_RUN_TIMEOUT_SEC,
 ) -> pd.DataFrame:
     """
     Run benchmark studies and append them to an existing CSV.
@@ -1558,6 +1512,11 @@ def run_ablation_benchmark(
         ``"network"`` calculates summaries over repeated solves of each file.
         ``"network_size"`` calculates summaries across successful input files
         with the same molecule count.
+
+    timeout_sec:
+        Maximum wall-clock time for one solver run. The default is 1,800
+        seconds (30 minutes). A timed-out run is saved as failed and the
+        benchmark continues with the next job. Use ``None`` to disable.
     """
     if repeats <= 0:
         raise ValueError("repeats must be positive.")
@@ -1617,6 +1576,7 @@ def run_ablation_benchmark(
                     network_name=network_name,
                     network_path=network_path,
                     config_name=config_name,
+                    config=config,
                     benchmark_mode=benchmark_mode,
                     only_successful=retry_failed,
                     random_seed=random_seed,
@@ -1634,6 +1594,7 @@ def run_ablation_benchmark(
                     network_name=network_name,
                     network_path=network_path,
                     config_name=config_name,
+                    config=config,
                     benchmark_mode=benchmark_mode,
                     random_seed=random_seed,
                 )
@@ -1709,15 +1670,12 @@ def run_ablation_benchmark(
                 benchmark_mode=benchmark_mode,
                 cache_policy=cache_policy,
                 random_seed=random_seed,
+                timeout_sec=timeout_sec,
             )
 
             trace_metrics = ""
             if benchmark_mode == "diagnostic":
-                trace_metrics = (
-                    f", dom_red={row['Dom. red.']}"
-                    f", prune={row['Prune']}"
-                    f", traces={row['Trace count']}"
-                )
+                trace_metrics = f", dom_red={row['Dom. red.']}"
 
             print(
                 "    "
@@ -1731,7 +1689,12 @@ def run_ablation_benchmark(
             )
 
         except Exception as exception:
-            print(f"    FAILED: {exception}")
+            outcome = (
+                "TIMED OUT"
+                if isinstance(exception, BenchmarkTimeoutError)
+                else "FAILED"
+            )
+            print(f"    {outcome}: {exception}")
 
             row = make_failed_row(
                 network_name=network_name,
@@ -1794,7 +1757,7 @@ def run_ablation_benchmark(
                 ignore_index=True,
             )
 
-        # Recalculate mean/std and save after every completed run.
+        # Recalculate mean/std/median/IQR and save after every completed run.
         checkpoint_df = build_combined_results(
             run_rows_df,
             network_order=network_order,
@@ -1829,37 +1792,36 @@ def run_ablation_benchmark(
 if __name__ == "__main__":
     logging.disable(logging.INFO)
 
-    network_sizes = (42, 63, 84, 105, 126)
-    # Use six independent nested chains.  Seed 42 is deliberately excluded:
-    # its size-42 network has an additional chemical ambiguity unrelated to
-    # the controlled (2, 2) structural symmetry profile.
-    network_seeds = range(43, 49)
-    seeded_data_dir = Path("Data/NOG/mod_network_control_seeded")
+    # Reaction-count study: keep |X| fixed and use the largest controlled
+    # reaction extensions selected by extend_nog.py (multiplier 11/7).
+    reaction_counts = {
+        42: 66,
+        63: 99,
+        84: 132,
+        105: 165,
+    }
+    network_seeds = range(0, 10)
+    seeded_data_dir = Path(
+        "Data/NOG/mod_network_control/original_networks/extended_reactions"
+    )
     network_paths = [
-        seeded_data_dir / f"network_{size}_seed{seed}.json"
-        for size in network_sizes
+        seeded_data_dir / f"network_{size}_seed{seed}_r{reaction_count}.json"
+        for size, reaction_count in reaction_counts.items()
         for seed in network_seeds
     ]
 
     output_path = Path(
-        "Results/NOG_ablation/"
-        "ablation_seeds_4348_2107.csv"
+        "Results/NOG_reaction_count/"
+        "reaction_extended_2607.csv"
     )
 
     results_df = run_ablation_benchmark(
         data_paths=network_paths,
         configurations=DEFAULT_CONFIGURATIONS,
         config_names=[
-            "B1",
-            "B3",
-            "B4",
-            "B5",
-            "B6",
-            "B7",
-            "B8",
-            "B9",
-            "B10",
-            "B11",
+            "B13",
+            "B15",
+            "B16",
         ],
         repeats=1,
         existing_csv=output_path,

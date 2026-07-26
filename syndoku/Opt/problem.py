@@ -337,7 +337,7 @@ class Problem:
         reaction_pattern_order: str = "ascending",
         build_mass_poset: bool = False,
         build_conservation_law: bool = True,
-        max_level: int = 12,
+        max_level: int = 50,
         allow_unknown: bool = False,
         unknown_token: str = "__UNKNOWN__",
         infer_missing_species: bool = True,

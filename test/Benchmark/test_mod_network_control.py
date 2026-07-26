@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 from syndoku.Benchmark.mod_network_control import (
     ConcreteReaction,
@@ -75,6 +76,11 @@ class TestSymmetryOrbitControl(unittest.TestCase):
         self.assertEqual(analysis["n_orbits"], 0)
         self.assertEqual(analysis["orbit_sizes"], [])
         self.assertEqual(analysis["independent_permutation_count"], 1)
+        self.assertTrue(analysis["has_coupled_symmetry"])
+        self.assertEqual(
+            analysis["coupled_orbits"],
+            [["A", "C"], ["B", "D"]],
+        )
 
     def test_problem_keeps_coupled_group_orbits(self):
         reactions = ("A>>B", "C>>D", "B>>E", "D>>E")
@@ -143,6 +149,154 @@ class TestSymmetryOrbitControl(unittest.TestCase):
         )
 
         self.assertEqual(selected.metadata["symmetry_analysis"]["n_orbits"], 0)
+
+    def test_zero_pure_orbits_rejects_coupled_symmetry(self):
+        with self.assertRaisesRegex(
+            NetworkTargetError,
+            "rejected_coupled_symmetry_profiles",
+        ):
+            select_connected_subnetwork(
+                self._coupled_orbit_candidates(),
+                target_molecules=5,
+                target_reactions=4,
+                growth_mode="connected",
+                attempts=1,
+                canonicalize=False,
+                target_symmetry_orbits=0,
+            )
+
+    def test_coupled_symmetry_rejection_can_be_disabled(self):
+        selected = select_connected_subnetwork(
+            self._coupled_orbit_candidates(),
+            target_molecules=5,
+            target_reactions=4,
+            growth_mode="connected",
+            attempts=1,
+            canonicalize=False,
+            target_symmetry_orbits=0,
+            exclude_coupled_symmetry=False,
+        )
+
+        analysis = selected.metadata["symmetry_analysis"]
+        self.assertTrue(analysis["has_coupled_symmetry"])
+        self.assertFalse(selected.metadata["exclude_coupled_symmetry"])
+
+    def test_obligatory_relation_ranges_are_open_and_recorded(self):
+        with patch(
+            "syndoku.Benchmark.mod_network_control.analyse_obligatory_relations",
+            return_value={
+                "n_io_groups": 4,
+                "isomer_relations": 60,
+                "oligomer_relations": 70,
+            },
+        ):
+            selected = select_connected_subnetwork(
+                self._symmetric_candidates(),
+                target_molecules=3,
+                target_reactions=2,
+                growth_mode="connected",
+                attempts=1,
+                canonicalize=False,
+                target_isomer_relations=(50, 80),
+                target_oligomer_relations=(60, 80),
+            )
+
+        self.assertEqual(selected.metadata["target_isomer_relations"], [50, 80])
+        self.assertEqual(selected.metadata["target_oligomer_relations"], [60, 80])
+        self.assertEqual(
+            selected.metadata["obligatory_relation_analysis"]["isomer_relations"],
+            60,
+        )
+
+    def test_obligatory_relation_range_excludes_its_bounds(self):
+        with patch(
+            "syndoku.Benchmark.mod_network_control.analyse_obligatory_relations",
+            return_value={
+                "n_io_groups": 4,
+                "isomer_relations": 50,
+                "oligomer_relations": 70,
+            },
+        ):
+            with self.assertRaisesRegex(
+                NetworkTargetError,
+                "rejected_obligatory_relation_profiles",
+            ):
+                select_connected_subnetwork(
+                    self._symmetric_candidates(),
+                    target_molecules=3,
+                    target_reactions=2,
+                    growth_mode="connected",
+                    attempts=1,
+                    canonicalize=False,
+                    target_isomer_relations=(50, 80),
+                )
+
+    def test_obligatory_relation_densities_are_controlled_and_recorded(self):
+        with patch(
+            "syndoku.Benchmark.mod_network_control.analyse_obligatory_relations",
+            return_value={
+                "n_io_groups": 2,
+                "isomer_relations": 1,
+                "oligomer_relations": 2,
+            },
+        ):
+            selected = select_connected_subnetwork(
+                self._symmetric_candidates(),
+                target_molecules=3,
+                target_reactions=2,
+                growth_mode="connected",
+                attempts=1,
+                canonicalize=False,
+                target_isomer_density_percent=(30, 40),
+                target_oligomer_density_percent=(60, 70),
+            )
+
+        self.assertEqual(
+            selected.metadata["target_isomer_density_percent"],
+            [30.0, 40.0],
+        )
+        self.assertEqual(
+            selected.metadata["target_oligomer_density_percent"],
+            [60.0, 70.0],
+        )
+        analysis = selected.metadata["obligatory_relation_analysis"]
+        self.assertEqual(analysis["possible_entity_pairs"], 3)
+        self.assertAlmostEqual(analysis["isomer_density_percent"], 100.0 / 3.0)
+        self.assertAlmostEqual(analysis["oligomer_density_percent"], 200.0 / 3.0)
+
+    def test_obligatory_relation_density_mismatch_is_rejected(self):
+        with patch(
+            "syndoku.Benchmark.mod_network_control.analyse_obligatory_relations",
+            return_value={
+                "n_io_groups": 1,
+                "isomer_relations": 1,
+                "oligomer_relations": 0,
+            },
+        ):
+            with self.assertRaisesRegex(
+                NetworkTargetError,
+                "rejected_obligatory_density_profiles",
+            ):
+                select_connected_subnetwork(
+                    self._symmetric_candidates(),
+                    target_molecules=3,
+                    target_reactions=2,
+                    growth_mode="connected",
+                    attempts=1,
+                    canonicalize=False,
+                    target_isomer_density_percent=(40, 50),
+                )
+
+    def test_obligatory_relation_density_range_is_validated(self):
+        for invalid_range in ((-1, 10), (10, 101), (20, 10), (10, 10)):
+            with self.subTest(invalid_range=invalid_range):
+                with self.assertRaises(ValueError):
+                    select_connected_subnetwork(
+                        self._symmetric_candidates(),
+                        target_molecules=3,
+                        target_reactions=2,
+                        target_isomer_density_percent=invalid_range,
+                    )
 
     def test_mismatched_profile_retries_then_raises(self):
         with self.assertRaisesRegex(

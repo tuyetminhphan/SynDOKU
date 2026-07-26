@@ -1,0 +1,34 @@
+{
+  "meta": {
+    "name": "syndoku_abstract_chain",
+    "version": 1
+  },
+  "examples": [
+    {
+      "spool": [
+        "C#C",
+        "[H][H]",
+        "C=C",
+        "[H]C#N",
+        "CCC#N",
+        "O",
+        "CCC(=O)N"
+      ],
+      "reactions": [
+        "A+B>>C",
+        "C+D>>E",
+        "E+F>>G"
+      ],
+      "tpool": {},
+      "ground_truth": {
+        "A": "C#C",
+        "B": "[H][H]",
+        "C": "C=C",
+        "D": "[H]C#N",
+        "E": "CCC#N",
+        "F": "O",
+        "G": "CCC(=O)N"
+      }
+    }
+  ]
+}

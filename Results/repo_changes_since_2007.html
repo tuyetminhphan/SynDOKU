@@ -81,7 +81,7 @@
       <li>Closed-domain support is not truncated at 200 tuples, avoiding unsound deletion of a valid candidate.</li>
       <li>A composite backend unions explicit-H and implicit-template results when exact validation accepts both modes.</li>
       <li><code>use_io_selector_bonus</code> is explicit. When unspecified it follows <code>io_pruning</code>, so <code>io_pruning=False</code> now produces plain MRV without a hidden IO tie-break.</li>
-      <li>The benchmark defaults enable <code>use_template_propagation=True</code> and retain <code>use_weighted_degree=False</code>.</li>
+      <li>The benchmark defaults enable <code>use_template_propagation=True</code>.</li>
     </ul>
     <div class="table-wrap"><table>
       <thead><tr><th>NOG-126 measurement</th><th class="num">Time</th><th class="num">Solutions</th><th class="num">Nodes</th><th class="num">Branches</th></tr></thead>

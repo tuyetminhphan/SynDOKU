@@ -24,6 +24,7 @@ from syndoku.Benchmark.make_abs import (
     abstract_reactions,
     process_reactions,
 )
+from syndoku.Chem.conservation_law import ConservationLawFinder
 from syndoku.Chem.reaction import Reaction, ReactionTerm, ReactionNetwork
 from syndoku.Benchmark.reaction_patterns import REACTION_PATTERN_ORDER
 from syndoku.Opt.problem import Problem
@@ -840,13 +841,13 @@ def analyse_symmetry_orbits(
 ) -> dict[str, Any]:
     """Analyze independently permutable species blocks using solver semantics.
 
-    Concrete selected networks are abstracted before analysis. Orbit detection
-    then uses :class:`Problem`'s pure-swap helper rather than its full
-    group-orbit detector. Reaction direction and stoichiometry are respected,
-    while reaction-rule labels are not included. Every transposition within a
-    reported block preserves the full abstract reaction multiset without
-    changing letters outside that block. Coupled mathematical group orbits are
-    not reported here.
+    Concrete selected networks are abstracted before analysis. Full
+    automorphism-group orbits and independently valid pure-swap blocks are
+    detected from the same abstract network. Reaction direction and
+    stoichiometry are respected, while reaction-rule labels are not included.
+    Every transposition within a reported pure block preserves the full
+    reaction multiset without changing letters outside that block. Full orbits
+    that do not coincide with a pure block are reported as coupled symmetry.
 
     ``independent_permutation_count`` is the order of the direct product of the
     reported symmetric groups. The full network automorphism group may still
@@ -878,7 +879,7 @@ def analyse_symmetry_orbits(
             f"{type(source).__name__}"
         )
 
-    orbits = Problem._detect_pure_swap_orbits(
+    group_orbits = Problem._detect_symmetry_orbits(
         abstracted.reactions,
         letters=abstracted.ground_truth.keys(),
         include_rule=False,
@@ -889,8 +890,19 @@ def analyse_symmetry_orbits(
         max_depth=None,
         timeout_sec=None,
     )
+    orbits = Problem._independent_symmetry_blocks(
+        abstracted.reactions,
+        group_orbits,
+    )
     ordered_orbits = [sorted(orbit) for orbit in orbits]
     ordered_orbits.sort(key=lambda orbit: (orbit[0], len(orbit), orbit))
+    pure_orbit_sets = {frozenset(orbit) for orbit in orbits}
+    coupled_orbits = [
+        sorted(orbit)
+        for orbit in group_orbits
+        if frozenset(orbit) not in pure_orbit_sets
+    ]
+    coupled_orbits.sort(key=lambda orbit: (orbit[0], len(orbit), orbit))
     orbit_sizes = sorted(len(orbit) for orbit in ordered_orbits)
     independent_permutation_count = math.prod(
         math.factorial(size) for size in orbit_sizes
@@ -903,6 +915,43 @@ def analyse_symmetry_orbits(
         "independent_permutation_count": independent_permutation_count,
         "factorial_redundancy_proxy": independent_permutation_count,
         "orbits": ordered_orbits,
+        "full_group_orbits": [sorted(orbit) for orbit in group_orbits],
+        "has_coupled_symmetry": bool(coupled_orbits),
+        "n_coupled_orbits": len(coupled_orbits),
+        "coupled_orbits": coupled_orbits,
+    }
+
+
+def analyse_obligatory_relations(abstracted: AbstractedNetwork) -> dict[str, int]:
+    """Count obligatory isomer and oligomer relations in an abstract network.
+
+    The counts use the same conservation-law IO-group semantics as the
+    benchmark-information analysis: same-level member pairs are obligatory
+    isomers, while member pairs at distinct levels in one IO group are
+    obligatory oligomers.
+    """
+    reactions = ReactionNetwork.from_str(abstracted.reactions)
+    law = ConservationLawFinder.find(
+        reactions,
+        species=tuple(str(letter) for letter in abstracted.ground_truth),
+        max_level=12,
+    )
+    isomer_relations = 0
+    oligomer_relations = 0
+
+    for group in law.io_groups:
+        levels = tuple(group.levels)
+        for _, members in levels:
+            n_members = len(members)
+            isomer_relations += n_members * (n_members - 1) // 2
+        for index, (_, left_members) in enumerate(levels):
+            for _, right_members in levels[index + 1 :]:
+                oligomer_relations += len(left_members) * len(right_members)
+
+    return {
+        "n_io_groups": len(law.io_groups),
+        "isomer_relations": isomer_relations,
+        "oligomer_relations": oligomer_relations,
     }
 
 
@@ -946,6 +995,84 @@ def _normalize_symmetry_targets(
     return target_symmetry_orbits, normalized_sizes
 
 
+def _normalize_open_relation_range(
+    target: Optional[Sequence[int]],
+    *,
+    name: str,
+) -> Optional[tuple[int, int]]:
+    """Validate a strict open interval for an obligatory-relation count."""
+    if target is None:
+        return None
+    if isinstance(target, (str, bytes)):
+        raise ValueError(f"{name} must be a two-integer range")
+
+    try:
+        lower, upper = tuple(target)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{name} must be a two-integer range") from exc
+
+    for value in (lower, upper):
+        if isinstance(value, bool):
+            raise ValueError(f"{name} bounds must be non-negative integers")
+        normalized = int(value)
+        if normalized != value or normalized < 0:
+            raise ValueError(f"{name} bounds must be non-negative integers")
+
+    lower, upper = int(lower), int(upper)
+    if lower >= upper:
+        raise ValueError(f"{name} requires lower < upper")
+    return lower, upper
+
+
+def _normalize_open_density_range(
+    target: Optional[Sequence[float]],
+    *,
+    name: str,
+) -> Optional[tuple[float, float]]:
+    """Validate a strict open percentage interval for relation density."""
+    if target is None:
+        return None
+    if isinstance(target, (str, bytes)):
+        raise ValueError(f"{name} must be a two-number percentage range")
+
+    try:
+        lower, upper = tuple(target)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            f"{name} must be a two-number percentage range"
+        ) from exc
+
+    normalized_bounds: list[float] = []
+    for value in (lower, upper):
+        if isinstance(value, bool):
+            raise ValueError(f"{name} bounds must be numbers from 0 to 100")
+        try:
+            normalized = float(value)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                f"{name} bounds must be numbers from 0 to 100"
+            ) from exc
+        if not math.isfinite(normalized) or not 0.0 <= normalized <= 100.0:
+            raise ValueError(f"{name} bounds must be numbers from 0 to 100")
+        normalized_bounds.append(normalized)
+
+    lower, upper = normalized_bounds
+    if lower >= upper:
+        raise ValueError(f"{name} requires lower < upper")
+    return lower, upper
+
+
+def _relation_density_percent(
+    n_relations: int,
+    n_entities: int,
+) -> float:
+    """Return relations as a percentage of all unordered entity pairs."""
+    possible_pairs = int(n_entities) * (int(n_entities) - 1) // 2
+    if possible_pairs <= 0:
+        return 0.0
+    return 100.0 * int(n_relations) / possible_pairs
+
+
 def _pattern_counts(reactions: Iterable[ConcreteReaction]) -> Counter[str]:
     return Counter(
         concrete_reaction_to_reaction(reaction).pattern
@@ -974,6 +1101,11 @@ def select_connected_subnetwork(
     strict_pattern_counts: bool = True,
     target_symmetry_orbits: Optional[int] = None,
     target_symmetry_orbit_sizes: Optional[Sequence[int]] = None,
+    exclude_coupled_symmetry: bool = True,
+    target_isomer_relations: Optional[Sequence[int]] = None,
+    target_oligomer_relations: Optional[Sequence[int]] = None,
+    target_isomer_density_percent: Optional[Sequence[float]] = None,
+    target_oligomer_density_percent: Optional[Sequence[float]] = None,
 ) -> SelectedNetwork:
     """Select an exact-size connected subnetwork from candidate reactions.
 
@@ -1019,6 +1151,25 @@ def select_connected_subnetwork(
         pair blocks.
         An empty sequence requires an asymmetric network.
     :type target_symmetry_orbit_sizes: Optional[Sequence[int]]
+    :param exclude_coupled_symmetry: When symmetry control is active, reject
+        networks having full automorphism-group orbits that are not pure,
+        independently permutable blocks.
+    :type exclude_coupled_symmetry: bool
+    :param target_isomer_relations: Optional strict open interval for the
+        number of obligatory isomer relations. For example, ``(50, 80)``
+        requires ``50 < n_isomers < 80``.
+    :type target_isomer_relations: Optional[Sequence[int]]
+    :param target_oligomer_relations: Optional strict open interval for the
+        number of obligatory oligomer relations.
+    :type target_oligomer_relations: Optional[Sequence[int]]
+    :param target_isomer_density_percent: Optional strict open interval for
+        obligatory isomer-relation density as a percentage of all unordered
+        entity pairs.
+    :type target_isomer_density_percent: Optional[Sequence[float]]
+    :param target_oligomer_density_percent: Optional strict open interval for
+        obligatory oligomer-relation density as a percentage of all unordered
+        entity pairs.
+    :type target_oligomer_density_percent: Optional[Sequence[float]]
     :return: Exact connected selected network.
     :rtype: SelectedNetwork
     :raises ValueError: If arguments or the mandatory base network are invalid.
@@ -1047,6 +1198,28 @@ def select_connected_subnetwork(
         target_symmetry_orbit_sizes,
     )
     symmetry_control_enabled = target_symmetry_orbits is not None
+    normalized_isomer_range = _normalize_open_relation_range(
+        target_isomer_relations,
+        name="target_isomer_relations",
+    )
+    normalized_oligomer_range = _normalize_open_relation_range(
+        target_oligomer_relations,
+        name="target_oligomer_relations",
+    )
+    normalized_isomer_density_range = _normalize_open_density_range(
+        target_isomer_density_percent,
+        name="target_isomer_density_percent",
+    )
+    normalized_oligomer_density_range = _normalize_open_density_range(
+        target_oligomer_density_percent,
+        name="target_oligomer_density_percent",
+    )
+    relation_control_enabled = (
+        normalized_isomer_range is not None
+        or normalized_oligomer_range is not None
+        or normalized_isomer_density_range is not None
+        or normalized_oligomer_density_range is not None
+    )
 
     pattern_targets = (
         reaction_pattern_target_counts(target_reactions, reaction_pattern_ratios)
@@ -1133,6 +1306,13 @@ def select_connected_subnetwork(
     max_new_per_edge = max((len(s) for s in species_sets), default=0)
     master_rng = random.Random(random_seed)
     rejected_symmetry_profiles: Counter[tuple[int, ...]] = Counter()
+    rejected_coupled_symmetry_profiles: Counter[
+        tuple[tuple[str, ...], ...]
+    ] = Counter()
+    rejected_obligatory_relation_profiles: Counter[tuple[int, int]] = Counter()
+    rejected_obligatory_density_profiles: Counter[
+        tuple[float, float]
+    ] = Counter()
 
     for attempt in range(attempts):
         rng = random.Random(master_rng.randrange(2**63))
@@ -1195,6 +1375,7 @@ def select_connected_subnetwork(
                     )
 
                 symmetry_analysis: Optional[dict[str, Any]] = None
+                symmetry_matches = True
                 if symmetry_control_enabled:
                     symmetry_analysis = analyse_symmetry_orbits(abstracted)
                     observed_sizes = tuple(symmetry_analysis["orbit_sizes"])
@@ -1206,32 +1387,131 @@ def select_connected_subnetwork(
                             symmetry_matches
                             and observed_sizes == normalized_orbit_sizes
                         )
+                    coupled_profile = tuple(
+                        tuple(orbit)
+                        for orbit in symmetry_analysis["coupled_orbits"]
+                    )
+                    if exclude_coupled_symmetry and coupled_profile:
+                        symmetry_matches = False
+                        rejected_coupled_symmetry_profiles[coupled_profile] += 1
                     if not symmetry_matches:
                         rejected_symmetry_profiles[observed_sizes] += 1
-                        # With a molecule-only target, internal reactions can
-                        # still change the orbit structure without exceeding
-                        # the molecule count. Keep growing this attempt. An
-                        # exact reaction target has no remaining slots, so a
-                        # new randomized attempt is required.
-                        if target_reactions is not None:
-                            break
-                    else:
-                        network = SelectedNetwork(
-                            reactions=network.reactions,
-                            seed_molecules=network.seed_molecules,
-                            metadata={
-                                **dict(network.metadata),
+
+                obligatory_relation_analysis: Optional[dict[str, Any]] = None
+                relation_matches = True
+                if relation_control_enabled:
+                    obligatory_relation_analysis = analyse_obligatory_relations(
+                        abstracted
+                    )
+                    observed_relations = (
+                        obligatory_relation_analysis["isomer_relations"],
+                        obligatory_relation_analysis["oligomer_relations"],
+                    )
+                    n_entities = len(abstracted.spool)
+                    observed_densities = (
+                        _relation_density_percent(
+                            observed_relations[0],
+                            n_entities,
+                        ),
+                        _relation_density_percent(
+                            observed_relations[1],
+                            n_entities,
+                        ),
+                    )
+                    obligatory_relation_analysis.update(
+                        {
+                            "possible_entity_pairs": (
+                                n_entities * (n_entities - 1) // 2
+                            ),
+                            "isomer_density_percent": observed_densities[0],
+                            "oligomer_density_percent": observed_densities[1],
+                        }
+                    )
+                    if normalized_isomer_range is not None:
+                        lower, upper = normalized_isomer_range
+                        relation_matches = lower < observed_relations[0] < upper
+                    if normalized_oligomer_range is not None:
+                        lower, upper = normalized_oligomer_range
+                        relation_matches = (
+                            relation_matches
+                            and lower < observed_relations[1] < upper
+                        )
+                    if normalized_isomer_density_range is not None:
+                        lower, upper = normalized_isomer_density_range
+                        relation_matches = (
+                            relation_matches
+                            and lower < observed_densities[0] < upper
+                        )
+                    if normalized_oligomer_density_range is not None:
+                        lower, upper = normalized_oligomer_density_range
+                        relation_matches = (
+                            relation_matches
+                            and lower < observed_densities[1] < upper
+                        )
+                    if not relation_matches:
+                        rejected_obligatory_relation_profiles[observed_relations] += 1
+                        rounded_densities = tuple(
+                            round(value, 6)
+                            for value in observed_densities
+                        )
+                        rejected_obligatory_density_profiles[
+                            rounded_densities
+                        ] += 1
+
+                if symmetry_matches and relation_matches:
+                    metadata = dict(network.metadata)
+                    if symmetry_control_enabled:
+                        metadata.update(
+                            {
                                 "target_symmetry_orbits": target_symmetry_orbits,
                                 "target_symmetry_orbit_sizes": (
                                     list(normalized_orbit_sizes)
                                     if normalized_orbit_sizes is not None else None
                                 ),
+                                "exclude_coupled_symmetry": bool(
+                                    exclude_coupled_symmetry
+                                ),
                                 "symmetry_analysis": symmetry_analysis,
-                            },
+                            }
                         )
-                        return network
-                else:
-                    return network
+                    if relation_control_enabled:
+                        metadata.update(
+                            {
+                                "target_isomer_relations": (
+                                    list(normalized_isomer_range)
+                                    if normalized_isomer_range is not None else None
+                                ),
+                                "target_oligomer_relations": (
+                                    list(normalized_oligomer_range)
+                                    if normalized_oligomer_range is not None else None
+                                ),
+                                "target_isomer_density_percent": (
+                                    list(normalized_isomer_density_range)
+                                    if normalized_isomer_density_range is not None
+                                    else None
+                                ),
+                                "target_oligomer_density_percent": (
+                                    list(normalized_oligomer_density_range)
+                                    if normalized_oligomer_density_range is not None
+                                    else None
+                                ),
+                                "obligatory_relation_analysis": (
+                                    obligatory_relation_analysis
+                                ),
+                            }
+                        )
+                    return SelectedNetwork(
+                        reactions=network.reactions,
+                        seed_molecules=network.seed_molecules,
+                        metadata=metadata,
+                    )
+
+                # With a molecule-only target, internal reactions can still
+                # alter the symmetry and conservation-law profiles without
+                # exceeding the molecule count. An exact reaction target has
+                # no remaining slots, so a new randomized attempt is required.
+                if target_reactions is not None:
+                    break
 
             if target_reactions is not None and len(selected) >= target_reactions:
                 break
@@ -1368,9 +1648,44 @@ def select_connected_subnetwork(
             list(normalized_orbit_sizes)
             if normalized_orbit_sizes is not None else None
         ),
+        "exclude_coupled_symmetry": bool(exclude_coupled_symmetry),
+        "target_isomer_relations": (
+            list(normalized_isomer_range)
+            if normalized_isomer_range is not None else None
+        ),
+        "target_oligomer_relations": (
+            list(normalized_oligomer_range)
+            if normalized_oligomer_range is not None else None
+        ),
+        "target_isomer_density_percent": (
+            list(normalized_isomer_density_range)
+            if normalized_isomer_density_range is not None else None
+        ),
+        "target_oligomer_density_percent": (
+            list(normalized_oligomer_density_range)
+            if normalized_oligomer_density_range is not None else None
+        ),
         "rejected_symmetry_profiles": {
             str(list(profile)): count
             for profile, count in sorted(rejected_symmetry_profiles.items())
+        },
+        "rejected_coupled_symmetry_profiles": {
+            str([list(orbit) for orbit in profile]): count
+            for profile, count in sorted(
+                rejected_coupled_symmetry_profiles.items()
+            )
+        },
+        "rejected_obligatory_relation_profiles": {
+            str(list(profile)): count
+            for profile, count in sorted(
+                rejected_obligatory_relation_profiles.items()
+            )
+        },
+        "rejected_obligatory_density_profiles": {
+            str(list(profile)): count
+            for profile, count in sorted(
+                rejected_obligatory_density_profiles.items()
+            )
         },
         "base_reaction_pattern_counts": {
             name: int(base_pattern_counts[name]) for name in REACTION_PATTERN_ORDER
@@ -1662,6 +1977,11 @@ def generate_mod_network(
     strict_pattern_counts: bool = True,
     target_symmetry_orbits: Optional[int] = None,
     target_symmetry_orbit_sizes: Optional[Sequence[int]] = None,
+    exclude_coupled_symmetry: bool = True,
+    target_isomer_relations: Optional[Sequence[int]] = None,
+    target_oligomer_relations: Optional[Sequence[int]] = None,
+    target_isomer_density_percent: Optional[Sequence[float]] = None,
+    target_oligomer_density_percent: Optional[Sequence[float]] = None,
 ) -> SelectedNetwork | tuple[SelectedNetwork, SelectedNetwork]:
     """Generate a network from seeds and MØD rules.
 
@@ -1745,6 +2065,23 @@ def generate_mod_network(
     :param target_symmetry_orbit_sizes: Optional exact selected-network
         independent-block size profile, such as ``(2, 2)``.
     :type target_symmetry_orbit_sizes: Optional[Sequence[int]]
+    :param exclude_coupled_symmetry: When symmetry control is active, reject
+        selected networks containing non-pure coupled automorphism orbits.
+    :type exclude_coupled_symmetry: bool
+    :param target_isomer_relations: Optional strict open interval for
+        obligatory isomer relations, e.g. ``(50, 80)`` for ``50 < n < 80``.
+    :type target_isomer_relations: Optional[Sequence[int]]
+    :param target_oligomer_relations: Optional strict open interval for
+        obligatory oligomer relations.
+    :type target_oligomer_relations: Optional[Sequence[int]]
+    :param target_isomer_density_percent: Optional strict open interval for
+        obligatory isomer-relation density, expressed as a percentage of all
+        unordered entity pairs.
+    :type target_isomer_density_percent: Optional[Sequence[float]]
+    :param target_oligomer_density_percent: Optional strict open interval for
+        obligatory oligomer-relation density, expressed as a percentage of all
+        unordered entity pairs.
+    :type target_oligomer_density_percent: Optional[Sequence[float]]
     :return: A selected network, the full expanded network, or a tuple
         ``(selected_network, full_network)`` according to ``output_mode``.
     :rtype: SelectedNetwork | tuple[SelectedNetwork, SelectedNetwork]
@@ -1779,9 +2116,14 @@ def generate_mod_network(
     if output_mode == "all" and (
         target_symmetry_orbits is not None
         or target_symmetry_orbit_sizes is not None
+        or target_isomer_relations is not None
+        or target_oligomer_relations is not None
+        or target_isomer_density_percent is not None
+        or target_oligomer_density_percent is not None
     ):
         raise ValueError(
-            "symmetry targets control selected subnetworks only; "
+            "symmetry and obligatory-relation targets control selected "
+            "subnetworks only; "
             "use output_mode='selected' or 'both'"
         )
 
@@ -1802,6 +2144,22 @@ def generate_mod_network(
         target_symmetry_orbit_sizes,
     )
     target_symmetry_orbit_sizes = normalized_orbit_sizes
+    target_isomer_relations = _normalize_open_relation_range(
+        target_isomer_relations,
+        name="target_isomer_relations",
+    )
+    target_oligomer_relations = _normalize_open_relation_range(
+        target_oligomer_relations,
+        name="target_oligomer_relations",
+    )
+    target_isomer_density_percent = _normalize_open_density_range(
+        target_isomer_density_percent,
+        name="target_isomer_density_percent",
+    )
+    target_oligomer_density_percent = _normalize_open_density_range(
+        target_oligomer_density_percent,
+        name="target_oligomer_density_percent",
+    )
 
     dg, canonical_seeds, candidates = expand_mod_candidate_dg(
         seed_molecules,
@@ -1884,6 +2242,11 @@ def generate_mod_network(
         strict_pattern_counts=strict_pattern_counts,
         target_symmetry_orbits=target_symmetry_orbits,
         target_symmetry_orbit_sizes=target_symmetry_orbit_sizes,
+        exclude_coupled_symmetry=exclude_coupled_symmetry,
+        target_isomer_relations=target_isomer_relations,
+        target_oligomer_relations=target_oligomer_relations,
+        target_isomer_density_percent=target_isomer_density_percent,
+        target_oligomer_density_percent=target_oligomer_density_percent,
     )
     selected_metadata = {
         **dict(selected.metadata),
@@ -1935,6 +2298,11 @@ def extend_mod_network(
     strict_pattern_counts: bool = True,
     target_symmetry_orbits: Optional[int] = None,
     target_symmetry_orbit_sizes: Optional[Sequence[int]] = None,
+    exclude_coupled_symmetry: bool = True,
+    target_isomer_relations: Optional[Sequence[int]] = None,
+    target_oligomer_relations: Optional[Sequence[int]] = None,
+    target_isomer_density_percent: Optional[Sequence[float]] = None,
+    target_oligomer_density_percent: Optional[Sequence[float]] = None,
 ) -> SelectedNetwork:
     """Extend an existing connected network to exact target counts.
 
@@ -1979,6 +2347,23 @@ def extend_mod_network(
     :param target_symmetry_orbit_sizes: Optional exact extended-network
         independent-block size profile, such as ``(2, 2)``.
     :type target_symmetry_orbit_sizes: Optional[Sequence[int]]
+    :param exclude_coupled_symmetry: When symmetry control is active, reject
+        extended networks containing non-pure coupled automorphism orbits.
+    :type exclude_coupled_symmetry: bool
+    :param target_isomer_relations: Optional strict open interval for
+        obligatory isomer relations.
+    :type target_isomer_relations: Optional[Sequence[int]]
+    :param target_oligomer_relations: Optional strict open interval for
+        obligatory oligomer relations.
+    :type target_oligomer_relations: Optional[Sequence[int]]
+    :param target_isomer_density_percent: Optional strict open interval for
+        obligatory isomer-relation density as a percentage of all unordered
+        entity pairs.
+    :type target_isomer_density_percent: Optional[Sequence[float]]
+    :param target_oligomer_density_percent: Optional strict open interval for
+        obligatory oligomer-relation density as a percentage of all unordered
+        entity pairs.
+    :type target_oligomer_density_percent: Optional[Sequence[float]]
     :return: Extended exact connected network.
     :rtype: SelectedNetwork
     :raises ValueError: If targets are below original counts or inputs are invalid.
@@ -2019,6 +2404,22 @@ def extend_mod_network(
         target_symmetry_orbit_sizes,
     )
     target_symmetry_orbit_sizes = normalized_orbit_sizes
+    target_isomer_relations = _normalize_open_relation_range(
+        target_isomer_relations,
+        name="target_isomer_relations",
+    )
+    target_oligomer_relations = _normalize_open_relation_range(
+        target_oligomer_relations,
+        name="target_oligomer_relations",
+    )
+    target_isomer_density_percent = _normalize_open_density_range(
+        target_isomer_density_percent,
+        name="target_isomer_density_percent",
+    )
+    target_oligomer_density_percent = _normalize_open_density_range(
+        target_oligomer_density_percent,
+        name="target_oligomer_density_percent",
+    )
 
     _, canonical_base_molecules, candidates = expand_mod_candidate_dg(
         base.molecules,
@@ -2045,6 +2446,11 @@ def extend_mod_network(
         strict_pattern_counts=strict_pattern_counts,
         target_symmetry_orbits=target_symmetry_orbits,
         target_symmetry_orbit_sizes=target_symmetry_orbit_sizes,
+        exclude_coupled_symmetry=exclude_coupled_symmetry,
+        target_isomer_relations=target_isomer_relations,
+        target_oligomer_relations=target_oligomer_relations,
+        target_isomer_density_percent=target_isomer_density_percent,
+        target_oligomer_density_percent=target_oligomer_density_percent,
     )
     metadata = {
         **dict(base.metadata),
@@ -2453,6 +2859,7 @@ __all__ = [
     "process_reactions",
     "analyse_reaction_patterns",
     "analyse_symmetry_orbits",
+    "analyse_obligatory_relations",
     "clean_concrete_reactions",
     "canonicalize_with_mod",
     "expand_mod_candidate_dg",

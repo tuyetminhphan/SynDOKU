@@ -24,8 +24,7 @@ class LetterSelector:
     1. MRV, i.e. smallest domain
     2. reaction completion gain
     3. isomer/oligomer group bonus
-    4. reaction frequency
-    5. alphabetical order
+    4. alphabetical order
 
     IO group bonus
     --------------
@@ -42,7 +41,6 @@ class LetterSelector:
         problem: Problem,
         domain: Domain,
         use_io_bonus: bool = True,
-        use_weighted_degree: bool = True,
         max_level: int = 12,
     ) -> None:
         """
@@ -55,30 +53,16 @@ class LetterSelector:
         :param use_io_bonus: Whether to use conservation-law IO-group
             membership as a letter-selection bonus.
         :type use_io_bonus: bool
-        :param use_weighted_degree: Whether to use dom/wdeg as the primary score.
-            If False, plain MRV domain size is used instead.
-        :type use_weighted_degree: bool
         :param max_level: Maximum formula-scale level accepted when the
             conservation law must be built lazily.
         :type max_level: int
         """
         self._problem = problem
         self._domain = domain
-        self._use_weighted_degree = bool(use_weighted_degree)
         self._use_io_bonus = bool(use_io_bonus)
         self._max_level = int(max_level)
-        self._use_weighted_degree = bool(use_weighted_degree)
 
         self._letters_all: Set[str] = set(problem.letters)
-
-        # Reaction frequency.
-        self._freq: Dict[str, int] = problem.letter_frequencies(
-            weight_by_coeff=False
-        )
-
-        # Dynamic reaction weights for dom/wdeg.
-        # Missing reaction indices default to 1.0.
-        self._reaction_weights: Dict[int, float] = {}
 
         # One-side-completion gain is only used in inference / missing-species mode.
         self._use_side_completion_gain: bool = bool(
@@ -232,50 +216,6 @@ class LetterSelector:
             dict(self._io_bonus),
         )
 
-    def _reaction_weight(self, ridx: int) -> float:
-        """
-        Return current dynamic weight for one reaction.
-
-        Missing reactions use weight 1.0.
-        """
-        return float(self._reaction_weights.get(int(ridx), 1.0))
-
-    def bump_reaction_weight(
-        self,
-        ridx: int,
-        amount: float = -0.15,
-    ) -> None:
-        """
-        Increase the dynamic weight of a reaction.
-
-        Call this from the solver when a reaction causes failure,
-        contradiction, or a strong pruning event.
-        """
-        ridx = int(ridx)
-        self._reaction_weights[ridx] = (
-            self._reaction_weight(ridx) - float(amount)
-        )
-
-    def _weighted_degree(
-        self,
-        unassigned: Set[str],
-        letter: str,
-    ) -> float:
-        """
-        Weighted degree of a letter.
-
-        This is the sum of dynamic weights of reactions incident to the letter.
-        """
-        total = 0.0
-
-        for ridx in self._incident.get(letter, []):
-            involved = self._rx_letters[ridx]
-
-            if involved & unassigned:
-                total += self._reaction_weight(ridx)
-
-        return total
-        
     # ------------------ articulation (Tarjan, no networkx) ------------------
 
     # def _articulation_strengths(self, nodes: Set[str]) -> Dict[str, int]:
@@ -396,8 +336,7 @@ class LetterSelector:
 
     #             hops = dist[t]
     #             unassigned_on_path = sum(1 for v in path if v in unassigned)
-    #             freq_sum = sum(int(self._freq.get(v, 0)) for v in path)
-    #             key = (unassigned_on_path, hops, -freq_sum, tuple(path))
+    #             key = (unassigned_on_path, hops, tuple(path))
 
     #             if best_key is None or key < best_key:
     #                 best_key = key
@@ -409,7 +348,7 @@ class LetterSelector:
 
     #     focus = set(best_path) & set(unassigned)
     #     logger.debug(
-    #         "Flow: best_path unassigned_on_path=%d hops=%d freq_sum=%d path=%s focus=%s",
+    #         "Flow: best_path unassigned_on_path=%d hops=%d path=%s focus=%s",
     #         best_key[0],
     #         best_key[1],
     #         -best_key[2],
@@ -483,7 +422,6 @@ class LetterSelector:
 
         return 3 * gain_full + gain_near + 2 * gain_side
 
-
     def next_letter(
         self,
         unassigned: Set[str],
@@ -510,42 +448,29 @@ class LetterSelector:
         # focus, focus_path = self._best_focus_path(U)
         # art = self._articulation_strengths(U)
 
-        scored: List[Tuple[Tuple[float, int, int, str], str]] = []
+        scored: List[Tuple[Tuple[int, int, int, str], str]] = []
         for letter in sorted(remaining):
             dom_size = int(self._domain.letter_size(letter))
-            if self._use_weighted_degree:
-                wdeg = float(self._weighted_degree(remaining, letter))
-                dom_score = dom_size / (1.0 + wdeg)
-            else:
-                wdeg = 0.0
-                dom_score = float(dom_size)
-
             comp = int(self._completion_gain(remaining, letter))
             io_bonus = int(self._io_bonus.get(letter, 0))
-            # freq = int(self._freq.get(letter, 0))
             # art_s = int(art.get(L, 0))
             # on_focus = 1 if (focus and L in focus) else 0
 
-            # MRV first, then maximize completion, IO bonus, frequency.
+            # MRV first, then maximize completion and IO bonus.
             key = (
-                dom_score,
+                dom_size,
                 -comp,
                 -io_bonus,
                 # -on_focus,
                 # -art_s,
-                # -freq,
                 letter,
             )
             scored.append((key, letter))
 
             logger.debug(
-                "Score L=%s dom=%d use_wdeg=%s wdeg=%.3f dom_score=%.1f "
-                "comp=%d io=%d side_gain=%s key=%s",
+                "Score L=%s dom=%d comp=%d io=%d side_gain=%s key=%s",
                 letter,
                 dom_size,
-                self._use_weighted_degree,
-                wdeg,
-                dom_score,
                 comp,
                 io_bonus,
                 self._use_side_completion_gain,

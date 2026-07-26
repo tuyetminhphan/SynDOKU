@@ -63,10 +63,10 @@ class BacktrackSolver:
         *,
         constraints: Sequence[Constraint],
         use_range_pruning: bool = True,
-        use_weighted_degree: bool = True,
         use_io_selector_bonus: Optional[bool] = None,
         use_mass_pruning: bool = True,
         mass_decimals: int = 5,
+        composition_poset_pruning: Optional[bool] = None,
         io_pruning: bool = True,
         split_merge_pruning: bool = True,
         exhaustive_formula_pruning: bool = False,
@@ -102,18 +102,19 @@ class BacktrackSolver:
         :type constraints: Sequence[Constraint]
         :param use_range_pruning: Whether to use simple C/H range checks.
         :type use_range_pruning: bool
-        :param use_weighted_degree: Whether to use dom/wdeg as the primary score.
-            If False, plain MRV domain size is used instead.
-        :type use_weighted_degree: bool
         :param use_io_selector_bonus: Whether conservation-law IO groups break
-            MRV ties. If ``None``, this follows ``io_pruning`` so disabling IO
-            pruning also disables the previously hidden selector influence.
+            MRV ties. If ``None``, the bonus is enabled independently of
+            ``io_pruning``.
         :type use_io_selector_bonus: Optional[bool]
         :param use_mass_pruning: Whether to enable mass propagation in
             :class:`DomainPruner`.
         :type use_mass_pruning: bool
         :param mass_decimals: Decimal precision used for mass scaling.
         :type mass_decimals: int
+        :param composition_poset_pruning: Enable the paper's componentwise
+            composition-subset DAG pruning. If ``None``, enable it when an
+            ``AtomBalance`` constraint is present.
+        :type composition_poset_pruning: Optional[bool]
         :param io_pruning: Whether to enable isomer & oligomer pruning.
         :type io_pruning: bool
         :param split_merge_pruning: Whether to enable split/merge pruning.
@@ -193,14 +194,18 @@ class BacktrackSolver:
         self.constraints: Tuple[Constraint, ...] = tuple(constraints)
 
         self.use_range_pruning: bool = bool(use_range_pruning)
-        self.use_weighted_degree: bool = bool(use_weighted_degree)
 
         self.use_mass_pruning: bool = bool(use_mass_pruning)
         self.mass_decimals: int = int(mass_decimals)
+        self.composition_poset_pruning: bool = (
+            any(getattr(c, "name", "") == "AtomBalance" for c in self.constraints)
+            if composition_poset_pruning is None
+            else bool(composition_poset_pruning)
+        )
 
         self.io_pruning: bool = bool(io_pruning)
         self.use_io_selector_bonus: bool = (
-            self.io_pruning
+            True
             if use_io_selector_bonus is None
             else bool(use_io_selector_bonus)
         )
@@ -530,6 +535,12 @@ class BacktrackSolver:
 
         all_pool: Set[str] = set(problem.fpool.keys())
         solutions: List[Dict[str, str]] = []
+        max_assigned_species = 0
+
+        logger.info(
+            "[decomp] Assignment progress: 0/%d species assigned",
+            len(problem.letters),
+        )
 
         cache: Dict[
             Tuple[Tuple[str, ...], frozenset],
@@ -658,6 +669,17 @@ class BacktrackSolver:
             :return: Whether search should stop early.
             :rtype: bool
             """
+            nonlocal max_assigned_species
+
+            assigned_species = len(partial)
+            if assigned_species > max_assigned_species:
+                max_assigned_species = assigned_species
+                logger.info(
+                    "[decomp] Assignment progress: %d/%d species assigned",
+                    max_assigned_species,
+                    len(problem.letters),
+                )
+
             if i == len(subs_list):
                 solutions.append(dict(partial))
                 logger.info("[decomp] FULL solution #%d", len(solutions))
@@ -714,6 +736,7 @@ class BacktrackSolver:
             "component_sizes": [len(p.letters) for p in subs_list],
             "component_rxn_counts": [len(p.reactions) for p in subs_list],
             "frontier_pruning": self.use_frontier_pruning,
+            "max_assigned_species": max_assigned_species,
         }
 
         if trace_enabled:
@@ -762,6 +785,7 @@ class BacktrackSolver:
             # Search-tree size
             "nodes": 0,  # number of recursive states visited
             "branches": 0,  # number of candidate assignments tried
+            "max_assigned_species": 0,
             # Exact validation
             "full_reaction_checks": 0,  # fully assigned reactions checked
             "full_reaction_failures": 0,
@@ -827,6 +851,7 @@ class BacktrackSolver:
             max_formula_sums=self.max_formula_sums,
             mass_pruning=self.use_mass_pruning,
             mass_decimals=self.mass_decimals,
+            composition_poset_pruning=self.composition_poset_pruning,
         )
 
         # Initial pruning must be global because no frontier exists yet.
@@ -1015,6 +1040,13 @@ class BacktrackSolver:
         assigned: Dict[str, str] = {}
         solutions: List[Dict[str, str]] = []
         depth = 0
+        max_assigned_species = 0
+
+        logger.info(
+            "%sAssignment progress: 0/%d species assigned",
+            log_tag,
+            len(letters),
+        )
 
         def min_max_sum_C(letter_list: Sequence[str]) -> Optional[Tuple[int, int]]:
             mn = mx = 0
@@ -1088,7 +1120,7 @@ class BacktrackSolver:
 
             return True
 
-        def select_unassigned(use_weighted_degree: bool = True) -> Optional[str]:
+        def select_unassigned() -> Optional[str]:
             unassigned = [letter for letter in letters if letter not in assigned]
 
             if unknown_mode:
@@ -1106,10 +1138,9 @@ class BacktrackSolver:
                 problem,
                 dom_obj,
                 use_io_bonus=self.use_io_selector_bonus,
-                use_weighted_degree=use_weighted_degree,
             )
 
-            return selector.next_letter(unassigned)
+            return selector.next_letter(set(unassigned))
 
         def order_values(letter: str) -> List[str]:
             score = {}
@@ -1982,9 +2013,21 @@ class BacktrackSolver:
         def recurse() -> bool:
             nonlocal domains
             nonlocal depth
+            nonlocal max_assigned_species
 
             depth += 1
             stats["nodes"] += 1
+
+            assigned_species = len(assigned)
+            if assigned_species > max_assigned_species:
+                max_assigned_species = assigned_species
+                stats["max_assigned_species"] = max_assigned_species
+                logger.info(
+                    "%sAssignment progress: %d/%d species assigned",
+                    log_tag,
+                    max_assigned_species,
+                    len(letters),
+                )
 
             if unknown_mode and not input_pool_coverage_possible():
                 reject_input_coverage(
@@ -2020,7 +2063,7 @@ class BacktrackSolver:
                 depth -= 1
                 return stop
 
-            letter = select_unassigned(self.use_weighted_degree)
+            letter = select_unassigned()
 
             if letter is None:
                 if unknown_mode:
@@ -2434,6 +2477,7 @@ class BacktrackSolver:
             "allow_unknown": unknown_mode,
             "template_propagation": closed_template_propagation,
             "io_selector_bonus": self.use_io_selector_bonus,
+            "max_assigned_species": max_assigned_species,
             "stats": stats,
         }
 

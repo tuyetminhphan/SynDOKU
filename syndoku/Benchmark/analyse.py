@@ -493,6 +493,8 @@ OUTPUT_COLUMNS = [
     "Sym.",
     "Iso.",
     "Olig.",
+    "Iso. density (%)",
+    "Olig. density (%)",
 
     # Additional diagnostics
     "Sym. orbits",
@@ -635,6 +637,25 @@ def choose2(n: int) -> int:
         return 0
 
     return n * (n - 1) // 2
+
+
+def relation_density_percent(
+    n_relations: int,
+    n_entities: int,
+) -> float:
+    """
+    Return the percentage of unordered entity pairs carrying a relation.
+
+    The denominator is the number of possible unordered pairs,
+    ``C(n_entities, 2)``. Networks with fewer than two entities have no
+    possible pairs and therefore receive density zero.
+    """
+    possible_pairs = choose2(n_entities)
+
+    if possible_pairs == 0:
+        return 0.0
+
+    return 100.0 * int(n_relations) / possible_pairs
 
 
 # =============================================================================
@@ -1038,6 +1059,13 @@ def analyze_network_file(
     ) or ()
 
     io_data = analyze_io_groups(io_groups)
+    n_entities = int(network_data["n_entities"])
+    n_isomer_relations = int(
+        io_data["isomer_relations"]
+    )
+    n_oligomer_relations = int(
+        io_data["oligomer_relations"]
+    )
 
     # -----------------------------------------------------------------
     # Compose CSV row
@@ -1046,7 +1074,7 @@ def analyze_network_file(
         "Network": network_name,
         "Data path": data_path,
 
-        "|X|": int(network_data["n_entities"]),
+        "|X|": n_entities,
         "|R|": int(network_data["n_reactions"]),
         "dR": float(network_data["dR"]),
         "dRmax": int(network_data["dRmax"]),
@@ -1061,11 +1089,15 @@ def analyze_network_file(
         "Sym.": int(
             symmetry_data["pairwise_relations"]
         ),
-        "Iso.": int(
-            io_data["isomer_relations"]
+        "Iso.": n_isomer_relations,
+        "Olig.": n_oligomer_relations,
+        "Iso. density (%)": relation_density_percent(
+            n_isomer_relations,
+            n_entities,
         ),
-        "Olig.": int(
-            io_data["oligomer_relations"]
+        "Olig. density (%)": relation_density_percent(
+            n_oligomer_relations,
+            n_entities,
         ),
 
         "Sym. orbits": int(
@@ -1168,7 +1200,8 @@ def analyze_networks_to_csv(
         Maximum conservation-law IO level.
 
     decimal_places:
-        Rounding precision for dR and percentages.
+        Rounding precision for dR, reaction percentages, and obligatory
+        relation densities.
 
     append:
         If True and output_csv already exists:
@@ -1211,8 +1244,10 @@ def analyze_networks_to_csv(
             f"{row['N_1-m']}, "
             f"{row['N_m-m']}), "
             f"Sym={row['Sym.']}, "
-            f"Iso={row['Iso.']}, "
-            f"Olig={row['Olig.']}"
+            f"Iso={row['Iso.']} "
+            f"({row['Iso. density (%)']:.3f}%), "
+            f"Olig={row['Olig.']} "
+            f"({row['Olig. density (%)']:.3f}%)"
         )
 
     new_df = pd.DataFrame(
@@ -1225,6 +1260,8 @@ def analyze_networks_to_csv(
         "P_1-1 (%)",
         "P_1-m (%)",
         "P_m-m (%)",
+        "Iso. density (%)",
+        "Olig. density (%)",
     ]
 
     new_df[numeric_to_round] = new_df[

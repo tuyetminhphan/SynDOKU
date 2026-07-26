@@ -1,4 +1,7 @@
+import logging
 import unittest
+from unittest.mock import patch
+
 from syndoku.Solver.solver_backtrack_disjoint_edited import BacktrackSolver
 from syndoku.Constraint.atom_balance import AtomBalance
 from syndoku.Constraint.base import Constraint
@@ -6,6 +9,7 @@ from syndoku.Opt.problem import Problem
 from syndoku.TempConstraint.backend import (
     CompositeReactionBackend,
     ReactionBackend,
+    SynReactorBackend,
 )
 
 
@@ -63,6 +67,23 @@ class TestBacktrackSolver(unittest.TestCase):
 
         # Ensure that one of the found solutions matches the provided ground-truth assignment.
         self.assertIn(self.ground_truth, res.solutions)
+        self.assertEqual(
+            res.info["max_assigned_species"],
+            len(self.problem.letters),
+        )
+        self.assertEqual(
+            res.info["stats"]["max_assigned_species"],
+            len(self.problem.letters),
+        )
+
+    def test_logs_assigned_species_progress(self):
+        with self.assertLogs("syndoku.backtrack", level="INFO") as captured:
+            self.solver.solve(self.problem, stop_at_first=True)
+
+        messages = "\n".join(captured.output)
+        self.assertIn("Assignment progress: 0/2 species assigned", messages)
+        self.assertIn("Assignment progress: 1/2 species assigned", messages)
+        self.assertIn("Assignment progress: 2/2 species assigned", messages)
 
     def test_closed_domain_template_propagation_preserves_solution(self):
         problem = Problem.parse(
@@ -74,7 +95,6 @@ class TestBacktrackSolver(unittest.TestCase):
         )
         common = dict(
             constraints=[_MatchingTemplateConstraint()],
-            use_weighted_degree=False,
             io_pruning=False,
             use_mass_pruning=False,
             split_merge_pruning=False,
@@ -108,8 +128,8 @@ class TestBacktrackSolver(unittest.TestCase):
             baseline.info["stats"]["full_reaction_failures"],
         )
 
-    def test_io_selector_bonus_follows_io_pruning_by_default(self):
-        self.assertFalse(
+    def test_io_selector_bonus_is_independent_of_io_pruning_by_default(self):
+        self.assertTrue(
             BacktrackSolver(
                 constraints=[AtomBalance()],
                 io_pruning=False,
@@ -140,6 +160,38 @@ class TestBacktrackSolver(unittest.TestCase):
             backend.apply("rule", ("C",)),
             {("C",), ("N",)},
         )
+
+    def test_synreactor_lazy_mapping_info_is_suppressed(self):
+        disable_levels = []
+
+        class _LazySynReactor:
+            def __init__(self, **kwargs):
+                pass
+
+            @property
+            def smarts_list(self):
+                disable_levels.append(logging.root.manager.disable)
+                return []
+
+        previous_disable = logging.root.manager.disable
+        with (
+            patch(
+                "syndoku.TempConstraint.backend.SynReactor",
+                _LazySynReactor,
+            ),
+            patch(
+                "syndoku.TempConstraint.backend.canonicalize_many",
+                return_value=("C",),
+            ),
+        ):
+            output = SynReactorBackend(suppress_info=True).apply(
+                "[C:1]>>[C:1]",
+                ("C",),
+            )
+
+        self.assertEqual(output, set())
+        self.assertEqual(disable_levels, [logging.INFO])
+        self.assertEqual(logging.root.manager.disable, previous_disable)
 
 
 if __name__ == "__main__":

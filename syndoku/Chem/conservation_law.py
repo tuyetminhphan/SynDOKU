@@ -280,29 +280,29 @@ class ConservationLawFinder:
         return tuple(Fraction(x, 1) for x in ints)
 
     @classmethod
-    def _primitive_positive_ray(
+    def _oriented_primitive_ray(
         cls,
         coord: Tuple[Fraction, ...],
-    ) -> Optional[Tuple[Tuple[Fraction, ...], int]]:
+    ) -> Optional[Tuple[Tuple[Fraction, ...], Fraction]]:
         """
-        Convert a coordinate vector into ``(ray, level)``.
+        Convert a coordinate vector into ``(ray, scale)``.
 
-        The coordinate must be a nonzero integer multiple of a primitive
-        positive ray. If the first nonzero coordinate is negative, the vector is
-        ignored because this implementation only treats positive formula-scale
-        relations as chemically meaningful.
+        The ray retains its orientation, so coordinate vectors on opposite rays
+        remain distinct.  The positive scale is normalized only after all
+        members of a ray have been collected; this makes IO-group levels
+        independent of the arbitrary nullspace basis and species ordering.
 
         **Example**
 
         .. code-block:: python
 
-            coord = (Fraction(4, 1), Fraction(0, 1))
-            returns ((Fraction(1, 1), Fraction(0, 1)), 4)
+            coord = (Fraction(-2, 3), Fraction(-4, 3))
+            returns ((Fraction(-1, 1), Fraction(-2, 1)), Fraction(2, 3))
 
         :param coord: Species coordinate vector across the nullspace basis.
         :type coord: Tuple[Fraction, ...]
-        :return: ``(primitive_ray, level)`` or ``None``.
-        :rtype: Optional[Tuple[Tuple[Fraction, ...], int]]
+        :return: ``(oriented_primitive_ray, scale)`` or ``None``.
+        :rtype: Optional[Tuple[Tuple[Fraction, ...], Fraction]]
         """
         if all(x == 0 for x in coord):
             return None
@@ -316,18 +316,13 @@ class ConservationLawFinder:
 
         ints = [int(value * den_lcm) for value in coord]
 
-        first = next((x for x in ints if x != 0), 0)
-        if first < 0:
-            return None
-
         g = reduce(gcd, (abs(x) for x in ints if x != 0), 0) or 1
 
         ray_ints = [x // g for x in ints]
-        level = g
-
         ray = tuple(Fraction(x, 1) for x in ray_ints)
+        scale = Fraction(g, den_lcm)
 
-        return ray, int(level)
+        return ray, scale
 
     @classmethod
     def left_nullspace_basis(
@@ -404,8 +399,11 @@ class ConservationLawFinder:
         """
         Find compressed formula-scale groups.
 
-        Species are grouped by primitive positive nullspace ray. The integer
-        multiplier on that ray becomes the species level.
+        Species are grouped by oriented primitive nullspace ray. Positive
+        proportional coordinates share a group; coordinates on opposite rays
+        remain separate. Member scales are reduced together to relatively
+        prime integer levels, making the result invariant to species ordering
+        and the particular nullspace basis returned by SymPy.
 
         Groups with at least two total members are returned. This includes:
 
@@ -436,25 +434,47 @@ class ConservationLawFinder:
             for i, letter in enumerate(species)
         }
 
-        grouped: Dict[Tuple[Fraction, ...], Dict[int, List[str]]] = {}
+        grouped: Dict[Tuple[Fraction, ...], List[Tuple[str, Fraction]]] = {}
 
         for letter in species:
             coord = coords[letter]
-            ray_level = cls._primitive_positive_ray(coord)
+            ray_scale = cls._oriented_primitive_ray(coord)
 
-            if ray_level is None:
+            if ray_scale is None:
                 continue
 
-            ray, level = ray_level
-
-            if level < 1 or level > int(max_level):
-                continue
-
-            grouped.setdefault(ray, {}).setdefault(level, []).append(letter)
+            ray, scale = ray_scale
+            grouped.setdefault(ray, []).append((letter, scale))
 
         io_groups: List[IOGroup] = []
 
-        for ray, by_level in grouped.items():
+        for ray, scaled_members in grouped.items():
+            # A nullspace basis change can multiply every coordinate on one ray
+            # by a common rational factor. Convert the collected scales to the
+            # smallest relatively-prime integer levels before applying
+            # ``max_level``.
+            scale_den_lcm = 1
+            for _, scale in scaled_members:
+                scale_den_lcm = scale_den_lcm * scale.denominator // gcd(
+                    scale_den_lcm,
+                    scale.denominator,
+                )
+
+            integer_scales = [
+                int(scale * scale_den_lcm)
+                for _, scale in scaled_members
+            ]
+            scale_gcd = reduce(gcd, integer_scales, 0) or 1
+
+            by_level: Dict[int, List[str]] = {}
+            for (letter, _), integer_scale in zip(
+                scaled_members,
+                integer_scales,
+            ):
+                level = integer_scale // scale_gcd
+                if 1 <= level <= int(max_level):
+                    by_level.setdefault(level, []).append(letter)
+
             total_members = sum(len(members) for members in by_level.values())
 
             if total_members < 2:

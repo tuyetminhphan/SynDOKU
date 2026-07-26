@@ -1,4 +1,5 @@
 from __future__ import annotations
+import logging
 from dataclasses import dataclass, field
 from typing import Any, Dict, Mapping, Tuple, List, Optional
 from collections import Counter
@@ -68,6 +69,9 @@ class TemplateValidation(Constraint):
 
     :param name: Constraint name.
     :type name: str
+    :param suppress_synkit_info: Suppress SynReactor INFO output while a
+        template is executed.
+    :type suppress_synkit_info: bool
 
     **Example**
 
@@ -90,6 +94,7 @@ class TemplateValidation(Constraint):
     implicit_temp: Optional[bool] = None
     automorphism: bool = False
     dedup_its: bool = False
+    suppress_synkit_info: bool = True
     last_traces: List[PruningTrace] = field(
         default_factory=list,
         compare=False,
@@ -257,14 +262,22 @@ class TemplateValidation(Constraint):
                 generated = self.execution_cache.get(cache_key)
 
                 if generated is None:
-                    reactor = SynReactor(
-                        substrate=lhs_substrate,
-                        template=template_payload,
-                        **synreactor_kwargs,
-                    )
-                    generated = tuple(
-                        (rsmi, self._rxn_counter(rsmi)) for rsmi in reactor.smarts_list
-                    )
+                    previous_disable = logging.root.manager.disable
+                    try:
+                        if self.suppress_synkit_info:
+                            logging.disable(max(previous_disable, logging.INFO))
+                        reactor = SynReactor(
+                            substrate=lhs_substrate,
+                            template=template_payload,
+                            **synreactor_kwargs,
+                        )
+                        generated = tuple(
+                            (rsmi, self._rxn_counter(rsmi))
+                            for rsmi in reactor.smarts_list
+                        )
+                    finally:
+                        if self.suppress_synkit_info:
+                            logging.disable(previous_disable)
                     self.execution_cache[cache_key] = generated
                     self.cache_misses[0] += 1
                 else:

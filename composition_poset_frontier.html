@@ -1,0 +1,796 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Compositional Poset Pruning — Frontier Walkthrough</title>
+  <meta name="description" content="An interactive walkthrough of SynDOKU's compositional-poset DAG pruning with affected-letter frontier propagation.">
+  <style>
+    :root {
+      color-scheme: dark;
+      --ink: #eef7f2;
+      --muted: #9fb5ae;
+      --panel: rgba(15, 31, 35, .82);
+      --panel-strong: #12272b;
+      --line: rgba(199, 232, 219, .15);
+      --mint: #68e0b0;
+      --mint-soft: rgba(104, 224, 176, .14);
+      --sky: #68b7ff;
+      --sky-soft: rgba(104, 183, 255, .14);
+      --coral: #ff8278;
+      --coral-soft: rgba(255, 130, 120, .14);
+      --gold: #f2c66d;
+      --violet: #bd91ff;
+      --bg: #071316;
+      --shadow: 0 24px 70px rgba(0, 0, 0, .34);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at 12% 5%, rgba(104, 224, 176, .12), transparent 26rem),
+        radial-gradient(circle at 91% 24%, rgba(104, 183, 255, .10), transparent 28rem),
+        linear-gradient(155deg, #071316 0%, #091a1e 56%, #071316 100%);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      line-height: 1.5;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      opacity: .15;
+      background-image:
+        linear-gradient(rgba(255,255,255,.025) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,.025) 1px, transparent 1px);
+      background-size: 28px 28px;
+      mask-image: linear-gradient(to bottom, black, transparent 80%);
+    }
+
+    main {
+      width: min(1180px, calc(100% - 32px));
+      margin: 0 auto;
+      padding: 54px 0 70px;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      gap: 10px;
+      align-items: center;
+      color: var(--mint);
+      font-size: .78rem;
+      font-weight: 750;
+      letter-spacing: .13em;
+      text-transform: uppercase;
+    }
+
+    .eyebrow::before {
+      content: "";
+      width: 34px;
+      height: 1px;
+      background: currentColor;
+    }
+
+    h1 {
+      max-width: 900px;
+      margin: 16px 0 12px;
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: clamp(2.4rem, 6vw, 5.4rem);
+      font-weight: 500;
+      line-height: .98;
+      letter-spacing: -.045em;
+    }
+
+    .lede {
+      max-width: 760px;
+      margin: 0;
+      color: var(--muted);
+      font-size: clamp(1rem, 2vw, 1.18rem);
+    }
+
+    .equation-strip {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      gap: 18px;
+      align-items: center;
+      margin: 36px 0 22px;
+      padding: 20px 24px;
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      background: rgba(5, 16, 19, .58);
+      box-shadow: var(--shadow);
+    }
+
+    .side {
+      display: flex;
+      justify-content: center;
+      gap: 12px;
+      align-items: center;
+      font: 600 clamp(1.1rem, 3vw, 1.55rem) Georgia, serif;
+    }
+
+    .species {
+      min-width: 58px;
+      padding: 8px 13px;
+      text-align: center;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: rgba(255,255,255,.035);
+      transition: .25s ease;
+    }
+
+    .species.assigned {
+      border-color: rgba(104, 224, 176, .52);
+      background: var(--mint-soft);
+      box-shadow: inset 0 0 0 1px rgba(104,224,176,.12);
+    }
+
+    .arrow {
+      color: var(--gold);
+      font-size: 1.8rem;
+    }
+
+    .workspace {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(330px, .85fr);
+      gap: 20px;
+    }
+
+    .card {
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 22px;
+      background: var(--panel);
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(18px);
+    }
+
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+      padding: 20px 22px 0;
+    }
+
+    .kicker {
+      margin: 0 0 4px;
+      color: var(--mint);
+      font-size: .72rem;
+      font-weight: 800;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+
+    h2 {
+      margin: 0;
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 1.45rem;
+      font-weight: 500;
+    }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 8px;
+      color: var(--muted);
+      font-size: .72rem;
+    }
+
+    .legend span::before {
+      content: "";
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      margin-right: 5px;
+      border-radius: 50%;
+      background: var(--line);
+    }
+
+    .legend .frontier-key::before { background: var(--gold); }
+    .legend .assigned-key::before { background: var(--mint); }
+    .legend .removed-key::before { background: var(--coral); }
+
+    .dag-wrap {
+      position: relative;
+      min-height: 455px;
+      padding: 10px 14px 2px;
+    }
+
+    svg { width: 100%; height: auto; overflow: visible; }
+
+    .edge {
+      stroke: rgba(183, 212, 201, .24);
+      stroke-width: 2;
+      fill: none;
+      marker-end: url(#arrowhead);
+      transition: stroke .3s, stroke-width .3s, opacity .3s;
+    }
+
+    .edge.active {
+      stroke: var(--gold);
+      stroke-width: 3.5;
+      filter: drop-shadow(0 0 6px rgba(242,198,109,.35));
+    }
+
+    .node circle {
+      fill: #10282c;
+      stroke: rgba(199, 232, 219, .28);
+      stroke-width: 2;
+      transition: .3s ease;
+    }
+
+    .node .formula {
+      fill: var(--ink);
+      font-size: 18px;
+      font-family: Georgia, "Times New Roman", serif;
+      text-anchor: middle;
+      dominant-baseline: middle;
+      pointer-events: none;
+    }
+
+    .node .vector {
+      fill: var(--muted);
+      font-size: 11px;
+      text-anchor: middle;
+      pointer-events: none;
+    }
+
+    .node.assigned circle {
+      fill: rgba(104,224,176,.16);
+      stroke: var(--mint);
+      stroke-width: 3;
+      filter: drop-shadow(0 0 9px rgba(104,224,176,.24));
+    }
+
+    .node.frontier circle {
+      stroke: var(--gold);
+      stroke-width: 4;
+      stroke-dasharray: 7 5;
+      animation: orbit 5s linear infinite;
+    }
+
+    .node.removed-b circle {
+      fill: var(--coral-soft);
+      stroke: var(--coral);
+    }
+
+    .node.support circle {
+      fill: var(--sky-soft);
+      stroke: var(--sky);
+    }
+
+    @keyframes orbit { to { stroke-dashoffset: -24; } }
+
+    .dag-note {
+      margin: 0 20px 20px;
+      padding: 12px 14px;
+      color: var(--muted);
+      border-left: 2px solid var(--mint);
+      background: rgba(104,224,176,.055);
+      font-size: .85rem;
+    }
+
+    .control-card {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .step-display {
+      padding: 20px 22px;
+      flex: 1;
+    }
+
+    .step-number {
+      display: flex;
+      justify-content: space-between;
+      color: var(--muted);
+      font-size: .78rem;
+      font-weight: 700;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+
+    .frontier {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .frontier-chip {
+      min-width: 27px;
+      padding: 2px 8px;
+      color: #231b08;
+      text-align: center;
+      border-radius: 999px;
+      background: var(--gold);
+      font-weight: 900;
+    }
+
+    .step-title {
+      margin: 16px 0 8px;
+      font: 500 1.8rem/1.08 Georgia, serif;
+    }
+
+    .step-copy {
+      min-height: 84px;
+      margin: 0;
+      color: var(--muted);
+    }
+
+    .logic {
+      margin: 18px 0;
+      padding: 15px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: rgba(4, 13, 15, .68);
+      font: 500 .88rem/1.65 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    .logic strong { color: var(--mint); }
+    .logic .implies { color: var(--gold); }
+
+    .domains {
+      display: grid;
+      gap: 10px;
+    }
+
+    .domain-row {
+      display: grid;
+      grid-template-columns: 28px 1fr;
+      gap: 10px;
+      align-items: start;
+    }
+
+    .domain-letter {
+      display: grid;
+      width: 28px;
+      height: 28px;
+      place-items: center;
+      border-radius: 8px;
+      background: rgba(255,255,255,.06);
+      font-weight: 850;
+    }
+
+    .tokens { display: flex; flex-wrap: wrap; gap: 6px; }
+
+    .token {
+      padding: 4px 8px;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      color: var(--ink);
+      background: rgba(255,255,255,.035);
+      font: 650 .76rem ui-monospace, monospace;
+      transition: .25s ease;
+    }
+
+    .token.removed {
+      color: #ffc0ba;
+      border-color: rgba(255,130,120,.44);
+      background: var(--coral-soft);
+      text-decoration: line-through;
+      opacity: .62;
+    }
+
+    .controls {
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      gap: 10px;
+      align-items: center;
+      padding: 16px 20px 20px;
+      border-top: 1px solid var(--line);
+    }
+
+    button {
+      appearance: none;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 10px 14px;
+      color: var(--ink);
+      background: rgba(255,255,255,.04);
+      font: inherit;
+      font-size: .82rem;
+      font-weight: 750;
+      cursor: pointer;
+      transition: .2s ease;
+    }
+
+    button:hover:not(:disabled) {
+      border-color: rgba(104,224,176,.5);
+      background: var(--mint-soft);
+      transform: translateY(-1px);
+    }
+
+    button:disabled { opacity: .32; cursor: not-allowed; }
+
+    .progress {
+      display: flex;
+      justify-content: center;
+      gap: 7px;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      padding: 0;
+      border: 0;
+      border-radius: 50%;
+      background: rgba(255,255,255,.16);
+    }
+
+    .dot.active {
+      width: 24px;
+      border-radius: 999px;
+      background: var(--mint);
+    }
+
+    .explainer-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+      margin-top: 20px;
+    }
+
+    .mini {
+      padding: 19px;
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      background: rgba(11, 27, 31, .62);
+    }
+
+    .mini .index {
+      color: var(--mint);
+      font: 800 .72rem ui-monospace, monospace;
+    }
+
+    .mini h3 {
+      margin: 8px 0 6px;
+      font: 500 1.18rem Georgia, serif;
+    }
+
+    .mini p {
+      margin: 0;
+      color: var(--muted);
+      font-size: .86rem;
+    }
+
+    .footnote {
+      margin: 24px 2px 0;
+      color: #7f9891;
+      font-size: .78rem;
+    }
+
+    @media (max-width: 900px) {
+      main { padding-top: 34px; }
+      .workspace { grid-template-columns: 1fr; }
+      .explainer-grid { grid-template-columns: 1fr; }
+      .dag-wrap { min-height: 0; }
+    }
+
+    @media (max-width: 620px) {
+      .equation-strip { grid-template-columns: 1fr; gap: 8px; }
+      .arrow { transform: rotate(90deg); justify-self: center; }
+      .card-head { display: block; }
+      .legend { justify-content: flex-start; margin-top: 10px; }
+      .controls { grid-template-columns: 1fr 1fr; }
+      .progress { grid-column: 1 / -1; grid-row: 1; }
+      h1 { font-size: 2.65rem; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="eyebrow">SynDOKU · interactive example</div>
+      <h1>Composition order,<br>one frontier at a time.</h1>
+      <p class="lede">
+        Follow a single <em>A + B → C + D</em> reaction as the formula DAG turns
+        a known relation, <em>C ≺ A</em>, into a new domain constraint, <em>B ≺ D</em>.
+      </p>
+    </header>
+
+    <section class="equation-strip" aria-label="Reaction">
+      <div class="side">
+        <span class="species" data-species="A">A</span><span>+</span>
+        <span class="species" data-species="B">B</span>
+      </div>
+      <div class="arrow">→</div>
+      <div class="side">
+        <span class="species" data-species="C">C</span><span>+</span>
+        <span class="species" data-species="D">D</span>
+      </div>
+    </section>
+
+    <section class="workspace">
+      <article class="card">
+        <div class="card-head">
+          <div>
+            <p class="kicker">Hasse DAG</p>
+            <h2>Componentwise composition order</h2>
+          </div>
+          <div class="legend" aria-label="Legend">
+            <span class="frontier-key">frontier</span>
+            <span class="assigned-key">assigned</span>
+            <span class="removed-key">removed from B</span>
+          </div>
+        </div>
+
+        <div class="dag-wrap">
+          <svg viewBox="0 0 760 455" role="img" aria-labelledby="dag-title dag-desc">
+            <title id="dag-title">Composition-subset Hasse DAG</title>
+            <desc id="dag-desc">Nodes are formula vectors ordered by strict componentwise inclusion. Arrows point from smaller to larger formulas.</desc>
+            <defs>
+              <marker id="arrowhead" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <path d="M0,0 L8,4 L0,8 z" fill="context-stroke"></path>
+              </marker>
+            </defs>
+
+            <path class="edge" data-edge="C-CO" d="M194 356 L345 291"></path>
+            <path class="edge" data-edge="O-CO" d="M566 356 L415 291"></path>
+            <path class="edge" data-edge="CO-C2O" d="M354 245 L250 177"></path>
+            <path class="edge" data-edge="CO-CO2" d="M406 245 L510 177"></path>
+            <path class="edge" data-edge="C2O-C2O2" d="M250 126 L350 68"></path>
+            <path class="edge" data-edge="CO2-C2O2" d="M510 126 L410 68"></path>
+
+            <g class="node" data-node="C" transform="translate(170 380)">
+              <circle r="39"></circle><text class="formula" y="-3">C</text><text class="vector" y="18">(1, 0)</text>
+            </g>
+            <g class="node" data-node="O" transform="translate(590 380)">
+              <circle r="39"></circle><text class="formula" y="-3">O</text><text class="vector" y="18">(0, 1)</text>
+            </g>
+            <g class="node" data-node="CO" transform="translate(380 270)">
+              <circle r="43"></circle><text class="formula" y="-3">CO</text><text class="vector" y="18">(1, 1)</text>
+            </g>
+            <g class="node" data-node="C2O" transform="translate(220 150)">
+              <circle r="43"></circle><text class="formula" y="-3">C₂O</text><text class="vector" y="18">(2, 1)</text>
+            </g>
+            <g class="node" data-node="CO2" transform="translate(540 150)">
+              <circle r="43"></circle><text class="formula" y="-3">CO₂</text><text class="vector" y="18">(1, 2)</text>
+            </g>
+            <g class="node" data-node="C2O2" transform="translate(380 42)">
+              <circle r="43"></circle><text class="formula" y="-3">C₂O₂</text><text class="vector" y="18">(2, 2)</text>
+            </g>
+          </svg>
+        </div>
+        <p class="dag-note">
+          An arrow is a cover relation in the Hasse DAG. The implementation also
+          stores every predecessor and successor as bit masks, so pruning can use
+          the transitive closure without walking the graph.
+        </p>
+      </article>
+
+      <aside class="card control-card">
+        <div class="step-display" aria-live="polite">
+          <div class="step-number">
+            <span id="step-label">Step 1 of 5</span>
+            <span class="frontier">frontier <span id="frontier-values">∅</span></span>
+          </div>
+          <h2 class="step-title" id="step-title"></h2>
+          <p class="step-copy" id="step-copy"></p>
+
+          <div class="logic" id="logic"></div>
+
+          <div class="domains" aria-label="Current domains">
+            <div class="domain-row">
+              <span class="domain-letter">A</span>
+              <div class="tokens" data-domain="A"></div>
+            </div>
+            <div class="domain-row">
+              <span class="domain-letter">B</span>
+              <div class="tokens" data-domain="B"></div>
+            </div>
+            <div class="domain-row">
+              <span class="domain-letter">C</span>
+              <div class="tokens" data-domain="C"></div>
+            </div>
+            <div class="domain-row">
+              <span class="domain-letter">D</span>
+              <div class="tokens" data-domain="D"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="controls">
+          <button id="prev" type="button" aria-label="Previous step">← Back</button>
+          <div class="progress" id="progress" aria-label="Step selector"></div>
+          <button id="next" type="button" aria-label="Next step">Next →</button>
+        </div>
+      </aside>
+    </section>
+
+    <section class="explainer-grid">
+      <article class="mini">
+        <span class="index">01 / ORDER</span>
+        <h3>What “smaller” means</h3>
+        <p><strong>x ≺ y</strong> when every element count in x is no larger than in y, and at least one count is smaller.</p>
+      </article>
+      <article class="mini">
+        <span class="index">02 / TRANSFER</span>
+        <h3>Why the relation moves</h3>
+        <p>From A + B = C + D and C ≺ A, subtract C and B to obtain the necessary relation B ≺ D.</p>
+      </article>
+      <article class="mini">
+        <span class="index">03 / FRONTIER</span>
+        <h3>Why F makes C cheaper</h3>
+        <p>Only reactions touching changed letters are revisited. Once no domain changes, the frontier empties and propagation stops.</p>
+      </article>
+    </section>
+
+    <p class="footnote">
+      This demonstrates the compositional relation only. It is a sound necessary
+      filter, not exhaustive formula-sum enumeration; exact atom balance and
+      reaction-mechanism validation still confirm complete assignments.
+    </p>
+  </main>
+
+  <script>
+    const initialDomains = {
+      A: ["C₂O₂"],
+      B: ["C", "O", "CO", "CO₂", "C₂O"],
+      C: ["CO"],
+      D: ["CO₂", "C₂O"]
+    };
+
+    const steps = [
+      {
+        title: "Build the formula DAG",
+        copy: "Each unique atom-count vector becomes one node. Arrows point from a strict componentwise subset to its nearest larger composition.",
+        logic: "<strong>x ≺ y</strong> ⇔ x ≠ y and ∀e: xₑ ≤ yₑ",
+        frontier: [],
+        assigned: [],
+        activeEdges: [],
+        support: [],
+        removedB: []
+      },
+      {
+        title: "Assign A and C",
+        copy: "The branch fixes A = C₂O₂ and C = CO. These newly assigned letters seed the affected frontier.",
+        logic: "A = (2, 2) &nbsp;·&nbsp; C = (1, 1)",
+        frontier: ["A", "C"],
+        assigned: ["C2O2", "CO"],
+        activeEdges: ["CO-C2O", "CO-CO2", "C2O-C2O2", "CO2-C2O2"],
+        support: [],
+        removedB: []
+      },
+      {
+        title: "Transfer the strict order",
+        copy: "Every component of C is no larger than A, and at least one is smaller. For this 2+2 balance, the code transfers that relation to the opposite pair.",
+        logic: "C ≺ A <span class='implies'>⇒</span> B ≺ D",
+        frontier: ["A", "C"],
+        assigned: ["C2O2", "CO"],
+        activeEdges: ["CO-C2O", "CO-CO2", "C2O-C2O2", "CO2-C2O2"],
+        support: ["CO2", "C2O"],
+        removedB: []
+      },
+      {
+        title: "Prune B against D",
+        copy: "A B candidate survives only if it is a strict predecessor of some candidate in D. CO₂ and C₂O have no larger candidate inside D, so they leave B.",
+        logic: "B ← B ∩ predecessors(D)",
+        frontier: ["B"],
+        assigned: ["C2O2", "CO"],
+        activeEdges: ["C-CO", "O-CO", "CO-C2O", "CO-CO2"],
+        support: ["CO2", "C2O"],
+        removedB: ["CO2", "C2O"]
+      },
+      {
+        title: "Revisit, then stop",
+        copy: "Because B changed, the reaction is visited once more. No domain shrinks in the next pass, so the next frontier is empty and the fixed point is reached.",
+        logic: "frontier {B} → no change → <strong>∅</strong>",
+        frontier: [],
+        assigned: ["C2O2", "CO"],
+        activeEdges: ["C-CO", "O-CO", "CO-C2O", "CO-CO2"],
+        support: ["CO2", "C2O"],
+        removedB: ["CO2", "C2O"]
+      }
+    ];
+
+    let current = 0;
+    const $ = (selector) => document.querySelector(selector);
+    const $$ = (selector) => [...document.querySelectorAll(selector)];
+
+    function tokenKey(label) {
+      return label.replaceAll("₂", "2");
+    }
+
+    function renderDomains(step) {
+      Object.entries(initialDomains).forEach(([letter, values]) => {
+        const container = document.querySelector(`[data-domain="${letter}"]`);
+        container.innerHTML = "";
+        values.forEach(value => {
+          const token = document.createElement("span");
+          token.className = "token";
+          token.textContent = value;
+          if (letter === "B" && step.removedB.includes(tokenKey(value))) {
+            token.classList.add("removed");
+            token.title = "Removed from B by B ≺ D";
+          }
+          container.append(token);
+        });
+      });
+    }
+
+    function render() {
+      const step = steps[current];
+      $("#step-label").textContent = `Step ${current + 1} of ${steps.length}`;
+      $("#step-title").textContent = step.title;
+      $("#step-copy").textContent = step.copy;
+      $("#logic").innerHTML = step.logic;
+
+      const frontier = $("#frontier-values");
+      frontier.innerHTML = "";
+      if (!step.frontier.length) {
+        frontier.textContent = "∅";
+      } else {
+        step.frontier.forEach(letter => {
+          const chip = document.createElement("span");
+          chip.className = "frontier-chip";
+          chip.textContent = letter;
+          frontier.append(chip);
+        });
+      }
+
+      $$(".species").forEach(el => {
+        el.classList.toggle("assigned", current >= 1 && ["A", "C"].includes(el.dataset.species));
+      });
+
+      $$(".node").forEach(node => {
+        const key = node.dataset.node;
+        node.classList.toggle("assigned", step.assigned.includes(key));
+        node.classList.toggle("removed-b", step.removedB.includes(key));
+        node.classList.toggle("support", step.support.includes(key) && !step.removedB.includes(key));
+        const letterAtNode = key === "C2O2" ? "A" : key === "CO" ? "C" : null;
+        node.classList.toggle("frontier", letterAtNode && step.frontier.includes(letterAtNode));
+      });
+
+      $$(".edge").forEach(edge => {
+        edge.classList.toggle("active", step.activeEdges.includes(edge.dataset.edge));
+      });
+
+      renderDomains(step);
+      $("#prev").disabled = current === 0;
+      $("#next").disabled = current === steps.length - 1;
+
+      $$(".dot").forEach((dot, index) => {
+        dot.classList.toggle("active", index === current);
+        dot.setAttribute("aria-current", index === current ? "step" : "false");
+      });
+    }
+
+    steps.forEach((_, index) => {
+      const dot = document.createElement("button");
+      dot.type = "button";
+      dot.className = "dot";
+      dot.setAttribute("aria-label", `Go to step ${index + 1}`);
+      dot.addEventListener("click", () => { current = index; render(); });
+      $("#progress").append(dot);
+    });
+
+    $("#prev").addEventListener("click", () => {
+      if (current > 0) { current -= 1; render(); }
+    });
+    $("#next").addEventListener("click", () => {
+      if (current < steps.length - 1) { current += 1; render(); }
+    });
+    window.addEventListener("keydown", event => {
+      if (event.key === "ArrowRight" && current < steps.length - 1) {
+        current += 1; render();
+      }
+      if (event.key === "ArrowLeft" && current > 0) {
+        current -= 1; render();
+      }
+    });
+
+    render();
+  </script>
+</body>
+</html>

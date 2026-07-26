@@ -150,7 +150,7 @@ class SynReactorBackend:
         if self.suppress_info:
             previous_disable = logging.root.manager.disable
             try:
-                logging.disable(logging.INFO)
+                logging.disable(max(previous_disable, logging.INFO))
                 reactor = SynReactor(
                     substrate=substrate,
                     template=rule_smirks,
@@ -159,6 +159,10 @@ class SynReactorBackend:
                     implicit_temp=self.implicit_temp,
                     strategy=self.strategy,
                 )
+                # SynReactor performs matching lazily when ``smarts_list`` is
+                # accessed, which is also where its noisy
+                # ``N mapping(s) discovered`` INFO record is emitted.
+                raw = getattr(reactor, "smarts_list")
             finally:
                 logging.disable(previous_disable)
         else:
@@ -170,8 +174,7 @@ class SynReactorBackend:
                 implicit_temp=self.implicit_temp,
                 strategy=self.strategy,
             )
-
-        raw = getattr(reactor, "smarts_list")
+            raw = getattr(reactor, "smarts_list")
         return self._normalize_output(
             raw,
             input_tuple=input_tuple,
