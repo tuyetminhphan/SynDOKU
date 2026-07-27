@@ -7,6 +7,7 @@ from time import perf_counter
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from .solver import SolveResult
+from .solver_milp_symmetry_sbdd import MILPSolver
 from ..Chem.formula import dbe
 from ..Chem.reaction import Reaction, ReactionTerm
 from ..Chem.utils import element_counts
@@ -22,7 +23,7 @@ from ..PartialOrder.partial_order_pruner import PartialOrderPruner
 logger = logging.getLogger("syndoku.milp")
 
 
-class MILPSolver:
+class BasicMILPSolver:
     """
     MILP/0-1 ILP solver for SynDOKU full-assignment mode.
 
@@ -530,8 +531,7 @@ class MILPSolver:
                 ]
 
         pruner = DomainPruner(
-            isomer_pruning=self.isomer_pruning,
-            oligomer_pruning=self.oligomer_pruning,
+            io_pruning=self.isomer_pruning or self.oligomer_pruning,
             split_merge_pruning=self.split_merge_pruning,
             exhaustive_formula_pruning=self.exhaustive_formula_pruning,
             max_formula_sums=self.max_formula_sums,
@@ -1196,3 +1196,6 @@ class MILPSolver:
         ).hexdigest()
 
         return f"{text}_{digest}"
+
+
+__all__ = ["MILPSolver", "BasicMILPSolver"]

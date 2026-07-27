@@ -217,7 +217,7 @@ def make_solver(name: str = "exhaustive", **opts):
     Supported names:
       - "exhaustive" or "enum"
       - "backtrack" or "bt"
-      - "pulp" or "mip"
+      - "pulp", "mip", or "milp"
     """
     nm = name.lower()
     if nm in ("exhaustive", "enum"):
@@ -225,13 +225,13 @@ def make_solver(name: str = "exhaustive", **opts):
 
         return ExhaustiveSolver(**opts)
     if nm in ("backtrack", "bt"):
-        from .solver_backtrack import BacktrackSolver
+        from .solver_backtrack_disjoint_edited import BacktrackSolver
 
         return BacktrackSolver(**opts)
     if nm in ("pulp", "mip", "milp"):
-        from .solver_pulp import PulpSolver
+        from .solver_milp import MILPSolver
 
-        return PulpSolver(**opts)
+        return MILPSolver(**opts)
     raise ValueError(f"Unknown solver backend: {name}")
 
 

@@ -47,6 +47,7 @@ class MILPSolver:
         isomer_pruning: bool = True,
         oligomer_pruning: bool = True,
         split_merge_pruning: bool = True,
+        composition_poset_pruning: bool = True,
         exhaustive_formula_pruning: bool = False,
         max_formula_sums: int = 200_000,
         use_poset_pruning: bool = True,
@@ -68,7 +69,7 @@ class MILPSolver:
         decompose_disjoint: bool = True,
         decompose_order: str = "small_first",
         decompose_cache: bool = True,
-        objective: str = "rank",
+        objective: str = "zero",
         mip_msg: bool = False,
         time_limit: Optional[float] = None,
         gap_rel: Optional[float] = None,
@@ -82,6 +83,7 @@ class MILPSolver:
         self.isomer_pruning = bool(isomer_pruning)
         self.oligomer_pruning = bool(oligomer_pruning)
         self.split_merge_pruning = bool(split_merge_pruning)
+        self.composition_poset_pruning = bool(composition_poset_pruning)
         self.exhaustive_formula_pruning = bool(exhaustive_formula_pruning)
         self.max_formula_sums = int(max_formula_sums)
 
@@ -123,6 +125,10 @@ class MILPSolver:
             Tuple[str, str, Tuple[Tuple[str, str], ...]],
             bool,
         ] = {}
+        self._safe_orbit_cache: Dict[
+            Tuple[Tuple[str, ...], Tuple[Tuple[str, ...], ...]],
+            Tuple[frozenset[str], ...],
+        ] = {}
 
         self.unary_cons: List[Constraint] = [
             c
@@ -150,6 +156,11 @@ class MILPSolver:
     ) -> SolveResult:
         start = perf_counter()
         self.last_traces = []
+        # Template validity depends on the problem's template pool/backend, not
+        # only on the reaction text and assignment stored in the cache key.
+        # Keeping this cache across solve() calls can therefore reuse stale
+        # answers from another problem.
+        self._template_check_cache.clear()
         trace_events: List[PruningTrace] = []
         trace_enabled = bool(traces)
 
@@ -358,6 +369,85 @@ class MILPSolver:
             for c in self.global_cons
         ):
             map_rxn2temp = rxn2temp(problem.reactions, problem.tpool)
+
+        # Domain propagation often proves every assignment before the MILP is
+        # built. Avoid starting CBC (and then starting it again merely to prove
+        # that the singleton solution is unique) in that common case.
+        if all(len(values) == 1 for values in domains.values()):
+            assignment = {
+                str(letter): str(values[0])
+                for letter, values in domains.items()
+            }
+            unknown_token = str(
+                getattr(problem, "unknown_token", "__UNKNOWN__")
+            )
+            unique_values = [
+                value
+                for value in assignment.values()
+                if self.unique_unknown or value != unknown_token
+            ]
+            all_different = len(unique_values) == len(set(unique_values))
+            exact_ok = all_different and self._check_full_assignment(
+                problem,
+                assignment,
+                trace_events=trace_events,
+                trace_enabled=trace_enabled,
+                depth=0,
+                map_rxn2temp=map_rxn2temp,
+            )
+            solutions = (
+                [assignment]
+                if exact_ok and (max_solutions is None or max_solutions > 0)
+                else []
+            )
+            elapsed = perf_counter() - start
+            info: Dict[str, Any] = {
+                "solution_count": len(solutions),
+                "status": "Optimal" if exact_ok else "Infeasible",
+                "solve_rounds": 0,
+                "invalid_milp_candidates": 0 if exact_ok else 1,
+                "nogood_cuts": 0,
+                "orbit_invariant_nogood_cuts": 0,
+                "domain_sizes": {
+                    letter: len(values)
+                    for letter, values in domains.items()
+                },
+                "encoded_atom_balance": self._should_encode_atom_balance(),
+                "encoded_dbe_identity": self._should_encode_dbe_identity(),
+                "encoded_mass_balance": self._should_encode_mass_balance(),
+                "encoded_mass_poset": bool(
+                    self.encode_mass_poset
+                    and getattr(problem, "mass_poset", None) is not None
+                ),
+                "encoded_symmetry_lex_leader": self.use_symmetry_lex_leader,
+                "use_orbit_invariant_nogoods": self.use_orbit_invariant_nogoods,
+                "use_symmetry_dominance_detection": (
+                    self.use_symmetry_dominance_detection
+                ),
+                "symmetry_dominance_prunes": 0,
+                "symmetry_dominance_seen_classes": int(exact_ok),
+                "exact_cache_size": len(self._template_check_cache),
+                "singleton_fast_path": True,
+                "n_binary_variables": 0,
+                "n_letters": len(domains),
+                "n_candidates_after_pruning": len(set(assignment.values())),
+                "n_initial_nogood_cuts": 0,
+                "n_all_different_constraints": 0,
+                "n_atom_balance_constraints": 0,
+                "n_dbe_identity_constraints": 0,
+                "n_mass_balance_constraints": 0,
+                "n_mass_poset_constraints": 0,
+                "n_orbit_order_constraints": 0,
+            }
+            if trace_enabled:
+                self.last_traces = trace_events
+                info["trace_count"] = len(trace_events)
+            return SolveResult(
+                solutions=solutions,
+                elapsed_sec=elapsed,
+                backend="milp",
+                info=info,
+            )
 
         pulp = self._require_pulp()
         model, x, model_info = self._build_model(
@@ -622,13 +712,13 @@ class MILPSolver:
                 ]
 
         pruner = DomainPruner(
-            isomer_pruning=self.isomer_pruning,
-            oligomer_pruning=self.oligomer_pruning,
+            io_pruning=self.isomer_pruning or self.oligomer_pruning,
             split_merge_pruning=self.split_merge_pruning,
             exhaustive_formula_pruning=self.exhaustive_formula_pruning,
             max_formula_sums=self.max_formula_sums,
             mass_pruning=self.use_mass_pruning,
             mass_decimals=self.mass_decimals,
+            composition_poset_pruning=self.composition_poset_pruning,
         )
 
         domains = pruner.iterative_prune(
@@ -791,6 +881,7 @@ class MILPSolver:
 
         # Global all-different over candidate IDs.
         all_candidates = sorted({str(cid) for values in domains.values() for cid in values})
+        n_all_different_constraints = 0
         for cid in all_candidates:
             if cid == unknown_token and not self.unique_unknown:
                 continue
@@ -800,11 +891,14 @@ class MILPSolver:
                 for letter in letters
                 if (letter, cid) in x
             ]
-            if terms:
+            # A candidate occurring in only one domain is already bounded by
+            # that letter's exactly-one constraint and its binary upper bound.
+            if len(terms) > 1:
                 model += (
                     pulp.lpSum(terms) <= 1,
                     self._var_name("all_diff", cid),
                 )
+                n_all_different_constraints += 1
 
         counts = self._candidate_element_counts(problem, domains)
         elements = sorted(
@@ -815,8 +909,9 @@ class MILPSolver:
             }
         )
 
+        n_atom_balance_constraints = 0
         if self._should_encode_atom_balance():
-            self._add_atom_balance_constraints(
+            n_atom_balance_constraints = self._add_atom_balance_constraints(
                 model,
                 x,
                 problem,
@@ -826,8 +921,9 @@ class MILPSolver:
                 pulp=pulp,
             )
 
+        n_dbe_identity_constraints = 0
         if self._should_encode_dbe_identity():
-            self._add_dbe_identity_constraints(
+            n_dbe_identity_constraints = self._add_dbe_identity_constraints(
                 model,
                 x,
                 problem,
@@ -897,6 +993,9 @@ class MILPSolver:
             "n_letters": len(letters),
             "n_candidates_after_pruning": len(all_candidates),
             "n_initial_nogood_cuts": len(nogood_cuts),
+            "n_all_different_constraints": n_all_different_constraints,
+            "n_atom_balance_constraints": n_atom_balance_constraints,
+            "n_dbe_identity_constraints": n_dbe_identity_constraints,
             "n_mass_balance_constraints": n_mass_balance_constraints,
             "n_mass_poset_constraints": n_poset_constraints,
             "n_orbit_order_constraints": n_orbit_order_constraints,
@@ -914,7 +1013,8 @@ class MILPSolver:
         elements: Sequence[str],
         *,
         pulp: Any,
-    ) -> None:
+    ) -> int:
+        added = 0
         for rxn_idx, rxn in enumerate(problem.reactions):
             for element in elements:
                 lhs = []
@@ -934,10 +1034,16 @@ class MILPSolver:
                         if coeff:
                             rhs.append(coeff * x[(letter, cid)])
 
+                if not lhs and not rhs:
+                    continue
+
                 model += (
                     pulp.lpSum(lhs) == pulp.lpSum(rhs),
                     self._var_name("atom", str(rxn_idx), element),
                 )
+                added += 1
+
+        return added
 
     def _add_dbe_identity_constraints(
         self,
@@ -947,8 +1053,9 @@ class MILPSolver:
         domains: Mapping[str, Sequence[str]],
         *,
         pulp: Any,
-    ) -> None:
+    ) -> int:
         dbe2 = self._candidate_dbe2(problem, domains)
+        added = 0
 
         for rxn_idx, rxn in enumerate(problem.reactions):
             lhs_terms = []
@@ -972,10 +1079,16 @@ class MILPSolver:
             n_products = sum(int(term.coeff) for term in rxn.rhs)
             rhs_constant = -2 * (n_reactants - n_products)
 
+            if not lhs_terms and not rhs_terms and rhs_constant == 0:
+                continue
+
             model += (
                 pulp.lpSum(rhs_terms) - pulp.lpSum(lhs_terms) == rhs_constant,
                 self._var_name("dbe", str(rxn_idx)),
             )
+            added += 1
+
+        return added
 
     def _letter_mass_expressions(
         self,
@@ -1103,7 +1216,7 @@ class MILPSolver:
         *,
         pulp: Any,
     ) -> int:
-        orbits = tuple(getattr(problem, "symmetry_orbits", tuple()) or tuple())
+        orbits = self._safe_symmetry_orbits(problem)
         if not orbits:
             return 0
 
@@ -1188,7 +1301,7 @@ class MILPSolver:
         With 9 independent 2-letter orbits, this can eliminate up to 2^9
         orientation variants after one failed or accepted candidate.
         """
-        raw_orbits = tuple(getattr(problem, "symmetry_orbits", tuple()) or tuple())
+        raw_orbits = self._safe_symmetry_orbits(problem)
         if not raw_orbits:
             return False
 
@@ -1261,7 +1374,7 @@ class MILPSolver:
         states, so dominance is applied at the enumeration layer.
         """
         assignment_str = {str(k): str(v) for k, v in assignment.items()}
-        raw_orbits = tuple(getattr(problem, "symmetry_orbits", tuple()) or tuple())
+        raw_orbits = self._safe_symmetry_orbits(problem)
 
         orbit_parts: List[Tuple[Tuple[str, ...], Tuple[str, ...]]] = []
         handled: Set[str] = set()
@@ -1601,6 +1714,44 @@ class MILPSolver:
             return True
 
         return False
+
+    def _safe_symmetry_orbits(
+        self,
+        problem: Problem,
+    ) -> Tuple[frozenset[str], ...]:
+        """Return only independently swappable symmetry blocks.
+
+        ``Problem.symmetry_orbits`` contains full automorphism-group orbits.
+        Members of such an orbit can require simultaneous movement in another
+        orbit, which is insufficient for per-orbit lex leaders and no-good
+        cuts. Rechecking pure transpositions keeps the MILP symmetry reductions
+        solution-preserving.
+        """
+        raw_orbits = tuple(
+            tuple(sorted(str(letter) for letter in orbit))
+            for orbit in (
+                getattr(problem, "symmetry_orbits", tuple()) or tuple()
+            )
+            if len(orbit) >= 2
+        )
+        if not raw_orbits:
+            return tuple()
+
+        reaction_strings = tuple(
+            str(getattr(reaction, "rxn_str", reaction))
+            for reaction in problem.reactions
+        )
+        key = (reaction_strings, raw_orbits)
+        cached = self._safe_orbit_cache.get(key)
+        if cached is not None:
+            return cached
+
+        safe = Problem._independent_symmetry_blocks(
+            reaction_strings,
+            raw_orbits,
+        )
+        self._safe_orbit_cache[key] = safe
+        return safe
 
     # ------------------------------------------------------------------
     # Trace compatibility helpers

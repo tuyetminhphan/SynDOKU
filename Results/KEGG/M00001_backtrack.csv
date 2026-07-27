@@ -1,0 +1,6 @@
+Network,Network size,Data path,Config.,Benchmark mode,Random seed,Row type,Run,A,T,M,I/O,C,F,S,Time (s),Sol.,Correct sol.,Nodes,Bal.,Mech.,Dom. red.,Status,Error
+M00001_graphormer_abs_rc,25,/home/minh/Documents/Workspace/SynDOKU/Data/kegg_M00001/M00001_graphormer_abs_rc.json,B15,performance,42,run,1,True,True,False,True,True,True,True,4.451225015996897,0.0,0.0,50.0,28.0,28.0,,ok,
+M00001_graphormer_abs_rc,25,/home/minh/Documents/Workspace/SynDOKU/Data/kegg_M00001/M00001_graphormer_abs_rc.json,B15,performance,42,mean,mean,True,True,False,True,True,True,True,4.451225015996897,0.0,0.0,50.0,28.0,28.0,,summary,
+M00001_graphormer_abs_rc,25,/home/minh/Documents/Workspace/SynDOKU/Data/kegg_M00001/M00001_graphormer_abs_rc.json,B15,performance,42,std,std,True,True,False,True,True,True,True,,,,,,,,summary,
+M00001_graphormer_abs_rc,25,/home/minh/Documents/Workspace/SynDOKU/Data/kegg_M00001/M00001_graphormer_abs_rc.json,B15,performance,42,median,median,True,True,False,True,True,True,True,4.451225015996897,0.0,0.0,50.0,28.0,28.0,,summary,
+M00001_graphormer_abs_rc,25,/home/minh/Documents/Workspace/SynDOKU/Data/kegg_M00001/M00001_graphormer_abs_rc.json,B15,performance,42,iqr,iqr,True,True,False,True,True,True,True,0.0,0.0,0.0,0.0,0.0,0.0,,summary,
