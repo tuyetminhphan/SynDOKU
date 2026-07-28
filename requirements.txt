@@ -4,3 +4,5 @@ networkx==3.5
 graphviz==0.21
 synrbl>=1.0.1
 sympy==1.14.0
+pandas>=2.0
+rdkit>=2024.3

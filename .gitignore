@@ -76,7 +76,12 @@ docs/_build/
 target/
 
 # Jupyter Notebook
-.ipynb_checkpoints
+.ipynb_checkpoints/
+notebooks/
+
+# Generated documents
+*.html
+*.md
 
 # IPython
 profile_default/
@@ -207,5 +212,10 @@ marimo/_lsp/
 __marimo__/
 
 
-dev/*logs/*.log
-logs/*.log
+# Local logs and solver artifacts
+*.log
+logs/
+dev/*logs/
+*.lp
+*.mps
+*.sol

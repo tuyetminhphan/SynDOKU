@@ -1,0 +1,3098 @@
+{
+  "meta": {
+    "name": "data/kegg_M00001/M00001_abs_rc.json",
+    "version": 1,
+    "canonicalize_smiles": true,
+    "reaction_pattern_order": "ascending",
+    "tpool_representation": "reaction_center_graph_typesGH",
+    "clustering": {
+      "library": "syntemp",
+      "version": "1.0.3",
+      "algorithm": "syntemp.SynRule.rc_cluster.RCCluster",
+      "node_labels": [
+        "element",
+        "charge"
+      ],
+      "edge_attribute": "order",
+      "charge_change_nodes": true,
+      "representative": "first source reaction in class",
+      "source_tpool": "data/kegg_M00001/M00001_abs.json",
+      "source_template_count": 15,
+      "class_count": 11,
+      "classes": {
+        "class:0": {
+          "original_id": "M00001:R00200",
+          "member_ids": [
+            "M00001:R00200"
+          ]
+        },
+        "class:1": {
+          "original_id": "M00001:R00658",
+          "member_ids": [
+            "M00001:R00658"
+          ]
+        },
+        "class:2": {
+          "original_id": "M00001:R00756",
+          "member_ids": [
+            "M00001:R00756"
+          ]
+        },
+        "class:3": {
+          "original_id": "M00001:R01015",
+          "member_ids": [
+            "M00001:R01015"
+          ]
+        },
+        "class:4": {
+          "original_id": "M00001:R01061",
+          "member_ids": [
+            "M00001:R01061",
+            "M00001:R01063"
+          ]
+        },
+        "class:5": {
+          "original_id": "M00001:R01068",
+          "member_ids": [
+            "M00001:R01068"
+          ]
+        },
+        "class:6": {
+          "original_id": "M00001:R01512",
+          "member_ids": [
+            "M00001:R01512",
+            "M00001:R01786",
+            "M00001:R05805",
+            "M00001:R09085"
+          ]
+        },
+        "class:7": {
+          "original_id": "M00001:R01518",
+          "member_ids": [
+            "M00001:R01518"
+          ]
+        },
+        "class:8": {
+          "original_id": "M00001:R02189",
+          "member_ids": [
+            "M00001:R02189"
+          ]
+        },
+        "class:9": {
+          "original_id": "M00001:R07159",
+          "member_ids": [
+            "M00001:R07159"
+          ]
+        },
+        "class:10": {
+          "original_id": "M00001:R13199",
+          "member_ids": [
+            "M00001:R13199"
+          ]
+        }
+      }
+    },
+    "its_format": "typesGH"
+  },
+  "examples": [
+    {
+      "spool": [
+        "Nc1ncnc2c1ncn2[C@@H]1O[C@H](COP(=O)(O)OP(=O)(O)O)[C@@H](O)[C@H]1O",
+        "C=C(OP(=O)(O)O)C(=O)O",
+        "Nc1ncnc2c1ncn2[C@@H]1O[C@H](COP(=O)(O)OP(=O)(O)OP(=O)(O)O)[C@@H](O)[C@H]1O",
+        "CC(=O)C(=O)O",
+        "O=C(O)[C@@H](CO)OP(=O)(O)O",
+        "O",
+        "O=P(O)(O)OC[C@H]1OC(O)(CO)[C@@H](O)[C@@H]1O",
+        "O=P(O)(O)OC[C@H]1OC(O)(COP(=O)(O)O)[C@@H](O)[C@@H]1O",
+        "O=C(CO)COP(=O)(O)O",
+        "O=C[C@H](O)COP(=O)(O)O",
+        "O=P(O)(O)O",
+        "NC(=O)c1ccc[n+]([C@@H]2O[C@H](COP(=O)(O)OP(=O)(O)OC[C@H]3O[C@@H](n4cnc5c(N)ncnc54)[C@H](O)[C@@H]3O)[C@@H](O)[C@H]2O)c1",
+        "O=C(OP(=O)(O)O)[C@H](O)COP(=O)(O)O",
+        "NC(=O)C1=CN([C@@H]2O[C@H](COP(=O)(O)OP(=O)(O)OC[C@H]3O[C@@H](n4cnc5c(N)ncnc54)[C@H](O)[C@@H]3O)[C@@H](O)[C@H]2O)C=CC1",
+        "[H+]",
+        "NC(=O)c1ccc[n+]([C@@H]2O[C@H](COP(=O)(O)OP(=O)(O)OC[C@H]3O[C@@H](n4cnc5c(N)ncnc54)[C@H](OP(=O)(O)O)[C@@H]3O)[C@@H](O)[C@H]2O)c1",
+        "NC(=O)C1=CN([C@@H]2O[C@H](COP(=O)(O)OP(=O)(O)OC[C@H]3O[C@@H](n4cnc5c(N)ncnc54)[C@H](OP(=O)(O)O)[C@@H]3O)[C@@H](O)[C@H]2O)C=CC1",
+        "O=C(O)[C@H](O)COP(=O)(O)O",
+        "OC[C@H]1O[C@H](O)[C@H](O)[C@@H](O)[C@@H]1O",
+        "O=P(O)(O)OC[C@H]1O[C@H](O)[C@H](O)[C@@H](O)[C@@H]1O",
+        "O=P(O)(O)OP(=O)(O)OP(=O)(O)O",
+        "O=P(O)(O)OP(=O)(O)O",
+        "Nc1ncnc2c1ncn2[C@@H]1O[C@H](COP(=O)(O)O)[C@@H](O)[C@H]1O",
+        "[S]1[Fe+][S][Fe+]1",
+        "[S]1[Fe][S][Fe+]1"
+      ],
+      "reactions": [
+        "I>>J",
+        "R>>E",
+        "T>>G",
+        "E>>B+F",
+        "H>>I+J",
+        "A+B>>C+D",
+        "C+G>>A+H",
+        "J+K+L>>M+N+O",
+        "J+K+P>>M+Q+O",
+        "A+M>>C+R",
+        "C+S>>A+T",
+        "U+S>>V+T",
+        "A+G>>W+H",
+        "J+F+X+X>>R+O+O+Y+Y",
+        "S+A>>T+W"
+      ],
+      "tpool": {
+        "class:0": {
+          "id": "class:0",
+          "rule": "[C:47]([O:48][P:49])=[C:55].[N:17][H:18].[O:39][H:40]>>[H:18][C:55][C:47]=[O:48].[N:17][H:40].[O:39][P:49]",
+          "rc": {
+            "__format__": "networkx.node_link",
+            "data": {
+              "directed": false,
+              "multigraph": false,
+              "graph": {},
+              "nodes": [
+                {
+                  "element": "N",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "N",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "H",
+                        "H"
+                      ]
+                    ],
+                    [
+                      "N",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "H",
+                        "H"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 17,
+                  "id": 17
+                },
+                {
+                  "element": "H",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "H",
+                      false,
+                      0,
+                      0,
+                      [
+                        "O"
+                      ]
+                    ],
+                    [
+                      "H",
+                      false,
+                      0,
+                      0,
+                      [
+                        "N"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 40,
+                  "id": 40
+                },
+                {
+                  "element": "H",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "H",
+                      false,
+                      0,
+                      0,
+                      [
+                        "N"
+                      ]
+                    ],
+                    [
+                      "H",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 18,
+                  "id": 18
+                },
+                {
+                  "element": "C",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "H",
+                        "H"
+                      ]
+                    ],
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "H",
+                        "H",
+                        "H"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 55,
+                  "id": 55
+                },
+                {
+                  "element": "O",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "H",
+                        "P"
+                      ]
+                    ],
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "P",
+                        "P"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 39,
+                  "id": 39
+                },
+                {
+                  "element": "P",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "P",
+                      false,
+                      0,
+                      0,
+                      [
+                        "O",
+                        "O",
+                        "O",
+                        "O"
+                      ]
+                    ],
+                    [
+                      "P",
+                      false,
+                      0,
+                      0,
+                      [
+                        "O",
+                        "O",
+                        "O",
+                        "O"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 49,
+                  "id": 49
+                },
+                {
+                  "element": "O",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "P"
+                      ]
+                    ],
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 48,
+                  "id": 48
+                },
+                {
+                  "element": "C",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "C",
+                        "O"
+                      ]
+                    ],
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "C",
+                        "O"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 47,
+                  "id": 47
+                }
+              ],
+              "links": [
+                {
+                  "order": [
+                    0.0,
+                    1.0
+                  ],
+                  "standard_order": -1.0,
+                  "is_mtg": false,
+                  "source": 17,
+                  "target": 40
+                },
+                {
+                  "order": [
+                    1.0,
+                    0.0
+                  ],
+                  "standard_order": 1.0,
+                  "is_mtg": false,
+                  "source": 17,
+                  "target": 18
+                },
+                {
+                  "order": [
+                    1.0,
+                    0.0
+                  ],
+                  "standard_order": 1.0,
+                  "is_mtg": false,
+                  "source": 40,
+                  "target": 39
+                },
+                {
+                  "order": [
+                    0.0,
+                    1.0
+                  ],
+                  "standard_order": -1.0,
+                  "is_mtg": false,
+                  "source": 18,
+                  "target": 55
+                },
+                {
+                  "order": [
+                    2.0,
+                    1.0
+                  ],
+                  "standard_order": 1.0,
+                  "is_mtg": false,
+                  "source": 55,
+                  "target": 47
+                },
+                {
+                  "order": [
+                    0.0,
+                    1.0
+                  ],
+                  "standard_order": -1.0,
+                  "is_mtg": false,
+                  "source": 39,
+                  "target": 49
+                },
+                {
+                  "order": [
+                    1.0,
+                    0.0
+                  ],
+                  "standard_order": 1.0,
+                  "is_mtg": false,
+                  "source": 49,
+                  "target": 48
+                },
+                {
+                  "order": [
+                    1.0,
+                    2.0
+                  ],
+                  "standard_order": -1.0,
+                  "is_mtg": false,
+                  "source": 48,
+                  "target": 47
+                }
+              ]
+            },
+            "its_format": "typesGH"
+          },
+          "original_id": "M00001:R00200",
+          "format": "typesGH"
+        },
+        "class:1": {
+          "id": "class:1",
+          "rule": "[C:5]([H:6])[C:14][O:17]>>[C:5]=[C:14].[H:6][O:17]",
+          "rc": {
+            "__format__": "networkx.node_link",
+            "data": {
+              "directed": false,
+              "multigraph": false,
+              "graph": {},
+              "nodes": [
+                {
+                  "element": "C",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "H",
+                        "H",
+                        "O"
+                      ]
+                    ],
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "H",
+                        "H"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 14,
+                  "id": 14
+                },
+                {
+                  "element": "C",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "C",
+                        "H",
+                        "O"
+                      ]
+                    ],
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "C",
+                        "O"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 5,
+                  "id": 5
+                },
+                {
+                  "element": "O",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "H"
+                      ]
+                    ],
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "H",
+                        "H"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 17,
+                  "id": 17
+                },
+                {
+                  "element": "H",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "H",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C"
+                      ]
+                    ],
+                    [
+                      "H",
+                      false,
+                      0,
+                      0,
+                      [
+                        "O"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 6,
+                  "id": 6
+                }
+              ],
+              "links": [
+                {
+                  "order": [
+                    1.0,
+                    2.0
+                  ],
+                  "standard_order": -1.0,
+                  "is_mtg": false,
+                  "source": 14,
+                  "target": 5
+                },
+                {
+                  "order": [
+                    1.0,
+                    0.0
+                  ],
+                  "standard_order": 1.0,
+                  "is_mtg": false,
+                  "source": 14,
+                  "target": 17
+                },
+                {
+                  "order": [
+                    1.0,
+                    0.0
+                  ],
+                  "standard_order": 1.0,
+                  "is_mtg": false,
+                  "source": 5,
+                  "target": 6
+                },
+                {
+                  "order": [
+                    0.0,
+                    1.0
+                  ],
+                  "standard_order": -1.0,
+                  "is_mtg": false,
+                  "source": 17,
+                  "target": 6
+                }
+              ]
+            },
+            "its_format": "typesGH"
+          },
+          "original_id": "M00001:R00658",
+          "format": "typesGH"
+        },
+        "class:2": {
+          "id": "class:2",
+          "rule": "[C:53][O:54].[C:57][H:58].[H:48][O:49].[P:37][O:41][P:42][O:46]>>[C:53][H:58].[O:41]([P:42][O:49])[H:48].[O:54][C:57].[P:37][O:46]",
+          "rc": {
+            "__format__": "networkx.node_link",
+            "data": {
+              "directed": false,
+              "multigraph": false,
+              "graph": {},
+              "nodes": [
+                {
+                  "element": "P",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "P",
+                      false,
+                      0,
+                      0,
+                      [
+                        "O",
+                        "O",
+                        "O",
+                        "O"
+                      ]
+                    ],
+                    [
+                      "P",
+                      false,
+                      0,
+                      0,
+                      [
+                        "O",
+                        "O",
+                        "O",
+                        "O"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 37,
+                  "id": 37
+                },
+                {
+                  "element": "O",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "P",
+                        "P"
+                      ]
+                    ],
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "H",
+                        "P"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 41,
+                  "id": 41
+                },
+                {
+                  "element": "O",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "H",
+                        "P"
+                      ]
+                    ],
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "H",
+                        "P"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 46,
+                  "id": 46
+                },
+                {
+                  "element": "H",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "H",
+                      false,
+                      0,
+                      0,
+                      [
+                        "O"
+                      ]
+                    ],
+                    [
+                      "H",
+                      false,
+                      0,
+                      0,
+                      [
+                        "O"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 48,
+                  "id": 48
+                },
+                {
+                  "element": "P",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "P",
+                      false,
+                      0,
+                      0,
+                      [
+                        "O",
+                        "O",
+                        "O",
+                        "O"
+                      ]
+                    ],
+                    [
+                      "P",
+                      false,
+                      0,
+                      0,
+                      [
+                        "O",
+                        "O",
+                        "O",
+                        "O"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 42,
+                  "id": 42
+                },
+                {
+                  "element": "O",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "H"
+                      ]
+                    ],
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "P"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 49,
+                  "id": 49
+                },
+                {
+                  "element": "C",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "C",
+                        "H",
+                        "O"
+                      ]
+                    ],
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "C",
+                        "O",
+                        "O"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 57,
+                  "id": 57
+                },
+                {
+                  "element": "O",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "H"
+                      ]
+                    ],
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "H"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 54,
+                  "id": 54
+                },
+                {
+                  "element": "H",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "H",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C"
+                      ]
+                    ],
+                    [
+                      "H",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 58,
+                  "id": 58
+                },
+                {
+                  "element": "C",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "C",
+                        "O",
+                        "O"
+                      ]
+                    ],
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "C",
+                        "H",
+                        "O"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 53,
+                  "id": 53
+                }
+              ],
+              "links": [
+                {
+                  "order": [
+                    1.0,
+                    0.0
+                  ],
+                  "standard_order": 1.0,
+                  "is_mtg": false,
+                  "source": 37,
+                  "target": 41
+                },
+                {
+                  "order": [
+                    0.0,
+                    1.0
+                  ],
+                  "standard_order": -1.0,
+                  "is_mtg": false,
+                  "source": 37,
+                  "target": 46
+                },
+                {
+                  "order": [
+                    0.0,
+                    1.0
+                  ],
+                  "standard_order": -1.0,
+                  "is_mtg": false,
+                  "source": 41,
+                  "target": 48
+                },
+                {
+                  "order": [
+                    1.0,
+                    1.0
+                  ],
+                  "standard_order": 0.0,
+                  "source": 41,
+                  "target": 42
+                },
+                {
+                  "order": [
+                    1.0,
+                    0.0
+                  ],
+                  "standard_order": 1.0,
+                  "is_mtg": false,
+                  "source": 46,
+                  "target": 42
+                },
+                {
+                  "order": [
+                    1.0,
+                    0.0
+                  ],
+                  "standard_order": 1.0,
+                  "is_mtg": false,
+                  "source": 48,
+                  "target": 49
+                },
+                {
+                  "order": [
+                    0.0,
+                    1.0
+                  ],
+                  "standard_order": -1.0,
+                  "is_mtg": false,
+                  "source": 42,
+                  "target": 49
+                },
+                {
+                  "order": [
+                    0.0,
+                    1.0
+                  ],
+                  "standard_order": -1.0,
+                  "is_mtg": false,
+                  "source": 57,
+                  "target": 54
+                },
+                {
+                  "order": [
+                    1.0,
+                    0.0
+                  ],
+                  "standard_order": 1.0,
+                  "is_mtg": false,
+                  "source": 57,
+                  "target": 58
+                },
+                {
+                  "order": [
+                    1.0,
+                    0.0
+                  ],
+                  "standard_order": 1.0,
+                  "is_mtg": false,
+                  "source": 54,
+                  "target": 53
+                },
+                {
+                  "order": [
+                    0.0,
+                    1.0
+                  ],
+                  "standard_order": -1.0,
+                  "is_mtg": false,
+                  "source": 58,
+                  "target": 53
+                }
+              ]
+            },
+            "its_format": "typesGH"
+          },
+          "original_id": "M00001:R00756",
+          "format": "typesGH"
+        },
+        "class:3": {
+          "id": "class:3",
+          "rule": "[H:1][O:2][C:3]([H:5])[C:6]=[O:7]>>[H:1][O:7][C:6]([C:3]=[O:2])[H:5]",
+          "rc": {
+            "__format__": "networkx.node_link",
+            "data": {
+              "directed": false,
+              "multigraph": false,
+              "graph": {},
+              "nodes": [
+                {
+                  "element": "C",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "C",
+                        "O"
+                      ]
+                    ],
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "C",
+                        "H",
+                        "O"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 6,
+                  "id": 6
+                },
+                {
+                  "element": "O",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C"
+                      ]
+                    ],
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "H"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 7,
+                  "id": 7
+                },
+                {
+                  "element": "H",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "H",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C"
+                      ]
+                    ],
+                    [
+                      "H",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 5,
+                  "id": 5
+                },
+                {
+                  "element": "C",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "H",
+                        "H",
+                        "O"
+                      ]
+                    ],
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "H",
+                        "O"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 3,
+                  "id": 3
+                },
+                {
+                  "element": "O",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "H"
+                      ]
+                    ],
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 2,
+                  "id": 2
+                },
+                {
+                  "element": "H",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "H",
+                      false,
+                      0,
+                      0,
+                      [
+                        "O"
+                      ]
+                    ],
+                    [
+                      "H",
+                      false,
+                      0,
+                      0,
+                      [
+                        "O"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 1,
+                  "id": 1
+                }
+              ],
+              "links": [
+                {
+                  "order": [
+                    2.0,
+                    1.0
+                  ],
+                  "standard_order": 1.0,
+                  "is_mtg": false,
+                  "source": 6,
+                  "target": 7
+                },
+                {
+                  "order": [
+                    0.0,
+                    1.0
+                  ],
+                  "standard_order": -1.0,
+                  "is_mtg": false,
+                  "source": 6,
+                  "target": 5
+                },
+                {
+                  "order": [
+                    1.0,
+                    1.0
+                  ],
+                  "standard_order": 0.0,
+                  "source": 6,
+                  "target": 3
+                },
+                {
+                  "order": [
+                    0.0,
+                    1.0
+                  ],
+                  "standard_order": -1.0,
+                  "is_mtg": false,
+                  "source": 7,
+                  "target": 1
+                },
+                {
+                  "order": [
+                    1.0,
+                    0.0
+                  ],
+                  "standard_order": 1.0,
+                  "is_mtg": false,
+                  "source": 5,
+                  "target": 3
+                },
+                {
+                  "order": [
+                    1.0,
+                    2.0
+                  ],
+                  "standard_order": -1.0,
+                  "is_mtg": false,
+                  "source": 3,
+                  "target": 2
+                },
+                {
+                  "order": [
+                    1.0,
+                    0.0
+                  ],
+                  "standard_order": 1.0,
+                  "is_mtg": false,
+                  "source": 2,
+                  "target": 1
+                }
+              ]
+            },
+            "its_format": "typesGH"
+          },
+          "original_id": "M00001:R01015",
+          "format": "typesGH"
+        },
+        "class:4": {
+          "id": "class:4",
+          "rule": "[C:5][H:6].[N+:75]1=[C:88][C:82]=[C:80][C:78]=[C:76]1.[O:24][H:25]>>[C:5][O:24].[H+:25].[H:6][C:80]1[C:78]=[C:76][N:75][C:88]=[C:82]1",
+          "rc": {
+            "__format__": "networkx.node_link",
+            "data": {
+              "directed": false,
+              "multigraph": false,
+              "graph": {},
+              "nodes": [
+                {
+                  "element": "N",
+                  "charge": 1,
+                  "typesGH": [
+                    [
+                      "N",
+                      true,
+                      0,
+                      1,
+                      [
+                        "C",
+                        "C",
+                        "C"
+                      ]
+                    ],
+                    [
+                      "N",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "C",
+                        "C"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 75,
+                  "id": 75
+                },
+                {
+                  "element": "C",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "C",
+                      true,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "H",
+                        "N"
+                      ]
+                    ],
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "H",
+                        "N"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 88,
+                  "id": 88
+                },
+                {
+                  "element": "C",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "C",
+                      true,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "H",
+                        "N"
+                      ]
+                    ],
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "H",
+                        "N"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 76,
+                  "id": 76
+                },
+                {
+                  "element": "C",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "C",
+                      true,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "C",
+                        "C"
+                      ]
+                    ],
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "C",
+                        "C"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 82,
+                  "id": 82
+                },
+                {
+                  "element": "C",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "C",
+                      true,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "C",
+                        "H"
+                      ]
+                    ],
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "C",
+                        "H",
+                        "H"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 80,
+                  "id": 80
+                },
+                {
+                  "element": "H",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "H",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C"
+                      ]
+                    ],
+                    [
+                      "H",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 6,
+                  "id": 6
+                },
+                {
+                  "element": "C",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "C",
+                      true,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "C",
+                        "H"
+                      ]
+                    ],
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "C",
+                        "H"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 78,
+                  "id": 78
+                },
+                {
+                  "element": "C",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "H",
+                        "O"
+                      ]
+                    ],
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "O",
+                        "O"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 5,
+                  "id": 5
+                },
+                {
+                  "element": "O",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "H",
+                        "P"
+                      ]
+                    ],
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "P"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 24,
+                  "id": 24
+                },
+                {
+                  "element": "H",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "H",
+                      false,
+                      0,
+                      0,
+                      [
+                        "O"
+                      ]
+                    ],
+                    [
+                      "H",
+                      false,
+                      0,
+                      1,
+                      []
+                    ]
+                  ],
+                  "atom_map": 25,
+                  "id": 25
+                }
+              ],
+              "links": [
+                {
+                  "order": [
+                    1.5,
+                    1.0
+                  ],
+                  "standard_order": 0.5,
+                  "is_mtg": false,
+                  "source": 75,
+                  "target": 88
+                },
+                {
+                  "order": [
+                    1.5,
+                    1.0
+                  ],
+                  "standard_order": 0.5,
+                  "is_mtg": false,
+                  "source": 75,
+                  "target": 76
+                },
+                {
+                  "order": [
+                    1.5,
+                    2.0
+                  ],
+                  "standard_order": -0.5,
+                  "is_mtg": false,
+                  "source": 88,
+                  "target": 82
+                },
+                {
+                  "order": [
+                    1.5,
+                    2.0
+                  ],
+                  "standard_order": -0.5,
+                  "is_mtg": false,
+                  "source": 76,
+                  "target": 78
+                },
+                {
+                  "order": [
+                    1.5,
+                    1.0
+                  ],
+                  "standard_order": 0.5,
+                  "is_mtg": false,
+                  "source": 82,
+                  "target": 80
+                },
+                {
+                  "order": [
+                    0.0,
+                    1.0
+                  ],
+                  "standard_order": -1.0,
+                  "is_mtg": false,
+                  "source": 80,
+                  "target": 6
+                },
+                {
+                  "order": [
+                    1.5,
+                    1.0
+                  ],
+                  "standard_order": 0.5,
+                  "is_mtg": false,
+                  "source": 80,
+                  "target": 78
+                },
+                {
+                  "order": [
+                    1.0,
+                    0.0
+                  ],
+                  "standard_order": 1.0,
+                  "is_mtg": false,
+                  "source": 6,
+                  "target": 5
+                },
+                {
+                  "order": [
+                    0.0,
+                    1.0
+                  ],
+                  "standard_order": -1.0,
+                  "is_mtg": false,
+                  "source": 5,
+                  "target": 24
+                },
+                {
+                  "order": [
+                    1.0,
+                    0.0
+                  ],
+                  "standard_order": 1.0,
+                  "is_mtg": false,
+                  "source": 24,
+                  "target": 25
+                }
+              ]
+            },
+            "its_format": "typesGH"
+          },
+          "original_id": "M00001:R01061",
+          "format": "typesGH"
+        },
+        "class:5": {
+          "id": "class:5",
+          "rule": "[H:1][O:2][C:3]([O:14])[C:31][C:27][O:29][H:30]>>[C:27]=[O:29].[H:1][C:31][C:3]=[O:2].[O:14][H:30]",
+          "rc": {
+            "__format__": "networkx.node_link",
+            "data": {
+              "directed": false,
+              "multigraph": false,
+              "graph": {},
+              "nodes": [
+                {
+                  "element": "C",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "C",
+                        "O",
+                        "O"
+                      ]
+                    ],
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "C",
+                        "O"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 3,
+                  "id": 3
+                },
+                {
+                  "element": "O",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "H"
+                      ]
+                    ],
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 2,
+                  "id": 2
+                },
+                {
+                  "element": "O",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "C"
+                      ]
+                    ],
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "H"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 14,
+                  "id": 14
+                },
+                {
+                  "element": "C",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "C",
+                        "H",
+                        "O"
+                      ]
+                    ],
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "H",
+                        "H",
+                        "O"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 31,
+                  "id": 31
+                },
+                {
+                  "element": "C",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "C",
+                        "H",
+                        "O"
+                      ]
+                    ],
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "H",
+                        "O"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 27,
+                  "id": 27
+                },
+                {
+                  "element": "H",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "H",
+                      false,
+                      0,
+                      0,
+                      [
+                        "O"
+                      ]
+                    ],
+                    [
+                      "H",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 1,
+                  "id": 1
+                },
+                {
+                  "element": "O",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "H"
+                      ]
+                    ],
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 29,
+                  "id": 29
+                },
+                {
+                  "element": "H",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "H",
+                      false,
+                      0,
+                      0,
+                      [
+                        "O"
+                      ]
+                    ],
+                    [
+                      "H",
+                      false,
+                      0,
+                      0,
+                      [
+                        "O"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 30,
+                  "id": 30
+                }
+              ],
+              "links": [
+                {
+                  "order": [
+                    1.0,
+                    2.0
+                  ],
+                  "standard_order": -1.0,
+                  "is_mtg": false,
+                  "source": 3,
+                  "target": 2
+                },
+                {
+                  "order": [
+                    1.0,
+                    0.0
+                  ],
+                  "standard_order": 1.0,
+                  "is_mtg": false,
+                  "source": 3,
+                  "target": 14
+                },
+                {
+                  "order": [
+                    1.0,
+                    1.0
+                  ],
+                  "standard_order": 0.0,
+                  "source": 3,
+                  "target": 31
+                },
+                {
+                  "order": [
+                    1.0,
+                    0.0
+                  ],
+                  "standard_order": 1.0,
+                  "is_mtg": false,
+                  "source": 2,
+                  "target": 1
+                },
+                {
+                  "order": [
+                    0.0,
+                    1.0
+                  ],
+                  "standard_order": -1.0,
+                  "is_mtg": false,
+                  "source": 14,
+                  "target": 30
+                },
+                {
+                  "order": [
+                    1.0,
+                    0.0
+                  ],
+                  "standard_order": 1.0,
+                  "is_mtg": false,
+                  "source": 31,
+                  "target": 27
+                },
+                {
+                  "order": [
+                    0.0,
+                    1.0
+                  ],
+                  "standard_order": -1.0,
+                  "is_mtg": false,
+                  "source": 31,
+                  "target": 1
+                },
+                {
+                  "order": [
+                    1.0,
+                    2.0
+                  ],
+                  "standard_order": -1.0,
+                  "is_mtg": false,
+                  "source": 27,
+                  "target": 29
+                },
+                {
+                  "order": [
+                    1.0,
+                    0.0
+                  ],
+                  "standard_order": 1.0,
+                  "is_mtg": false,
+                  "source": 29,
+                  "target": 30
+                }
+              ]
+            },
+            "its_format": "typesGH"
+          },
+          "original_id": "M00001:R01068",
+          "format": "typesGH"
+        },
+        "class:6": {
+          "id": "class:6",
+          "rule": "[H:1][O:2].[O:39][H:40].[O:49][P:50]>>[H:1][O:49].[O:2][H:40].[O:39][P:50]",
+          "rc": {
+            "__format__": "networkx.node_link",
+            "data": {
+              "directed": false,
+              "multigraph": false,
+              "graph": {},
+              "nodes": [
+                {
+                  "element": "O",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "H"
+                      ]
+                    ],
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "H"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 2,
+                  "id": 2
+                },
+                {
+                  "element": "H",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "H",
+                      false,
+                      0,
+                      0,
+                      [
+                        "O"
+                      ]
+                    ],
+                    [
+                      "H",
+                      false,
+                      0,
+                      0,
+                      [
+                        "O"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 40,
+                  "id": 40
+                },
+                {
+                  "element": "H",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "H",
+                      false,
+                      0,
+                      0,
+                      [
+                        "O"
+                      ]
+                    ],
+                    [
+                      "H",
+                      false,
+                      0,
+                      0,
+                      [
+                        "O"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 1,
+                  "id": 1
+                },
+                {
+                  "element": "O",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "P"
+                      ]
+                    ],
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "H"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 49,
+                  "id": 49
+                },
+                {
+                  "element": "O",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "H",
+                        "P"
+                      ]
+                    ],
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "P",
+                        "P"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 39,
+                  "id": 39
+                },
+                {
+                  "element": "P",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "P",
+                      false,
+                      0,
+                      0,
+                      [
+                        "O",
+                        "O",
+                        "O",
+                        "O"
+                      ]
+                    ],
+                    [
+                      "P",
+                      false,
+                      0,
+                      0,
+                      [
+                        "O",
+                        "O",
+                        "O",
+                        "O"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 50,
+                  "id": 50
+                }
+              ],
+              "links": [
+                {
+                  "order": [
+                    0.0,
+                    1.0
+                  ],
+                  "standard_order": -1.0,
+                  "is_mtg": false,
+                  "source": 2,
+                  "target": 40
+                },
+                {
+                  "order": [
+                    1.0,
+                    0.0
+                  ],
+                  "standard_order": 1.0,
+                  "is_mtg": false,
+                  "source": 2,
+                  "target": 1
+                },
+                {
+                  "order": [
+                    1.0,
+                    0.0
+                  ],
+                  "standard_order": 1.0,
+                  "is_mtg": false,
+                  "source": 40,
+                  "target": 39
+                },
+                {
+                  "order": [
+                    0.0,
+                    1.0
+                  ],
+                  "standard_order": -1.0,
+                  "is_mtg": false,
+                  "source": 1,
+                  "target": 49
+                },
+                {
+                  "order": [
+                    1.0,
+                    0.0
+                  ],
+                  "standard_order": 1.0,
+                  "is_mtg": false,
+                  "source": 49,
+                  "target": 50
+                },
+                {
+                  "order": [
+                    0.0,
+                    1.0
+                  ],
+                  "standard_order": -1.0,
+                  "is_mtg": false,
+                  "source": 39,
+                  "target": 50
+                }
+              ]
+            },
+            "its_format": "typesGH"
+          },
+          "original_id": "M00001:R01512",
+          "format": "typesGH"
+        },
+        "class:7": {
+          "id": "class:7",
+          "rule": "[O:12][P:13].[O:7][H:8]>>[H:8][O:12].[O:7][P:13]",
+          "rc": {
+            "__format__": "networkx.node_link",
+            "data": {
+              "directed": false,
+              "multigraph": false,
+              "graph": {},
+              "nodes": [
+                {
+                  "element": "P",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "P",
+                      false,
+                      0,
+                      0,
+                      [
+                        "O",
+                        "O",
+                        "O",
+                        "O"
+                      ]
+                    ],
+                    [
+                      "P",
+                      false,
+                      0,
+                      0,
+                      [
+                        "O",
+                        "O",
+                        "O",
+                        "O"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 13,
+                  "id": 13
+                },
+                {
+                  "element": "O",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "H"
+                      ]
+                    ],
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "P"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 7,
+                  "id": 7
+                },
+                {
+                  "element": "O",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "P"
+                      ]
+                    ],
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "H"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 12,
+                  "id": 12
+                },
+                {
+                  "element": "H",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "H",
+                      false,
+                      0,
+                      0,
+                      [
+                        "O"
+                      ]
+                    ],
+                    [
+                      "H",
+                      false,
+                      0,
+                      0,
+                      [
+                        "O"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 8,
+                  "id": 8
+                }
+              ],
+              "links": [
+                {
+                  "order": [
+                    0.0,
+                    1.0
+                  ],
+                  "standard_order": -1.0,
+                  "is_mtg": false,
+                  "source": 13,
+                  "target": 7
+                },
+                {
+                  "order": [
+                    1.0,
+                    0.0
+                  ],
+                  "standard_order": 1.0,
+                  "is_mtg": false,
+                  "source": 13,
+                  "target": 12
+                },
+                {
+                  "order": [
+                    1.0,
+                    0.0
+                  ],
+                  "standard_order": 1.0,
+                  "is_mtg": false,
+                  "source": 7,
+                  "target": 8
+                },
+                {
+                  "order": [
+                    0.0,
+                    1.0
+                  ],
+                  "standard_order": -1.0,
+                  "is_mtg": false,
+                  "source": 12,
+                  "target": 8
+                }
+              ]
+            },
+            "its_format": "typesGH"
+          },
+          "original_id": "M00001:R01518",
+          "format": "typesGH"
+        },
+        "class:8": {
+          "id": "class:8",
+          "rule": "[O:20][C:21].[O:7][P:8]>>[O:7][C:21].[P:8][O:20]",
+          "rc": {
+            "__format__": "networkx.node_link",
+            "data": {
+              "directed": false,
+              "multigraph": false,
+              "graph": {},
+              "nodes": [
+                {
+                  "element": "C",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "H",
+                        "H",
+                        "O"
+                      ]
+                    ],
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "H",
+                        "H",
+                        "O"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 21,
+                  "id": 21
+                },
+                {
+                  "element": "O",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "H"
+                      ]
+                    ],
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "H",
+                        "P"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 20,
+                  "id": 20
+                },
+                {
+                  "element": "O",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "P",
+                        "P"
+                      ]
+                    ],
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "P"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 7,
+                  "id": 7
+                },
+                {
+                  "element": "P",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "P",
+                      false,
+                      0,
+                      0,
+                      [
+                        "O",
+                        "O",
+                        "O",
+                        "O"
+                      ]
+                    ],
+                    [
+                      "P",
+                      false,
+                      0,
+                      0,
+                      [
+                        "O",
+                        "O",
+                        "O",
+                        "O"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 8,
+                  "id": 8
+                }
+              ],
+              "links": [
+                {
+                  "order": [
+                    1.0,
+                    0.0
+                  ],
+                  "standard_order": 1.0,
+                  "is_mtg": false,
+                  "source": 21,
+                  "target": 20
+                },
+                {
+                  "order": [
+                    0.0,
+                    1.0
+                  ],
+                  "standard_order": -1.0,
+                  "is_mtg": false,
+                  "source": 21,
+                  "target": 7
+                },
+                {
+                  "order": [
+                    0.0,
+                    1.0
+                  ],
+                  "standard_order": -1.0,
+                  "is_mtg": false,
+                  "source": 20,
+                  "target": 8
+                },
+                {
+                  "order": [
+                    1.0,
+                    0.0
+                  ],
+                  "standard_order": 1.0,
+                  "is_mtg": false,
+                  "source": 7,
+                  "target": 8
+                }
+              ]
+            },
+            "its_format": "typesGH"
+          },
+          "original_id": "M00001:R02189",
+          "format": "typesGH"
+        },
+        "class:9": {
+          "id": "class:9",
+          "rule": "[C:5][H:6].[Fe+:24].[Fe+:28].[H:18][O:19]>>[C:5][O:19].[Fe:24].[Fe:28].[H+:18].[H+:6]",
+          "rc": {
+            "__format__": "networkx.node_link",
+            "data": {
+              "directed": false,
+              "multigraph": false,
+              "graph": {},
+              "nodes": [
+                {
+                  "element": "H",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "H",
+                      false,
+                      0,
+                      0,
+                      [
+                        "O"
+                      ]
+                    ],
+                    [
+                      "H",
+                      false,
+                      0,
+                      1,
+                      []
+                    ]
+                  ],
+                  "atom_map": 18,
+                  "id": 18
+                },
+                {
+                  "element": "O",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "H",
+                        "H"
+                      ]
+                    ],
+                    [
+                      "O",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "H"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 19,
+                  "id": 19
+                },
+                {
+                  "element": "C",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "H",
+                        "O"
+                      ]
+                    ],
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "O",
+                        "O"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 5,
+                  "id": 5
+                },
+                {
+                  "element": "H",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "H",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C"
+                      ]
+                    ],
+                    [
+                      "H",
+                      false,
+                      0,
+                      1,
+                      []
+                    ]
+                  ],
+                  "atom_map": 6,
+                  "id": 6
+                },
+                {
+                  "element": "Fe",
+                  "charge": 1,
+                  "typesGH": [
+                    [
+                      "Fe",
+                      false,
+                      0,
+                      1,
+                      [
+                        "S",
+                        "S"
+                      ]
+                    ],
+                    [
+                      "Fe",
+                      false,
+                      0,
+                      0,
+                      [
+                        "S",
+                        "S"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 24,
+                  "id": 24
+                },
+                {
+                  "element": "Fe",
+                  "charge": 1,
+                  "typesGH": [
+                    [
+                      "Fe",
+                      false,
+                      0,
+                      1,
+                      [
+                        "S",
+                        "S"
+                      ]
+                    ],
+                    [
+                      "Fe",
+                      false,
+                      0,
+                      0,
+                      [
+                        "S",
+                        "S"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 28,
+                  "id": 28
+                }
+              ],
+              "links": [
+                {
+                  "order": [
+                    1.0,
+                    0.0
+                  ],
+                  "standard_order": 1.0,
+                  "is_mtg": false,
+                  "source": 18,
+                  "target": 19
+                },
+                {
+                  "order": [
+                    0.0,
+                    1.0
+                  ],
+                  "standard_order": -1.0,
+                  "is_mtg": false,
+                  "source": 19,
+                  "target": 5
+                },
+                {
+                  "order": [
+                    1.0,
+                    0.0
+                  ],
+                  "standard_order": 1.0,
+                  "is_mtg": false,
+                  "source": 5,
+                  "target": 6
+                }
+              ]
+            },
+            "its_format": "typesGH"
+          },
+          "original_id": "M00001:R07159",
+          "format": "typesGH"
+        },
+        "class:10": {
+          "id": "class:10",
+          "rule": "[C:3]([H:4])[C:26][C:22]>>[C:3]([C:22])[C:26][H:4]",
+          "rc": {
+            "__format__": "networkx.node_link",
+            "data": {
+              "directed": false,
+              "multigraph": false,
+              "graph": {},
+              "nodes": [
+                {
+                  "element": "C",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "C",
+                        "H",
+                        "O"
+                      ]
+                    ],
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "C",
+                        "H",
+                        "O"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 22,
+                  "id": 22
+                },
+                {
+                  "element": "C",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "C",
+                        "H",
+                        "O"
+                      ]
+                    ],
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "H",
+                        "H",
+                        "O"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 26,
+                  "id": 26
+                },
+                {
+                  "element": "C",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "H",
+                        "O",
+                        "O"
+                      ]
+                    ],
+                    [
+                      "C",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C",
+                        "C",
+                        "O",
+                        "O"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 3,
+                  "id": 3
+                },
+                {
+                  "element": "H",
+                  "charge": 0,
+                  "typesGH": [
+                    [
+                      "H",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C"
+                      ]
+                    ],
+                    [
+                      "H",
+                      false,
+                      0,
+                      0,
+                      [
+                        "C"
+                      ]
+                    ]
+                  ],
+                  "atom_map": 4,
+                  "id": 4
+                }
+              ],
+              "links": [
+                {
+                  "order": [
+                    1.0,
+                    0.0
+                  ],
+                  "standard_order": 1.0,
+                  "is_mtg": false,
+                  "source": 22,
+                  "target": 26
+                },
+                {
+                  "order": [
+                    0.0,
+                    1.0
+                  ],
+                  "standard_order": -1.0,
+                  "is_mtg": false,
+                  "source": 22,
+                  "target": 3
+                },
+                {
+                  "order": [
+                    0.0,
+                    1.0
+                  ],
+                  "standard_order": -1.0,
+                  "is_mtg": false,
+                  "source": 26,
+                  "target": 4
+                },
+                {
+                  "order": [
+                    1.0,
+                    1.0
+                  ],
+                  "standard_order": 0.0,
+                  "source": 26,
+                  "target": 3
+                },
+                {
+                  "order": [
+                    1.0,
+                    0.0
+                  ],
+                  "standard_order": 1.0,
+                  "is_mtg": false,
+                  "source": 3,
+                  "target": 4
+                }
+              ]
+            },
+            "its_format": "typesGH"
+          },
+          "original_id": "M00001:R13199",
+          "format": "typesGH"
+        }
+      },
+      "ground_truth": {
+        "A": "Nc1ncnc2c1ncn2[C@@H]1O[C@H](COP(=O)(O)OP(=O)(O)O)[C@@H](O)[C@H]1O",
+        "B": "C=C(OP(=O)(O)O)C(=O)O",
+        "C": "Nc1ncnc2c1ncn2[C@@H]1O[C@H](COP(=O)(O)OP(=O)(O)OP(=O)(O)O)[C@@H](O)[C@H]1O",
+        "D": "CC(=O)C(=O)O",
+        "E": "O=C(O)[C@@H](CO)OP(=O)(O)O",
+        "F": "O",
+        "G": "O=P(O)(O)OC[C@H]1OC(O)(CO)[C@@H](O)[C@@H]1O",
+        "H": "O=P(O)(O)OC[C@H]1OC(O)(COP(=O)(O)O)[C@@H](O)[C@@H]1O",
+        "I": "O=C(CO)COP(=O)(O)O",
+        "J": "O=C[C@H](O)COP(=O)(O)O",
+        "K": "O=P(O)(O)O",
+        "L": "NC(=O)c1ccc[n+]([C@@H]2O[C@H](COP(=O)(O)OP(=O)(O)OC[C@H]3O[C@@H](n4cnc5c(N)ncnc54)[C@H](O)[C@@H]3O)[C@@H](O)[C@H]2O)c1",
+        "M": "O=C(OP(=O)(O)O)[C@H](O)COP(=O)(O)O",
+        "N": "NC(=O)C1=CN([C@@H]2O[C@H](COP(=O)(O)OP(=O)(O)OC[C@H]3O[C@@H](n4cnc5c(N)ncnc54)[C@H](O)[C@@H]3O)[C@@H](O)[C@H]2O)C=CC1",
+        "O": "[H+]",
+        "P": "NC(=O)c1ccc[n+]([C@@H]2O[C@H](COP(=O)(O)OP(=O)(O)OC[C@H]3O[C@@H](n4cnc5c(N)ncnc54)[C@H](OP(=O)(O)O)[C@@H]3O)[C@@H](O)[C@H]2O)c1",
+        "Q": "NC(=O)C1=CN([C@@H]2O[C@H](COP(=O)(O)OP(=O)(O)OC[C@H]3O[C@@H](n4cnc5c(N)ncnc54)[C@H](OP(=O)(O)O)[C@@H]3O)[C@@H](O)[C@H]2O)C=CC1",
+        "R": "O=C(O)[C@H](O)COP(=O)(O)O",
+        "S": "OC[C@H]1O[C@H](O)[C@H](O)[C@@H](O)[C@@H]1O",
+        "T": "O=P(O)(O)OC[C@H]1O[C@H](O)[C@H](O)[C@@H](O)[C@@H]1O",
+        "U": "O=P(O)(O)OP(=O)(O)OP(=O)(O)O",
+        "V": "O=P(O)(O)OP(=O)(O)O",
+        "W": "Nc1ncnc2c1ncn2[C@@H]1O[C@H](COP(=O)(O)O)[C@@H](O)[C@H]1O",
+        "X": "[S]1[Fe+][S][Fe+]1",
+        "Y": "[S]1[Fe][S][Fe+]1"
+      }
+    }
+  ]
+}
