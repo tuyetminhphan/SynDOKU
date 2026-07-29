@@ -41,8 +41,7 @@ class TestBacktrackSolver(unittest.TestCase):
     def setUp(self):
         self.problem = Problem.parse(
             reactions=["2A>>B"],
-            fpool=["H2", "H4"],
-            detect_symmetry=False,
+            molecular_formulas=["H2", "H4"],
         )
         self.ground_truth = {"A": "H2", "B": "H4"}
         self.solver = BacktrackSolver(atom=AtomBalance())
@@ -89,9 +88,8 @@ class TestBacktrackSolver(unittest.TestCase):
     def test_closed_domain_template_propagation_preserves_solution(self):
         problem = Problem.parse(
             reactions=["A>>B"],
-            spool=["C", "N"],
-            tpool={"T": "[C:1]>>[N:1]"},
-            detect_symmetry=False,
+            molecular_structures=["C", "N"],
+            rules={"T": "[C:1]>>[N:1]"},
         )
         common = dict(
             temp=_MatchingTemplateConstraint(),

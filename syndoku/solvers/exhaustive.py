@@ -93,16 +93,16 @@ class ExhaustiveSolver:
 
         The solver considers permutations of the pool keys and assigns the
         i-th element of each permutation to the i-th letter in
-        `problem.letters`. For each complete assignment a mapping of letters
+        `problem.entities`. For each complete assignment a mapping of letters
         to HillFormula objects is built and tested against every reaction in
-        `problem.reactions`. Matching assignments are collected into the
+        `problem.network`. Matching assignments are collected into the
         returned SolveResult.
 
         Notes / assumptions:
         - It is assumed that the problem pool contains at least as many
-          entries as there are letters (i.e., `len(problem.pool) >= len(problem.letters)`).
+          entries as there are letters (i.e., `len(problem.pool) >= len(problem.entities)`).
           If this is not the case, the function may raise an IndexError.
-        - The ordering of `problem.letters` determines which elements of a
+        - The ordering of `problem.entities` determines which elements of a
           permutation are used (the solver uses the first `len(letters)`
           items of each permutation).
 
@@ -121,15 +121,15 @@ class ExhaustiveSolver:
         :rtype: SolveResult
         """
         start = perf_counter()
-        pool_names = tuple(problem.fpool.keys())
-        letters = tuple(problem.letters)
+        pool_names = tuple(problem.molecules.formulas.keys())
+        letters = tuple(problem.entities)
         solutions: List[Dict[str, str]] = []
 
         for perm in permutations(pool_names, len(letters)):
             assign = {L: perm[i] for i, L in enumerate(letters)}
-            mapping = {L: problem.fpool[assign[L]] for L in letters}
+            mapping = {L: problem.molecules.formulas[assign[L]] for L in letters}
             ok = True
-            for rxn in problem.reactions:
+            for rxn in problem.network:
                 if not self._passes_constraints(rxn, mapping):
                     ok = False
                     break

@@ -44,6 +44,8 @@ class DomainPruner:
         decimals: int = 3,
         composition: bool = True,
         composition_poset_before_io: bool = True,
+        conservation_law: Any = None,
+        unknown_token: str = "__UNKNOWN__",
     ) -> None:
         """Initialize the instance.
 
@@ -69,6 +71,8 @@ class DomainPruner:
         self.mass_scale = int(10 ** int(decimals))
         self.composition = bool(composition)
         self.composition_poset_before_io = bool(composition_poset_before_io)
+        self.conservation_law = conservation_law
+        self.unknown_token = str(unknown_token)
 
         self.io_group_pruner = IOGroupPruner()
 
@@ -259,7 +263,7 @@ class DomainPruner:
         :return: Result of the operation.
         :rtype: Any
         """
-        law = getattr(problem, "conservation_law", None)
+        law = self.conservation_law
 
         if law is not None:
             return law
@@ -275,14 +279,7 @@ class DomainPruner:
                 max_level=self.max_multiplicity,
             )
 
-        try:
-            setattr(problem, "conservation_law", law)
-        except Exception:
-            logger.debug(
-                "Could not cache conservation law on problem",
-                exc_info=True,
-            )
-
+        self.conservation_law = law
         return law
 
     @staticmethod
@@ -364,13 +361,12 @@ class DomainPruner:
             "composition_poset_reductions": 0,
         }
 
-        unknown_token = str(getattr(problem, "unknown_token", "__UNKNOWN__"))
-        allow_unknown = bool(getattr(problem, "allow_unknown", False))
+        unknown_token = self.unknown_token
 
         if domains is None:
-            dom: Domain = problem.domain()
+            dom = Domain.initial(problem)
         else:
-            dom = problem.domain_from_mapping(domains)
+            dom = Domain.from_mapping(domains)
 
         assigned_full: Dict[str, str] = {
             str(letter): str(value) for letter, value in dict(assigned or {}).items()
@@ -385,15 +381,8 @@ class DomainPruner:
         for letter, value in assigned_full.items():
             dom.set_candidates(str(letter), [value])
 
-        if allow_unknown:
-            for letter in problem.letters:
-                sletter = str(letter)
-
-                if sletter not in assigned_full:
-                    dom.add_candidates(sletter, [unknown_token])
-
         working: Dict[str, List[str]] = dom.as_dict()
-        candidate_formula = problem.fpool
+        candidate_formula = problem.molecules.formulas
 
         elem_set: Set[str] = set()
 
@@ -445,7 +434,7 @@ class DomainPruner:
         group_letters, groups_by_letter = self._build_io_group_index(io_groups)
         stats["io_groups"] = len(io_groups)
 
-        reactions = tuple(problem.reactions)
+        reactions = tuple(problem.network)
         reaction_letters = tuple(self._reaction_letters(rx) for rx in reactions)
 
         candidate_mass: Dict[str, Optional[int]] = {}
@@ -483,17 +472,10 @@ class DomainPruner:
             changed = False
             next_frontier: Set[str] = set()
 
-            dom = problem.domain_from_mapping(working)
+            dom = Domain.from_mapping(working)
 
             for letter, value in assigned_full.items():
                 dom.set_candidates(str(letter), [value])
-
-            if allow_unknown:
-                for letter in problem.letters:
-                    sletter = str(letter)
-
-                    if sletter not in assigned_full:
-                        dom.add_candidates(sletter, [unknown_token])
 
             working = dom.as_dict()
 
@@ -843,13 +825,6 @@ class DomainPruner:
             # ------------------------------------------------------------
             for letter, value in assigned_full.items():
                 dom.set_candidates(str(letter), [value])
-
-            if allow_unknown:
-                for letter in problem.letters:
-                    sletter = str(letter)
-
-                    if sletter not in assigned_full:
-                        dom.add_candidates(sletter, [unknown_token])
 
             working = dom.as_dict()
 

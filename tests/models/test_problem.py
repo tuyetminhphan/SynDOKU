@@ -1,78 +1,107 @@
-"""Tests for :mod:`syndoku.models.problem`."""
+"""Tests for the immutable scientific problem model."""
 
 import unittest
-from unittest.mock import patch
+from dataclasses import FrozenInstanceError
 
 from syndoku.chem.reaction import Reaction
+from syndoku.models.domain import Domain
 from syndoku.models.problem import Problem
+from syndoku.models.problem_analysis import ProblemAnalyzer
+from syndoku.models.problem_builder import ProblemBuilder
+from syndoku.symmetry.detection import (
+    independent_symmetry_blocks,
+    reaction_multiset_signature,
+)
 
 
 class TestProblem(unittest.TestCase):
-    """Test problem construction, symmetry helpers, and domain access."""
-
-    def test_parse_and_domains(self) -> None:
-        """Build formula and structure problems and expose their domains."""
-        problem = Problem.parse(
+    def test_scientific_core_and_derived_analysis(self) -> None:
+        problem = ProblemBuilder.from_strings(
             reactions=["2A>>B"],
-            fpool=["H2", "H4"],
-            detect_symmetry=False,
-            build_conservation_law=False,
+            entities=["A", "B"],
+            molecular_formulas=["H2", "H4"],
+            rules={"hydrogenation": "[H:1][H:2]>>[H:1][H:2]"},
         )
-        self.assertEqual(problem.letters, ("A", "B"))
-        self.assertEqual(set(problem.domain()), {"A", "B"})
-        custom = problem.domain_from_mapping({"A": ["H2"], "B": ["H4"]})
-        self.assertEqual(custom["A"], ("H2",))
-        self.assertEqual(problem.letter_frequencies(), {"A": 2, "B": 1})
-        self.assertEqual(problem.letter_frequencies(False), {"A": 1, "B": 1})
 
-        structure = Problem.parse(
+        self.assertEqual(problem.entities, ("A", "B"))
+        self.assertEqual(problem.network.text(), ("2A>>B",))
+        self.assertEqual(tuple(problem.molecules), ("H2", "H4"))
+        self.assertEqual(tuple(problem.rules), ("hydrogenation",))
+        self.assertEqual(set(Domain.initial(problem)), {"A", "B"})
+
+        analysis = ProblemAnalyzer().analyze(
+            problem,
+            detect_symmetry=False,
+            find_conservation_law=False,
+        )
+        self.assertEqual(
+            dict(analysis.stoichiometric_frequency),
+            {"A": 2, "B": 1},
+        )
+        self.assertEqual(
+            dict(analysis.reaction_incidence_frequency),
+            {"A": 1, "B": 1},
+        )
+
+        with self.assertRaises(FrozenInstanceError):
+            problem.network = problem.network
+
+    def test_formula_and_structure_libraries(self) -> None:
+        formula_problem = Problem.parse(
+            reactions=["2A>>B"],
+            molecular_formulas=["H2", "H4"],
+        )
+        self.assertEqual(tuple(formula_problem.molecules), ("H2", "H4"))
+
+        structure_problem = Problem.parse(
             reactions=["A>>B"],
-            spool=["C", "O"],
-            detect_symmetry=False,
-            build_conservation_law=False,
+            molecular_structures=["C", "O"],
         )
-        self.assertEqual(len(structure.spool), 2)
+        self.assertEqual(len(structure_problem.molecules), 2)
+        self.assertTrue(
+            all(
+                candidate.smiles is not None
+                for candidate in structure_problem.molecules.values()
+            )
+        )
 
-    def test_parse_validation(self) -> None:
-        """Reject empty, duplicate, missing, and unreferenced letter sets."""
-        kwargs = {
-            "fpool": ["H2"],
-            "detect_symmetry": False,
-            "build_conservation_law": False,
-        }
+    def test_builder_validation(self) -> None:
+        kwargs = {"molecular_formulas": ["H2"]}
         with self.assertRaises(ValueError):
-            Problem.parse(reactions=[], **kwargs)
+            ProblemBuilder.from_strings(reactions=[], **kwargs)
         with self.assertRaises(ValueError):
-            Problem.parse(reactions=["A>>B"], letters=["A", "A"], **kwargs)
+            ProblemBuilder.from_strings(
+                reactions=["A>>B"],
+                entities=["A", "A"],
+                **kwargs,
+            )
         with self.assertRaises(ValueError):
-            Problem.parse(reactions=["A>>B"], letters=["A"], **kwargs)
-        with self.assertRaises(ValueError):
-            Problem.parse(reactions=["A>>B"], letters=["Z"], **kwargs)
+            ProblemBuilder.from_strings(
+                reactions=["A>>B"],
+                entities=["A"],
+                **kwargs,
+            )
 
-    def test_symmetry_signatures_and_blocks(self) -> None:
-        """Recognize independent swaps and filter trivial group orbits."""
+    def test_symmetry_detection_is_not_a_problem_responsibility(self) -> None:
         reactions = ("A>>C", "B>>C")
-        blocks = Problem._independent_symmetry_blocks(
+        blocks = independent_symmetry_blocks(
             reactions,
             (("A", "B"), ("C",)),
         )
         self.assertEqual(blocks, (frozenset({"A", "B"}),))
-        signature = Problem._reaction_multiset_signature(
-            tuple(Reaction.parse(reaction) for reaction in reactions)
-        )
-        swapped = Problem._reaction_multiset_signature(
-            tuple(Reaction.parse(reaction) for reaction in reactions),
-            swap=("A", "B"),
-        )
+
+        parsed = tuple(Reaction.parse(reaction) for reaction in reactions)
+        signature = reaction_multiset_signature(parsed)
+        swapped = reaction_multiset_signature(parsed, swap=("A", "B"))
         self.assertEqual(signature, swapped)
-        with patch.object(
-            Problem,
-            "_detect_symmetry_orbits",
-            return_value=(frozenset({"A", "B"}),),
-        ):
-            self.assertEqual(
-                Problem._detect_pure_swap_orbits(reactions, letters=("A", "B", "C")),
-                (frozenset({"A", "B"}),),
+
+    def test_transitional_parse_aliases_reject_ambiguity(self) -> None:
+        with self.assertRaises(ValueError):
+            Problem.parse(
+                reactions=["A>>B"],
+                entities=["A", "B"],
+                letters=["A", "B"],
+                molecular_formulas=["H2", "H4"],
             )
 
 

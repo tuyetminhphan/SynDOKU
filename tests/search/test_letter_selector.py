@@ -9,8 +9,7 @@ class TestLetterSelector(unittest.TestCase):
     def setUp(self):
         self.problem = Problem.parse(
             reactions=["Z+A>>B", "Z+C>>D"],
-            spool=["C", "CC", "CCC", "CCCC", "CCCCC"],
-            detect_symmetry=False,
+            molecular_structures=["C", "CC", "CCC", "CCCC", "CCCCC"],
         )
         self.domain = Domain(
             {letter: ("C", "CC", "CCC") for letter in self.problem.letters}

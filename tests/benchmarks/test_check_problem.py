@@ -22,9 +22,8 @@ class TestCheckProblem(unittest.TestCase):
         """Create a balanced hydrogen problem."""
         self.problem = Problem.parse(
             reactions=["2A>>B"],
-            fpool=["H2", "H4"],
-            tpool={},
-            detect_symmetry=False,
+            molecular_formulas=["H2", "H4"],
+            rules={},
         )
         self.smiles = {"A": "[H][H]", "B": "[H][H].[H][H]"}
 

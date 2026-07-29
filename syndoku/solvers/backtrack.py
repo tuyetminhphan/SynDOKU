@@ -13,6 +13,8 @@ from ..models.domain import Domain
 from ..propagation.domain_pruner import DomainPruner
 from ..search.letter_selector import LetterSelector
 from ..models.problem import Problem
+from ..models.problem_analysis import ProblemAnalysis, ProblemAnalyzer
+from ..models.search_state import SearchState
 from ..chem.reaction import Reaction
 from ..templates.applicability import (
     TemplateExecutionCache,
@@ -147,6 +149,7 @@ class BacktrackSolver:
         self.sbdd: bool = bool(sbdd)
         self.lex_leader: bool = bool(lex_leader)
         self.symmetry: Optional[SymmetryBreaking] = None
+        self.last_analysis: Optional[ProblemAnalysis] = None
 
         self.max_iters: int = int(max_iters)
 
@@ -378,9 +381,9 @@ class BacktrackSolver:
         logger.info(
             "Backtrack solve started | letters=%d reactions=%d candidates=%d "
             "mode=%s stop_at_first=%s traces=%s",
-            len(problem.letters),
-            len(problem.reactions),
-            len(problem.fpool),
+            len(problem.entities),
+            len(problem.network),
+            len(problem.molecules.formulas),
             "partial" if self.allow_unknown else "complete",
             stop_at_first,
             trace_enabled,
@@ -471,18 +474,29 @@ class BacktrackSolver:
 
         self.symmetry = None
 
-        letters: List[str] = list(problem.letters)
-
-        domains: Dict[str, List[str]] = problem.domain().as_dict()
-
         unknown_mode = bool(self.allow_unknown)
         unknown_token = str(
-            self.unknown_token or getattr(problem, "unknown_token", "__UNKNOWN__")
+            self.unknown_token or "__UNKNOWN__"
         )
-        pool_set: Set[str] = set(problem.fpool.keys())
+        letters: List[str] = list(problem.entities)
+        search_state = SearchState.initial(
+            problem,
+            include_unknown=unknown_mode,
+            unknown_token=unknown_token,
+        )
+        domains: Dict[str, List[str]] = search_state.domains.as_dict()
+        pool_set: Set[str] = set(problem.molecules)
+
+        symmetry_enabled = self.sbds or self.sbdd or self.lex_leader
+        self.last_analysis = ProblemAnalyzer().analyze(
+            problem,
+            detect_symmetry=symmetry_enabled,
+            find_conservation_law=True,
+            max_level=12,
+        )
 
         if unknown_mode:
-            if problem.tpool and self.rule_backend is None:
+            if problem.rules and self.rule_backend is None:
                 raise ValueError(
                     "partial-information mode with templates requires "
                     "rule_backend=SynReactorBackend(...) or another "
@@ -498,6 +512,8 @@ class BacktrackSolver:
             mass=self.mass,
             decimals=self.decimals,
             composition=self.composition,
+            conservation_law=self.last_analysis.conservation_law,
+            unknown_token=unknown_token,
         )
 
         # Initial pruning must be global because no frontier exists yet.
@@ -524,14 +540,12 @@ class BacktrackSolver:
             {letter: len(domains[letter]) for letter in letters},
         )
 
-        symmetry_enabled = self.sbds or self.sbdd or self.lex_leader
-
         if symmetry_enabled:
-            maybe_orbits = getattr(problem, "symmetry_orbits", None)
+            maybe_orbits = self.last_analysis.symmetry_orbits
 
             if maybe_orbits:
                 value_keys: Dict[str, Tuple] = {}
-                for candidate_id, formula in problem.fpool.items():
+                for candidate_id, formula in problem.molecules.formulas.items():
                     try:
                         value_keys[candidate_id] = (
                             0,
@@ -571,7 +585,7 @@ class BacktrackSolver:
                 )
 
         expanded_rxs = [
-            (rxn.lhs_expanded, rxn.rhs_expanded, rxn) for rxn in problem.reactions
+            (rxn.lhs_expanded, rxn.rhs_expanded, rxn) for rxn in problem.network
         ]
 
         assigned: Dict[str, str] = {}
@@ -604,7 +618,12 @@ class BacktrackSolver:
                 return None
 
             dom_obj = Domain({letter: tuple(domains[letter]) for letter in letters})
-            selector = LetterSelector(problem, dom_obj)
+            selector = LetterSelector(
+                problem,
+                dom_obj,
+                conservation_law=self.last_analysis.conservation_law,
+                use_side_completion_gain=unknown_mode,
+            )
 
             return selector.next_letter(set(unassigned))
 
@@ -670,7 +689,7 @@ class BacktrackSolver:
             return result
 
         template_map = (
-            rxn2temp(problem.reactions, problem.tpool) if problem.tpool else None
+            rxn2temp(problem.network, problem.rules) if problem.rules else None
         )
 
         def check_full_reaction(rxn: Reaction) -> bool:
@@ -691,9 +710,9 @@ class BacktrackSolver:
                 return True
 
             mapping = {
-                letter: problem.fpool[assigned[letter]]
+                letter: problem.molecules.formulas[assigned[letter]]
                 for letter in present
-                if assigned[letter] in problem.fpool
+                if assigned[letter] in problem.molecules.formulas
             }
             temp_mapping = {letter: assigned[letter] for letter in present}
 
@@ -701,7 +720,7 @@ class BacktrackSolver:
                 is_temp = "temp" in getattr(constraint, "name", "").lower()
 
                 if is_temp:
-                    if not problem.tpool:
+                    if not problem.rules:
                         continue
 
                     template_kwargs: Dict[str, bool] = {}
@@ -820,12 +839,12 @@ class BacktrackSolver:
         closed_template_propagation = bool(
             not unknown_mode
             and self.propagate_temp
-            and problem.tpool
+            and problem.rules
             and has_template_constraint
         )
         template_propagation_enabled = bool(unknown_mode or closed_template_propagation)
 
-        if template_propagation_enabled and problem.tpool:
+        if template_propagation_enabled and problem.rules:
             propagation_backend = (
                 self.rule_backend
                 if unknown_mode
@@ -834,8 +853,8 @@ class BacktrackSolver:
             if propagation_backend is None:
                 raise ValueError("template propagation requires a reaction backend")
             template_use_index = TemplateUseIndex(
-                problem.reactions,
-                problem.tpool,
+                problem.network,
+                problem.rules,
                 relaxed=self.rule_relaxed,
                 invert_template=(self.invert_template if unknown_mode else False),
                 map_backwards=(self.map_backwards if unknown_mode else False),
@@ -1420,7 +1439,7 @@ class BacktrackSolver:
                     changed = True
                     affected_total.update(tuple_affected)
 
-                for rxn in problem.reactions:
+                for rxn in problem.network:
                     input_sides = ("lhs", "rhs") if unknown_mode else ("lhs",)
                     for input_side in input_sides:
                         ok, rule_changed, rule_affected = generate_for_complete_side(
@@ -1495,7 +1514,7 @@ class BacktrackSolver:
 
             In unknown mode, generated molecules and ``unknown_token`` may occur
             in domains, but every molecule originally present in
-            ``problem.fpool`` must appear in the accepted assignment.  This
+            ``problem.molecules.formulas`` must appear in the accepted assignment.  This
             check performs a small bipartite matching test between missing input
             molecules and remaining unassigned letters.
             """

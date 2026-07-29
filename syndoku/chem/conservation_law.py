@@ -371,8 +371,8 @@ class ConservationLawFinder:
         """
         Build a conservation-law summary from a problem object.
 
-        :param problem: Problem-like object exposing ``reactions`` and
-            ``letters``.
+        :param problem: Problem-like object exposing ``network`` and
+            ``entities``.
         :type problem: Any
         :param max_level: Maximum accepted formula-scale level.
         :type max_level: int
@@ -380,8 +380,8 @@ class ConservationLawFinder:
         :rtype: ConservationLaw
         """
         return cls.find(
-            reactions=problem.reactions,
-            species=tuple(problem.letters),
+            reactions=problem.network,
+            species=tuple(problem.entities),
             max_level=max_level,
         )
 

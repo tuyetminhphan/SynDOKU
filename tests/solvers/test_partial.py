@@ -50,8 +50,7 @@ class TestPartialSolver(unittest.TestCase):
     def test_partial_solver_uses_distinct_backend_name(self):
         problem = Problem.parse(
             reactions=["A>>A"],
-            fpool=["H2"],
-            detect_symmetry=False,
+            molecular_formulas=["H2"],
         )
         result = PartialSolver(
             mass=False,

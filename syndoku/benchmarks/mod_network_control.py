@@ -26,7 +26,10 @@ from syndoku.benchmarks.make_abs import (
 from syndoku.chem.conservation_law import ConservationLawFinder
 from syndoku.chem.reaction import Reaction, ReactionTerm, ReactionNetwork
 from syndoku.benchmarks.reaction_patterns import REACTION_PATTERN_ORDER
-from syndoku.models.problem import Problem
+from syndoku.symmetry.detection import (
+    detect_symmetry_orbits,
+    independent_symmetry_blocks,
+)
 
 
 class NetworkTargetError(RuntimeError):
@@ -878,9 +881,9 @@ def analyse_symmetry_orbits(
             f"{type(source).__name__}"
         )
 
-    group_orbits = Problem._detect_symmetry_orbits(
+    group_orbits = detect_symmetry_orbits(
         abstracted.reactions,
-        letters=abstracted.ground_truth.keys(),
+        entities=abstracted.ground_truth.keys(),
         include_rule=False,
         node_attr_keys=("kind",),
         edge_attr_keys=("role", "stoich"),
@@ -889,7 +892,7 @@ def analyse_symmetry_orbits(
         max_depth=None,
         timeout_sec=None,
     )
-    orbits = Problem._independent_symmetry_blocks(
+    orbits = independent_symmetry_blocks(
         abstracted.reactions,
         group_orbits,
     )

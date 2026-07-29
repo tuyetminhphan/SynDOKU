@@ -6,6 +6,7 @@ import unittest
 from syndoku.validation.atom_balance import AtomBalance
 from syndoku.chem.reaction import Reaction
 from syndoku.models.problem import Problem
+from syndoku.models.problem_analysis import ProblemAnalyzer
 from syndoku.solvers.factory import make_solver
 from syndoku.solvers.exhaustive import ExhaustiveSolver
 from syndoku.solvers.milp import _ExactValidationOutcome
@@ -19,14 +20,16 @@ class TestMILPSolver(unittest.TestCase):
     def setUp(self):
         self.problem = Problem.parse(
             reactions=["A+B>>C"],
-            fpool=["H2", "H4", "H6"],
-            detect_symmetry=False,
+            molecular_formulas=["H2", "H4", "H6"],
         )
 
     def test_factory_returns_working_milp_solver(self):
         solver = make_solver(
             "milp",
             atom=AtomBalance(),
+            lex_leader=False,
+            use_orbit_invariant_nogoods=False,
+            sbdd=False,
         )
         result = solver.solve(self.problem)
 
@@ -59,8 +62,7 @@ class TestMILPSolver(unittest.TestCase):
     def test_singleton_domains_bypass_external_solver(self):
         problem = Problem.parse(
             reactions=["2A>>B"],
-            fpool=["H2", "H4"],
-            detect_symmetry=False,
+            molecular_formulas=["H2", "H4"],
         )
         result = make_solver(
             "milp",
@@ -75,18 +77,17 @@ class TestMILPSolver(unittest.TestCase):
     def test_coupled_group_orbits_are_not_used_as_independent_swaps(self):
         problem = Problem.parse(
             reactions=["A>>B", "C>>D"],
-            fpool=["H2", "H4", "H6", "H8"],
-            detect_symmetry=False,
+            molecular_formulas=["H2", "H4", "H6", "H8"],
         )
         # Swapping the two disconnected reactions is an automorphism, but
         # swapping A/C or B/D alone is not.
-        problem.symmetry_orbits = (
-            frozenset({"A", "C"}),
-            frozenset({"B", "D"}),
-        )
         solver = make_solver(
             "milp",
             atom=AtomBalance(),
+        )
+        solver.last_analysis = ProblemAnalyzer().analyze(
+            problem,
+            find_conservation_law=False,
         )
 
         self.assertEqual(solver._safe_symmetry_orbits(problem), tuple())

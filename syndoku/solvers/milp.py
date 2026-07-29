@@ -17,6 +17,9 @@ from ..validation.base import Constraint
 from ..propagation.domain_pruner import DomainPruner
 from ..propagation.mass_index import compute_candidate_masses
 from ..models.problem import Problem
+from ..models.problem_analysis import ProblemAnalysis, ProblemAnalyzer
+from ..models.search_state import SearchState
+from ..symmetry.detection import independent_symmetry_blocks
 from ..templates.applicability import rxn2temp
 from ..utils.trace import PruningTrace
 
@@ -156,6 +159,7 @@ class MILPSolver:
         self.pulp_solver = pulp_solver
 
         self.last_traces: List[PruningTrace] = []
+        self.last_analysis: Optional[ProblemAnalysis] = None
 
         self._template_check_cache: Dict[
             Tuple[str, str, Tuple[Tuple[str, str], ...]],
@@ -198,15 +202,24 @@ class MILPSolver:
         # answers from another problem.
         self._template_check_cache.clear()
         trace_enabled = bool(traces)
+        symmetry_enabled = (
+            self.use_orbit_invariant_nogoods or self.sbdd or self.lex_leader
+        )
+        self.last_analysis = ProblemAnalyzer().analyze(
+            problem,
+            detect_symmetry=symmetry_enabled,
+            find_conservation_law=self.io,
+            max_level=12,
+        )
 
         if max_solutions is None and stop_at_first:
             max_solutions = 1
         logger.info(
             "MILP solve started | letters=%d reactions=%d candidates=%d "
             "stop_at_first=%s max_solutions=%s traces=%s",
-            len(problem.letters),
-            len(problem.reactions),
-            len(problem.fpool),
+            len(problem.entities),
+            len(problem.network),
+            len(problem.molecules.formulas),
             stop_at_first,
             max_solutions,
             trace_enabled,
@@ -304,11 +317,11 @@ class MILPSolver:
             return SolveResult([], elapsed, backend="milp", info=info)
 
         map_rxn2temp = None
-        if problem.tpool and any(
+        if problem.rules and any(
             "temp" in str(getattr(c, "name", c.__class__.__name__)).lower()
             for c in self.validations
         ):
-            map_rxn2temp = rxn2temp(problem.reactions, problem.tpool)
+            map_rxn2temp = rxn2temp(problem.network, problem.rules)
 
         # Domain propagation often proves every assignment before the MILP is
         # built. Avoid starting CBC (and then starting it again merely to prove
@@ -727,8 +740,8 @@ class MILPSolver:
         :return: Result of the operation.
         :rtype: Dict[str, List[str]]
         """
-        domains: Dict[str, List[str]] = problem.domain().as_dict()
-        unknown_token = str(getattr(problem, "unknown_token", "__UNKNOWN__"))
+        domains = SearchState.initial(problem).domains.as_dict()
+        unknown_token = "__UNKNOWN__"
 
         if self.forbid_unknown:
             for letter in list(domains):
@@ -741,6 +754,11 @@ class MILPSolver:
             mass=self.mass,
             decimals=self.decimals,
             composition=self.composition,
+            conservation_law=(
+                self.last_analysis.conservation_law
+                if self.last_analysis is not None
+                else None
+            ),
         )
 
         domains = pruner.iterative_prune(
@@ -790,7 +808,7 @@ class MILPSolver:
 
         model = pulp.LpProblem("SynDOKU_MILP", pulp.LpMinimize)
 
-        letters = [str(letter) for letter in problem.letters]
+        letters = [str(letter) for letter in problem.entities]
         unknown_token = str(getattr(problem, "unknown_token", "__UNKNOWN__"))
 
         x: Dict[Tuple[str, str], Any] = {}
@@ -851,7 +869,7 @@ class MILPSolver:
             )
 
         candidate_mass = compute_candidate_masses(
-            problem.fpool,
+            problem.molecules.formulas,
             mass_scale=int(10 ** int(self.decimals)),
             unknown_token=unknown_token,
         )
@@ -942,7 +960,7 @@ class MILPSolver:
         :rtype: int
         """
         added = 0
-        for rxn_idx, rxn in enumerate(problem.reactions):
+        for rxn_idx, rxn in enumerate(problem.network):
             for element in elements:
                 lhs = []
                 rhs = []
@@ -1040,7 +1058,7 @@ class MILPSolver:
         """
         added = 0
 
-        for rxn_idx, rxn in enumerate(problem.reactions):
+        for rxn_idx, rxn in enumerate(problem.network):
             involved = {str(t.letter) for t in (*rxn.lhs, *rxn.rhs)}
             if any(mass_expr.get(letter) is None for letter in involved):
                 continue
@@ -1349,7 +1367,7 @@ class MILPSolver:
         all_candidates = sorted({cid for values in domains.values() for cid in values})
         candidate_rank = {cid: idx + 1 for idx, cid in enumerate(all_candidates)}
         letter_rank = {
-            str(letter): idx + 1 for idx, letter in enumerate(problem.letters)
+            str(letter): idx + 1 for idx, letter in enumerate(problem.entities)
         }
 
         # Deterministic but low-impact objective.
@@ -1375,7 +1393,7 @@ class MILPSolver:
         templates first. Reactions with zero applicable templates come first and
         fail immediately.
         """
-        rxns = list(problem.reactions)
+        rxns = list(problem.network)
 
         if not self.exact_reaction_ordering or map_rxn2temp is None:
             return rxns
@@ -1427,7 +1445,7 @@ class MILPSolver:
             present = {str(term.letter) for term in (*rxn.lhs, *rxn.rhs)}
 
             formula_mapping = {
-                letter: problem.fpool[assignment_str[letter]] for letter in present
+                letter: problem.molecules.formulas[assignment_str[letter]] for letter in present
             }
             template_mapping = {letter: assignment_str[letter] for letter in present}
 
@@ -1451,11 +1469,11 @@ class MILPSolver:
                     kwargs["depth"] = depth
 
                 if is_template:
-                    if not problem.tpool:
+                    if not problem.rules:
                         continue
 
                     if map_rxn2temp is None:
-                        map_rxn2temp = rxn2temp(problem.reactions, problem.tpool)
+                        map_rxn2temp = rxn2temp(problem.network, problem.rules)
 
                     cache_key = (
                         cname,
@@ -1607,11 +1625,11 @@ class MILPSolver:
         out: Dict[str, Dict[str, int]] = {}
 
         for cid in sorted({str(c) for values in domains.values() for c in values}):
-            if cid not in problem.fpool:
+            if cid not in problem.molecules.formulas:
                 continue
             out[cid] = {
                 str(element): int(count)
-                for element, count in element_counts(problem.fpool[cid]).items()
+                for element, count in element_counts(problem.molecules.formulas[cid]).items()
                 if int(count) != 0
             }
 
@@ -1668,7 +1686,7 @@ class MILPSolver:
     ) -> Tuple[frozenset[str], ...]:
         """Return only independently swappable symmetry blocks.
 
-        ``Problem.symmetry_orbits`` contains full automorphism-group orbits.
+        ``ProblemAnalysis.symmetry_orbits`` contains full automorphism-group orbits.
         Members of such an orbit can require simultaneous movement in another
         orbit, which is insufficient for per-orbit lex leaders and no-good
         cuts. Rechecking pure transpositions keeps the MILP symmetry reductions
@@ -1676,7 +1694,11 @@ class MILPSolver:
         """
         raw_orbits = tuple(
             tuple(sorted(str(letter) for letter in orbit))
-            for orbit in (getattr(problem, "symmetry_orbits", tuple()) or tuple())
+            for orbit in (
+                self.last_analysis.symmetry_orbits
+                if self.last_analysis is not None
+                else tuple()
+            )
             if len(orbit) >= 2
         )
         if not raw_orbits:
@@ -1684,14 +1706,14 @@ class MILPSolver:
 
         reaction_strings = tuple(
             str(getattr(reaction, "rxn_str", reaction))
-            for reaction in problem.reactions
+            for reaction in problem.network
         )
         key = (reaction_strings, raw_orbits)
         cached = self._safe_orbit_cache.get(key)
         if cached is not None:
             return cached
 
-        safe = Problem._independent_symmetry_blocks(
+        safe = independent_symmetry_blocks(
             reaction_strings,
             raw_orbits,
         )

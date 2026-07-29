@@ -12,7 +12,10 @@ from typing import (
     Iterator,
 )
 
-from .problem import Problem
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .problem_view import ProblemView
 
 
 @dataclass
@@ -60,41 +63,42 @@ class Domain:
         return cls(normalized)
 
     @classmethod
-    def from_problem(cls, problem: Problem) -> "Domain":
+    def initial(
+        cls,
+        problem: "ProblemView",
+        *,
+        include_unknown: bool = False,
+        unknown_token: str = "__UNKNOWN__",
+    ) -> "Domain":
         """
         Construct a :class:`Domain` from a :class:`~syndoku.models.problem.Problem`.
 
-        Each letter is initially allowed to take any entry from
-        ``problem.fpool``. If the problem enables unknown assignment
-        (``problem.allow_unknown``), the unknown token
-        ``problem.unknown_token`` is appended to each letter domain.
-
-        Expects ``problem`` to expose:
-
-        - ``problem.letters``: iterable of letters
-        - ``problem.fpool``: mapping of candidate ID -> formula
-        - optionally ``problem.allow_unknown``: bool
-        - optionally ``problem.unknown_token``: str
+        Each abstract entity is initially allowed to take any molecule
+        candidate. Unknown-value handling is an explicit search option rather
+        than scientific problem data.
 
         :param problem: Problem instance.
         :type problem: Problem
         :return: New domain with full initial candidate space per letter.
         :rtype: Domain
         """
-        all_ids: List[str] = [str(k) for k in problem.fpool.keys()]
+        all_ids: List[str] = [str(candidate_id) for candidate_id in problem.molecules]
+        unknown_token = str(unknown_token)
 
-        allow_unknown = bool(getattr(problem, "allow_unknown", False))
-        unknown_token = str(getattr(problem, "unknown_token", "__UNKNOWN__"))
-
-        if allow_unknown and unknown_token not in all_ids:
+        if include_unknown and unknown_token not in all_ids:
             all_ids.append(unknown_token)
 
         all_ids_tuple: Tuple[str, ...] = tuple(all_ids)
 
         data: Dict[str, Tuple[str, ...]] = {
-            str(letter): all_ids_tuple for letter in problem.letters
+            str(entity): all_ids_tuple for entity in problem.entities
         }
         return cls(data)
+
+    @classmethod
+    def from_problem(cls, problem: "ProblemView") -> "Domain":
+        """Compatibility alias for :meth:`initial`."""
+        return cls.initial(problem)
 
     # ------------------------------------------------------------------
     # Basic mapping-like API

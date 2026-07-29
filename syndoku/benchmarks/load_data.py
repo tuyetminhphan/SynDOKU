@@ -1,9 +1,10 @@
 """Implementation helpers for :mod:`syndoku.benchmarks.load_data`."""
 
 from __future__ import annotations
-import json
-from typing import Dict, Tuple, Optional, Any
+from typing import Dict, Tuple, Optional
 from syndoku.models.problem import Problem
+from syndoku.models.problem_builder import ProblemBuilder
+from syndoku.models.problem_io import ProblemJSON
 from syndoku.benchmarks.make_abs import AbstractedNetwork
 from syndoku.benchmarks.rc_utils import decode_tpool_from_json
 
@@ -46,58 +47,14 @@ def from_json(
         letter -> SMILES/formula, or ``None``.
     :rtype: Tuple[Problem, Optional[Dict[str, str]]]
     """
-    with open(path, "r", encoding="utf-8") as f:
-        data: Dict[str, Any] = json.load(f)
-
-    # Select example
-    examples = data.get("examples")
-
-    if examples is None:
-        # single-example file fallback
-        example = data
-    else:
-        if example_id is None:
-            if len(examples) != 1:
-                raise ValueError("JSON contains multiple examples; provide example_id.")
-            example = examples[0]
-        else:
-            hits = [ex for ex in examples if ex.get("id") == example_id]
-            if not hits:
-                raise KeyError(f"example_id {example_id!r} not found.")
-            example = hits[0]
-
-    # Letters
-    letters = example.get("letters")
-
-    # FormulaPool: list of formula strings, e.g. ["C2H2", "C2H4"]
-    fpool = example.get("fpool")
-
-    # StructurePool: list of SMILES strings
-    spool = example.get("spool")
-
-    # Reactions
-    reactions = example.get("reactions")
-    if reactions is None:
-        raise ValueError("JSON example is missing required field 'reactions'.")
-
-    # Template pool with rc restored to nx.Graph when present
-    tpool = decode_tpool_from_json(example.get("tpool") or {})
-
-    # Build Problem
-    problem = Problem.parse(
-        letters=letters,
-        reactions=reactions,
-        fpool=fpool,
-        spool=spool,
-        tpool=tpool,
-        detect_symmetry=detect_symmetry,
+    # ``detect_symmetry`` remains in this compatibility function's signature;
+    # derived analysis now belongs to ProblemAnalyzer rather than file loading.
+    _ = detect_symmetry
+    return ProblemJSON.load(
+        path,
+        example_id=example_id,
         reaction_pattern_order=reaction_pattern_order,
     )
-
-    # Ground truth
-    gt = example.get("ground_truth")
-
-    return problem, gt
 
 
 def from_abstract(
@@ -121,11 +78,10 @@ def from_abstract(
     """
     tpool = decode_tpool_from_json(net.tpool or {})
 
-    problem = Problem.parse(
+    problem = ProblemBuilder.from_strings(
         reactions=net.reactions,
-        spool=net.spool,
-        tpool=tpool,
-        detect_symmetry=detect_symmetry,
+        molecular_structures=net.spool,
+        rules=tpool,
         reaction_pattern_order=reaction_pattern_order,
     )
 

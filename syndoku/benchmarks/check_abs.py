@@ -95,7 +95,7 @@ def check_atom_conservation_abstract(
     result: Dict[str, bool] = {}
     not_pass: List[str] = []
 
-    for rxn in prob.reactions:
+    for rxn in prob.network:
         ok = ab.check(rxn, assign)
         key = _rxn_to_rsmi_from_ground_truth(rxn, gt) if return_rsmi else str(rxn)
         result[key] = ok
@@ -131,7 +131,7 @@ def check_template_match_abstract(
     )
 
     if map_rxn2temp is None:
-        map_rxn2temp = rxn2temp(prob.reactions, prob.tpool, relaxed=True)
+        map_rxn2temp = rxn2temp(prob.network, prob.rules, relaxed=True)
 
     tm = TemplateValidation()
     tm_kwargs = dict(kwargs)
@@ -144,7 +144,7 @@ def check_template_match_abstract(
     result: Dict[str, Optional[bool]] = {}
     not_pass: List[str] = []
 
-    for rxn in prob.reactions:
+    for rxn in prob.network:
         templates = map_rxn2temp.get(rxn.rxn_str, "")
         key = _rxn_to_rsmi_from_ground_truth(rxn, gt) if return_rsmi else rxn
 

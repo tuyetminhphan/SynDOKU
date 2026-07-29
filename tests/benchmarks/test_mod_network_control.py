@@ -24,7 +24,7 @@ from syndoku.benchmarks.mod_network_control import (
     select_connected_subnetwork,
     validate_concrete_network,
 )
-from syndoku.models.problem import Problem
+from syndoku.symmetry.detection import detect_symmetry_orbits
 
 
 class TestSymmetryOrbitControl(unittest.TestCase):
@@ -101,9 +101,9 @@ class TestSymmetryOrbitControl(unittest.TestCase):
     def test_problem_keeps_coupled_group_orbits(self):
         reactions = ("A>>B", "C>>D", "B>>E", "D>>E")
 
-        orbits = Problem._detect_symmetry_orbits(
+        orbits = detect_symmetry_orbits(
             reactions,
-            letters=("A", "B", "C", "D", "E"),
+            entities=("A", "B", "C", "D", "E"),
         )
 
         self.assertEqual(

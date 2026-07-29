@@ -910,7 +910,11 @@ def run_once(
 
     trace_summary = aggregate_traces(traces)
 
-    orbit_objects = tuple(Orbit.from_any(orbit) for orbit in problem.symmetry_orbits)
+    analysis = getattr(solver, "last_analysis", None)
+    orbit_objects = tuple(
+        Orbit.from_any(orbit)
+        for orbit in (analysis.symmetry_orbits if analysis is not None else ())
+    )
 
     result.info["orbits"] = orbit_objects
     result.info["orbits_count"] = len(orbit_objects)

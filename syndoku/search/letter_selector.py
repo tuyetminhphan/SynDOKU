@@ -59,6 +59,8 @@ class LetterSelector:
         domain: Domain,
         use_io_bonus: bool = True,
         max_level: int = 12,
+        conservation_law: ConservationLaw | None = None,
+        use_side_completion_gain: bool = True,
     ) -> None:
         """
         Initialize the selector.
@@ -78,12 +80,9 @@ class LetterSelector:
         self._domain = domain
         self._use_io_bonus = bool(use_io_bonus)
         self._max_level = int(max_level)
+        self._conservation_law = conservation_law
 
-        # One-side completion helps partial-information searches prioritize
-        # reactions whose known side can immediately drive template inference.
-        self._use_side_completion_gain: bool = bool(
-            getattr(self._problem, "infer_missing_species", False)
-        )
+        self._use_side_completion_gain = bool(use_side_completion_gain)
 
         self._reactions: List[_ReactionInfo] = []
         self._incident: Dict[str, List[int]] = defaultdict(list)
@@ -96,7 +95,7 @@ class LetterSelector:
             "Letter selector initialized | letters=%d reactions=%d "
             "io_bonus_enabled=%s io_bonus_letters=%d "
             "side_completion_enabled=%s",
-            len(problem.letters),
+            len(problem.entities),
             len(self._reactions),
             self._use_io_bonus,
             sum(bool(value) for value in self._io_bonus.values()),
@@ -105,7 +104,7 @@ class LetterSelector:
 
     def _build_reaction_index(self) -> None:
         """Build immutable reaction-letter data and the incidence index."""
-        for i, rx in enumerate(self._problem.reactions):
+        for i, rx in enumerate(self._problem.network):
             lhs = frozenset(str(term.letter) for term in rx.lhs)
             rhs = frozenset(str(term.letter) for term in rx.rhs)
             involved = lhs | rhs
@@ -125,11 +124,10 @@ class LetterSelector:
         """
         Return the conservation law associated with the current problem.
 
-        If ``problem.conservation_law`` already exists, it is reused.
-        Otherwise, the law is computed lazily from the reaction network and
-        cached back on the problem object when possible.
+        Reuse the supplied analysis when available; otherwise compute the law
+        locally without mutating the scientific problem.
         """
-        law = getattr(self._problem, "conservation_law", None)
+        law = self._conservation_law
 
         if law is not None:
             return law
@@ -139,14 +137,7 @@ class LetterSelector:
             max_level=self._max_level,
         )
 
-        try:
-            setattr(self._problem, "conservation_law", law)
-        except Exception:
-            logger.debug(
-                "Could not cache conservation law on problem",
-                exc_info=True,
-            )
-
+        self._conservation_law = law
         return law
 
     @staticmethod

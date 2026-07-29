@@ -52,7 +52,7 @@ def _iter_problem_reactions(problem: Problem) -> Tuple[Reaction, ...]:
     :return: Tuple of Reaction objects.
     :rtype: Tuple[Reaction, ...]
     """
-    rxns = problem.reactions
+    rxns = problem.network
 
     if hasattr(rxns, "reactions"):
         return tuple(rxns.reactions)
@@ -203,7 +203,7 @@ def check_template_match_problem(
     :param smiles_assignment: Mapping from letter to concrete SMILES.
     :type smiles_assignment: Mapping[str, str]
     :param map_rxn2temp: Optional precomputed mapping from reaction string to
-        candidate Templates. If omitted, computed from ``problem.tpool``.
+        candidate Templates. If omitted, computed from ``problem.rules``.
     :type map_rxn2temp: Optional[Mapping[str, List[Template]]]
     :param explicit_h: Optional SynReactor ``explicit_h`` override.
     :type explicit_h: Optional[bool]
@@ -224,7 +224,7 @@ def check_template_match_problem(
 
     if map_rxn2temp is None:
         map_rxn2temp = rxn2temp(
-            reactions, problem.tpool, relaxed=relaxed, filter=filter
+            reactions, problem.rules, relaxed=relaxed, filter=filter
         )
 
     tm = TemplateValidation()

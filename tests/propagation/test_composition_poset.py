@@ -1,12 +1,12 @@
-from types import SimpleNamespace
-
 from syndoku.chem.formula import HillFormula
-from syndoku.chem.reaction import Reaction
+from syndoku.chem.reaction import Reaction, ReactionNetwork
 from syndoku.propagation.composition_poset import (
     CompositionPoset,
     CompositionPosetPruner,
 )
-from syndoku.models.domain import Domain
+from syndoku.models.molecule import MoleculeCandidate, MoleculeLibrary
+from syndoku.models.problem import Problem
+from syndoku.models.rule import RuleLibrary
 from syndoku.propagation.domain_pruner import DomainPruner
 
 
@@ -15,17 +15,15 @@ def _formula(**elements):
 
 
 def _problem(reaction, formulas):
-    rx = Reaction.parse(reaction)
-    letters = tuple(sorted(rx.species))
-    return SimpleNamespace(
-        letters=letters,
-        reactions=(rx,),
-        fpool=formulas,
-        allow_unknown=False,
-        unknown_token="__UNKNOWN__",
-        conservation_law=SimpleNamespace(io_groups=()),
-        domain=lambda: Domain.from_mapping({letter: formulas for letter in letters}),
-        domain_from_mapping=Domain.from_mapping,
+    return Problem(
+        network=ReactionNetwork.from_str([reaction]),
+        molecules=MoleculeLibrary(
+            tuple(
+                MoleculeCandidate(candidate_id, formula)
+                for candidate_id, formula in formulas.items()
+            )
+        ),
+        rules=RuleLibrary.empty(),
     )
 
 

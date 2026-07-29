@@ -435,7 +435,12 @@ def _run_once(
         raise RuntimeError(error)
 
     result.info["orbits"] = tuple(
-        Orbit.from_any(orbit) for orbit in problem.symmetry_orbits
+        Orbit.from_any(orbit)
+        for orbit in (
+            solver.last_analysis.symmetry_orbits
+            if solver.last_analysis is not None
+            else ()
+        )
     )
     assessment = assess_solve_result(ground_truth, result)
     correct = len(assessment.get("correct_solution_indices", []) or [])
@@ -445,7 +450,7 @@ def _run_once(
     row.update(
         {
             "Network": path.stem,
-            "Network size": len(problem.letters),
+            "Network size": len(problem.entities),
             "Data path": str(path.resolve()),
             "Config.": f"MILP-{config_name}",
             "Benchmark mode": options.benchmark_mode,

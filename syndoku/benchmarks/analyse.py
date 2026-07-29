@@ -26,6 +26,7 @@ from syndoku.benchmarks.load_data import from_json
 from syndoku.benchmarks.mod_network_control import (
     analyse_reaction_patterns,
 )
+from syndoku.models.problem_analysis import ProblemAnalyzer
 
 
 _TERM_PATTERN = re.compile(r"^(?:(\d+))?([A-Za-z][A-Za-z0-9_]*)$")
@@ -960,26 +961,9 @@ def analyze_network_file(
         reaction_pattern_order="ascending",
     )
 
-    symmetry_data = analyze_symmetry_relations(problem.symmetry_orbits)
-
-    # Use cached conservation law when from_json already built it;
-    # otherwise calculate it lazily.
-    conservation_law = getattr(
-        problem,
-        "conservation_law",
-        None,
-    )
-
-    if conservation_law is None:
-        if not hasattr(problem, "get_conservation_law"):
-            raise AttributeError(
-                "The loaded Problem has no conservation_law and does not "
-                "provide get_conservation_law()."
-            )
-
-        conservation_law = problem.get_conservation_law(
-            max_level=max_io_level,
-        )
+    analysis = ProblemAnalyzer().analyze(problem, max_level=max_io_level)
+    symmetry_data = analyze_symmetry_relations(analysis.symmetry_orbits)
+    conservation_law = analysis.conservation_law
 
     io_groups = (
         getattr(

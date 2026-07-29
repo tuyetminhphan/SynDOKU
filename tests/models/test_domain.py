@@ -41,17 +41,20 @@ class TestDomain(unittest.TestCase):
         """Initialize from a Problem and classify known singleton values."""
         problem = Problem.parse(
             reactions=["A>>A"],
-            fpool=["H2"],
-            allow_unknown=True,
-            detect_symmetry=False,
+            molecular_formulas=["H2"],
         )
-        domain = Domain.from_problem(problem)
-        self.assertIn(problem.unknown_token, domain["A"])
+        unknown_token = "__UNKNOWN__"
+        domain = Domain.initial(
+            problem,
+            include_unknown=True,
+            unknown_token=unknown_token,
+        )
+        self.assertIn(unknown_token, domain["A"])
         self.assertEqual(domain.non_unknown_candidates("A"), ("H2",))
         self.assertFalse(domain.is_unit_known("A"))
         domain.set_candidates("A", ["H2"])
         self.assertTrue(domain.is_unit_known("A"))
-        domain.set_candidates("A", [problem.unknown_token])
+        domain.set_candidates("A", [unknown_token])
         self.assertFalse(domain.is_unit_known("A"))
 
 

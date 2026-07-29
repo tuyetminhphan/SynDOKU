@@ -252,15 +252,15 @@ def problem_from_abstract_file(
     """
     Load an abstract network file and build a Problem from one example.
     """
-    from syndoku.models.problem import Problem
+    from syndoku.models.problem_builder import ProblemBuilder
 
     obj = load_abstract_network(path)
     example = obj["examples"][example_index]
 
-    return Problem.parse(
+    _ = detect_symmetry
+    return ProblemBuilder.from_strings(
         reactions=example["reactions"],
-        spool=example.get("spool"),
-        fpool=example.get("fpool"),
-        tpool=example.get("tpool", {}),
-        detect_symmetry=detect_symmetry,
+        molecular_structures=example.get("spool"),
+        molecular_formulas=example.get("fpool"),
+        rules=example.get("tpool", {}),
     )

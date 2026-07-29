@@ -10,8 +10,7 @@ class TestExhaustiveSolver(unittest.TestCase):
     def setUp(self):
         self.problem = Problem.parse(
             reactions=["2A>>B"],
-            fpool=["H2", "H4"],
-            detect_symmetry=False,
+            molecular_formulas=["H2", "H4"],
         )
         self.ground_truth = {"A": "H2", "B": "H4"}
         self.solver = ExhaustiveSolver(atom=AtomBalance())
