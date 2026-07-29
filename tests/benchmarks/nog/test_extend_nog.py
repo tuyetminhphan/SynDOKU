@@ -163,7 +163,7 @@ class TestExtendNoGoodHelpers(unittest.TestCase):
                 subject._export_network(
                     network,
                     source_data={"meta": {"name": "source"}},
-                    source_example={"tpool": {}},
+                    source_example={"rules": []},
                     source_path=Path("source.json"),
                     output_path=output,
                     target_reactions=1,

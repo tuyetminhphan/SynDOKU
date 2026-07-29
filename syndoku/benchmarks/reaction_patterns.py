@@ -159,13 +159,14 @@ def _extract_reaction_strings(  # noqa: C901
                 )
             return tuple(output)
 
-        if "reactions" in source:
+        if "network" in source:
+            network = source.get("network") or {}
             return _extract_reaction_strings(
-                source.get("reactions") or (),
+                network.get("reactions") or (),
                 example_index=None,
             )
 
-        raise ValueError("Mapping input must contain 'reactions' or 'examples'.")
+        raise ValueError("Mapping input must contain 'network' or 'examples'.")
 
     if hasattr(source, "reactions") and not isinstance(source, (str, bytes)):
         return _extract_reaction_strings(

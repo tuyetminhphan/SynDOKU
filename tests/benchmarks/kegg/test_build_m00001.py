@@ -118,7 +118,14 @@ class TestBuildM00001(unittest.TestCase):
             output_path = root / "rc.json"
             source = {
                 "meta": {"name": "old"},
-                "examples": [{"tpool": {"r1": "C>>C", "r2": "N>>N"}}],
+                "examples": [
+                    {
+                        "rules": [
+                            {"id": "r1", "rule": "C>>C"},
+                            {"id": "r2", "rule": "N>>N"},
+                        ]
+                    }
+                ],
             }
             source_path.write_text(json.dumps(source), encoding="utf-8")
             clusterer = Mock()
@@ -147,7 +154,7 @@ class TestBuildM00001(unittest.TestCase):
                 result = subject.build_rc(source_path, output_path)
             self.assertEqual(result["meta"]["clustering"]["class_count"], 1)
             self.assertEqual(
-                result["examples"][0]["tpool"]["class:0"]["format"],
+                result["examples"][0]["rules"][0]["format"],
                 "typesGH",
             )
             save.assert_called_once()
@@ -162,7 +169,7 @@ class TestBuildM00001(unittest.TestCase):
                 json.dumps(
                     {
                         "meta": {},
-                        "examples": [{"tpool": {"r1": None}}],
+                        "examples": [{"rules": [{"id": "r1", "rule": None}]}],
                     }
                 ),
                 encoding="utf-8",

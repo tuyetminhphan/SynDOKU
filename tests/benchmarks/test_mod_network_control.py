@@ -466,7 +466,7 @@ class TestConcreteNetworkHelpers(unittest.TestCase):
             "examples": [
                 {
                     "ground_truth": {"A": "C", "B": "N"},
-                    "reactions": ["A>>B"],
+                    "network": {"reactions": ["A>>B"]},
                     "seed_molecules": ["C"],
                 }
             ]

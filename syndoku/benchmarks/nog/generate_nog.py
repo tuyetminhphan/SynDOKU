@@ -149,7 +149,7 @@ def _save_network(
 
     data = network.to_syndoku_example(
         name=f"NOG-{size}-seed{seed}",
-        tpool=template_pool,
+        rules=template_pool,
         strict_target_check=True,
     )
     data["meta"].update(

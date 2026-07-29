@@ -9,9 +9,13 @@ import json
 try:
     from syndoku.chem.utils import canonicalize_smiles
     from syndoku.chem.reaction import ReactionNetwork
+    from syndoku.models.problem_builder import ProblemBuilder
+    from syndoku.models.problem_io import ProblemJSON
 except ImportError:
     from ..chem.utils import canonicalize_smiles
     from ..chem.reaction import ReactionNetwork
+    from ..models.problem_builder import ProblemBuilder
+    from ..models.problem_io import ProblemJSON
 
 
 def _canonicalize_molecule(smiles: str) -> str:
@@ -80,6 +84,22 @@ def _excel_letters(i: int) -> str:
         s = chr(ord("A") + r) + s
 
     return s
+
+
+def problem_example(
+    *,
+    reactions: Iterable[str],
+    molecular_structures: Iterable[str],
+    rules: Optional[Dict[str, Any]] = None,
+    ground_truth: Optional[Dict[str, str]] = None,
+) -> Dict[str, Any]:
+    """Build one JSON-ready problem using the canonical public schema."""
+    problem = ProblemBuilder.from_strings(
+        reactions=reactions,
+        molecular_structures=molecular_structures,
+        rules=rules or {},
+    )
+    return ProblemJSON.to_dict(problem, ground_truth=ground_truth)
 
 
 def get_molecule_set(side_string: str) -> List[str]:
@@ -336,6 +356,12 @@ def abstract_reactions(
     )
 
     if save_as:
+        example = problem_example(
+            reactions=abstracted,
+            molecular_structures=spool,
+            rules=tpool_out or {},
+            ground_truth=ground_truth,
+        )
         output_json = {
             "meta": {
                 "name": save_as,
@@ -343,14 +369,7 @@ def abstract_reactions(
                 "canonicalize_smiles": canonicalize,
                 "reaction_pattern_order": reaction_pattern_order,
             },
-            "examples": [
-                {
-                    "spool": spool,
-                    "reactions": abstracted,
-                    "tpool": tpool_out or {},
-                    "ground_truth": ground_truth,
-                }
-            ],
+            "examples": [example],
         }
 
         with open(save_as, "w", encoding="utf-8") as f:

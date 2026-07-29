@@ -5,7 +5,7 @@ from .molecule import MoleculeCandidate, MoleculeLibrary
 from .problem import Problem
 from .problem_analysis import ProblemAnalysis, ProblemAnalyzer
 from .problem_builder import ProblemBuilder
-from .problem_io import ProblemJSON
+from .problem_io import ProblemJSON, decode_rule_records
 from .problem_view import ProblemView
 from .result import SolveResult
 from .rule import RuleLibrary
@@ -20,6 +20,7 @@ __all__ = [
     "ProblemAnalyzer",
     "ProblemBuilder",
     "ProblemJSON",
+    "decode_rule_records",
     "ProblemView",
     "RuleLibrary",
     "SearchState",

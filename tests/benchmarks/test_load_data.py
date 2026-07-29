@@ -20,8 +20,18 @@ class TestLoadData(unittest.TestCase):
                 json.dumps(
                     {
                         "examples": [
-                            {"id": "a", "reactions": ["A>>A"], "fpool": ["H2"]},
-                            {"id": "b", "reactions": ["A>>A"], "fpool": ["H2"]},
+                            {
+                                "id": "a",
+                                "network": {"reactions": ["A>>A"]},
+                                "molecules": [{"id": "H2", "formula": "H2"}],
+                                "rules": [],
+                            },
+                            {
+                                "id": "b",
+                                "network": {"reactions": ["A>>A"]},
+                                "molecules": [{"id": "H2", "formula": "H2"}],
+                                "rules": [],
+                            },
                         ]
                     }
                 )
@@ -34,7 +44,7 @@ class TestLoadData(unittest.TestCase):
             with self.assertRaises(KeyError):
                 from_json(str(path), "missing", detect_symmetry=False)
 
-            path.write_text(json.dumps({"fpool": ["H2"]}))
+            path.write_text(json.dumps({"molecules": [{"id": "H2", "formula": "H2"}]}))
             with self.assertRaises(ValueError):
                 from_json(str(path), detect_symmetry=False)
 

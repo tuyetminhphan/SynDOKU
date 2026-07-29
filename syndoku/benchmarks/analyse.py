@@ -917,7 +917,7 @@ def analyze_network_file(
         example_index=example_index,
     )
 
-    reactions = example.get("reactions", [])
+    reactions = (example.get("network") or {}).get("reactions", [])
     ground_truth = example.get("ground_truth", {}) or {}
 
     declared_entities = (

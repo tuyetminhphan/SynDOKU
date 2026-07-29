@@ -21,6 +21,7 @@ from syndoku.benchmarks.make_abs import (
     AbstractedNetwork,
     _canonicalize_molecule,
     abstract_reactions,
+    problem_example,
     process_reactions,
 )
 from syndoku.chem.conservation_law import ConservationLawFinder
@@ -290,7 +291,7 @@ class SelectedNetwork:
         self,
         *,
         name: str = "MØD/controlled-network",
-        tpool: Optional[Mapping[str, str]] = None,
+        rules: Optional[Mapping[str, Any]] = None,
         order: str = "appearance",
         canonicalize: bool = True,
         strict_target_check: bool = True,
@@ -308,8 +309,8 @@ class SelectedNetwork:
 
         :param name: Name stored in benchmark metadata.
         :type name: str
-        :param tpool: Optional template-pool mapping.
-        :type tpool: Optional[Mapping[str, str]]
+        :param rules: Optional reaction-rule mapping.
+        :type rules: Optional[Mapping[str, Any]]
         :param order: Molecule ordering strategy, ``"appearance"`` or
             ``"sorted"``.
         :type order: str
@@ -327,7 +328,7 @@ class SelectedNetwork:
         abstracted = abstract_reactions(
             full_reactions=[reaction.text() for reaction in self.reactions],
             clean_and_dedup=True,
-            tpool=tpool,
+            tpool=dict(rules or {}),
             order=order,
             canonicalize=canonicalize,
             save_as=None,
@@ -347,6 +348,12 @@ class SelectedNetwork:
                     f"{self.n_molecules} to {len(abstracted.spool)}."
                 )
 
+        example = problem_example(
+            reactions=abstracted.reactions,
+            molecular_structures=abstracted.spool,
+            rules=abstracted.tpool,
+            ground_truth=abstracted.ground_truth,
+        )
         return {
             "meta": {
                 "name": name,
@@ -355,14 +362,7 @@ class SelectedNetwork:
                 "n_molecules": len(abstracted.spool),
                 "n_reactions": len(abstracted.reactions),
             },
-            "examples": [
-                {
-                    "spool": abstracted.spool,
-                    "reactions": abstracted.reactions,
-                    "tpool": abstracted.tpool,
-                    "ground_truth": abstracted.ground_truth,
-                }
-            ],
+            "examples": [example],
         }
 
 
@@ -782,7 +782,10 @@ def _extract_analysis_reactions(  # noqa: C901
             return tuple(out)
         if "reactions" in source:
             return _extract_analysis_reactions(source.get("reactions") or ())
-        raise ValueError("Mapping input must contain 'reactions' or 'examples'.")
+        if "network" in source:
+            network = source.get("network") or {}
+            return _extract_analysis_reactions(network.get("reactions") or ())
+        raise ValueError("Mapping input must contain 'network' or 'examples'.")
     if isinstance(source, (str, bytes)):
         raise TypeError("Pass a reaction collection, not one bare reaction string.")
     out: list[Reaction] = []
@@ -2588,7 +2591,7 @@ def network_from_syndoku_example(
 
     reactions = tuple(
         _resolve_abstract_reaction(str(text), mapping)
-        for text in example.get("reactions", ())
+        for text in (example.get("network") or {}).get("reactions", ())
     )
     return SelectedNetwork(
         reactions=reactions,

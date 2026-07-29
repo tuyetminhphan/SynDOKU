@@ -344,7 +344,15 @@ class TestBenchmarkModes(unittest.TestCase):
                 json.dumps(
                     {
                         "meta": {"n_molecules": 7},
-                        "examples": [{"spool": ["C"]}],
+                        "examples": [
+                            {
+                                "network": {"reactions": ["A>>A"]},
+                                "molecules": [
+                                    {"id": "C", "formula": "CH4", "smiles": "C"}
+                                ],
+                                "rules": [],
+                            }
+                        ],
                     }
                 ),
                 encoding="utf-8",

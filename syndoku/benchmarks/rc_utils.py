@@ -212,7 +212,8 @@ def save_abstract_network(
     """
     Save an abstract network JSON file.
 
-    Assumes each example's ``tpool`` is already built by ``records_to_tpool(..., encode_rc=True)``.
+    Assumes each example uses the public ``network``/``molecules``/``rules``
+    problem schema.
     """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -225,21 +226,13 @@ def load_abstract_network(
     path: str | Path,
 ) -> Dict[str, Any]:
     """
-    Load an abstract network JSON file and restore any rc graphs in each example's tpool.
+    Load an abstract network JSON file.
     """
     path = Path(path)
 
     with path.open("r", encoding="utf-8") as f:
         obj = json.load(f)
 
-    examples = []
-
-    for example in obj.get("examples", []):
-        ex = dict(example)
-        ex["tpool"] = decode_tpool_from_json(ex.get("tpool", {}))
-        examples.append(ex)
-
-    obj["examples"] = examples
     return obj
 
 
@@ -252,15 +245,15 @@ def problem_from_abstract_file(
     """
     Load an abstract network file and build a Problem from one example.
     """
-    from syndoku.models.problem_builder import ProblemBuilder
+    from syndoku.models.problem_io import ProblemJSON
 
     obj = load_abstract_network(path)
-    example = obj["examples"][example_index]
+    examples = obj.get("examples")
+    if not isinstance(examples, list) or not examples:
+        raise ValueError("Expected a non-empty `examples` array.")
+    if example_index < 0 or example_index >= len(examples):
+        raise IndexError(f"example_index={example_index} is out of range.")
 
     _ = detect_symmetry
-    return ProblemBuilder.from_strings(
-        reactions=example["reactions"],
-        molecular_structures=example.get("spool"),
-        molecular_formulas=example.get("fpool"),
-        rules=example.get("tpool", {}),
-    )
+    problem, _ = ProblemJSON.from_dict(examples[example_index])
+    return problem

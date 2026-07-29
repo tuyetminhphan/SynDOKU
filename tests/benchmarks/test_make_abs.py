@@ -61,8 +61,8 @@ class TestMakeAbstract(unittest.TestCase):
             "by_module": {
                 "M1": {
                     "reactions": [
-                        {"id": "R1", "smiles": "C.N>>CN", "rule": "mapped1"},
-                        {"id": "R2", "smiles": "CN>>C.N", "rule": "mapped2"},
+                        {"id": "R1", "smiles": "C.N>>CN", "rule": "C.N>>CN"},
+                        {"id": "R2", "smiles": "CN>>C.N", "rule": "CN>>C.N"},
                     ]
                 }
             }
@@ -77,7 +77,11 @@ class TestMakeAbstract(unittest.TestCase):
             )
             saved = json.loads(output.read_text())
             self.assertEqual(len(network.spool), 3)
-            self.assertEqual(saved["examples"][0]["tpool"]["M1:R1"], "mapped1")
+            rules = {
+                record["id"]: record["rule"]
+                for record in saved["examples"][0]["rules"]
+            }
+            self.assertEqual(rules["M1:R1"], "C.N>>CN")
             self.assertEqual(network.ground_truth["A"], network.spool[0])
 
         sorted_network = abstract_reactions(

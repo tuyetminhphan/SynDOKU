@@ -56,6 +56,7 @@ from syndoku.benchmarks.mod_network_control import (
     reaction_pattern_target_counts,
 )
 from syndoku.benchmarks.reaction_patterns import REACTION_PATTERN_ORDER
+from syndoku.models.problem_io import decode_rule_records
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
@@ -657,13 +658,11 @@ def _export_network(
         if isinstance(source_meta, Mapping) and source_meta.get("name")
         else source_path.stem
     )
-    tpool = source_example.get("tpool")
-    if tpool is not None and not isinstance(tpool, Mapping):
-        raise TypeError("The selected example's 'tpool' must be a JSON object")
+    rules = decode_rule_records(source_example.get("rules") or [])
 
     result = network.to_syndoku_example(
         name=f"{source_name}-R{target_reactions}",
-        tpool=dict(tpool or {}),
+        rules=rules,
         strict_target_check=True,
     )
     exported_example = result["examples"][0]

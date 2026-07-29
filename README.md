@@ -37,13 +37,49 @@ The implementation is available as
 
 ### Run your own problem
 
-The included [`run_backtrack.py`](run_backtrack.py) script accepts a problem
-in JSON format. For example, the `ex_9` network and molecules from
-`data/toy_instances.json` can be written explicitly in the new schema:
+Start in a notebook by defining the abstract reactions and supplying one
+candidate molecule for each abstract entity. The solver infers the entities
+from the reaction strings, then searches for a one-to-one assignment.
+
+```python
+from syndoku.models import ProblemBuilder
+from syndoku.solvers import make_solver
+from syndoku.validation import AtomBalance
+
+problem = ProblemBuilder.from_strings(
+    reactions=[
+        "A+B>>C",
+        "C+D>>E",
+        "E+F>>G",
+    ],
+    molecular_structures=[
+        "C#C",
+        "[H][H]",
+        "C=C",
+        "[H]C#N",
+        "CCC#N",
+        "O",
+        "CCC(=O)N",
+    ],
+)
+
+solver = make_solver("bt", atom=AtomBalance())
+result = solver.solve(problem, stop_at_first=False)
+
+print(f"{len(result.solutions)} solution(s) in {result.elapsed_sec:.3f} s")
+for solution in result.solutions:
+    print(solution)
+```
+
+If you have reaction templates, pass them to `ProblemBuilder.from_strings`
+through `rules=...` and construct the solver with `temp=TemplateValidation()`
+as well.
+
+For command-line use, save the same problem as JSON. The included
+[`run_backtrack.py`](run_backtrack.py) script accepts this schema:
 
 ```json
 {
-  "schema_version": 2,
   "network": {
     "reactions": [
       "A+B>>C",
@@ -64,49 +100,23 @@ in JSON format. For example, the `ex_9` network and molecules from
 }
 ```
 
-Save this as `ex_9.json`, then run it from the repository root:
+Save this as `prob.json`, then run it from the repository root. By default,
+the command stops at the first valid assignment:
 
 ```bash
-python run_backtrack.py ex_9.json
+python run_backtrack.py prob.json
 ```
 
-The script stops after the first valid assignment. Use `--all-solutions` to
-continue the search, or select an entry from a multi-example file with
-`--example-id`:
+Use `--all-solutions` to enumerate every assignment. A JSON file containing
+multiple examples additionally requires `--example-id`:
 
 ```bash
+python run_backtrack.py prob.json --all-solutions
 python run_backtrack.py data/toy_instances.json --example-id ex_9
 ```
 
-The scientific `Problem` contains an abstract reaction `network`, a unified
-library of candidate `molecules`, and optional graph-transformation `rules`.
-Its abstract `entities` are inferred from the network. When rules are
-provided, the script automatically enables both atom-balance and rule
-validation.
-
-Problems can also be constructed directly:
-
-```python
-from syndoku.models import ProblemBuilder
-
-problem = ProblemBuilder.from_strings(
-    reactions=[
-        "A+B>>C",
-        "C+D>>E",
-        "E+F>>G",
-    ],
-    molecular_structures=[
-        "C#C",
-        "[H][H]",
-        "C=C",
-        "[H]C#N",
-        "CCC#N",
-        "O",
-        "CCC(=O)N",
-    ],
-    rules={},
-)
-```
+The command automatically enables template validation when the JSON contains
+non-empty `rules`.
 
 ## Benchmarks
 

@@ -91,181 +91,6 @@
   },
   "examples": [
     {
-      "spool": [
-        "C=O",
-        "O=C(CO)C(O)C(O)C(O)(CO)C(O)C(O)CO",
-        "O=C(CO)CO",
-        "O=CC(O)C(O)(CO)C(O)C(O)CO",
-        "O=C(CO)C(O)C(O)C(O)CO",
-        "O=C(C(O)CO)C(O)C(O)C(O)CO",
-        "O=C(CO)C(O)CO",
-        "O=CC(O)CO",
-        "O=C(CO)C(O)C(O)CO",
-        "O=C(CO)C(O)(CO)C(O)CO",
-        "O=C(CO)C(O)C(O)COP(=O)(O)O",
-        "O=C(C(O)CO)C(O)C(O)COP(=O)(O)O",
-        "O=CC(O)C(O)C(O)COP(=O)(O)O",
-        "O=CC(O)(CO)C(O)C(O)COP(=O)(O)O",
-        "O=CC(O)(COP(=O)(O)O)C(O)COP(=O)(O)O",
-        "O=C(C(O)C(O)C(O)CO)C(O)(CO)C(O)C(O)(COP(=O)(O)O)C(O)COP(=O)(O)O",
-        "O=CC(O)(CO)C(O)COP(=O)(O)O",
-        "O=C(C(O)C(O)COP(=O)(O)O)C(O)(CO)C(O)C(O)(CO)C(O)COP(=O)(O)O",
-        "O=C(CO)C(O)(C(O)COP(=O)(O)O)C(O)C(O)COP(=O)(O)O",
-        "O=C(C(O)C(O)C(O)CO)C(O)(C(O)COP(=O)(O)O)C(O)C(O)COP(=O)(O)O",
-        "O=CC(O)C(O)(CO)C(O)CO",
-        "O=C(C(O)C(O)C(O)(CO)C(O)COP(=O)(O)O)C(O)(CO)C(O)CO",
-        "O=C(C(O)C(O)C(O)(COP(=O)(O)O)C(O)COP(=O)(O)O)C(O)(CO)C(O)CO",
-        "O=C(CO)C(O)C(O)C(O)(COP(=O)(O)O)C(O)COP(=O)(O)O",
-        "O=CC(O)C(O)C(O)C(O)(COP(=O)(O)O)C(O)COP(=O)(O)O",
-        "O=C(CO)C(O)C(O)C(O)C(O)C(O)C(O)CO",
-        "O=CC(O)C(O)C(O)C(O)C(O)C(O)C(O)CO",
-        "O=CC(O)C(O)C(O)C(O)C(O)COP(=O)(O)O",
-        "O=C(CO)C(O)C(O)C(O)C(O)C(O)C(O)C(O)COP(=O)(O)O",
-        "O=CC(O)C(O)C(O)C(O)CO",
-        "O=C(CO)C(O)C(O)C(O)C(O)C(O)CO",
-        "O=CC(O)(C(O)COP(=O)(O)O)C(O)C(O)C(O)COP(=O)(O)O",
-        "O=C(CO)C(O)C(O)C(O)(C(O)COP(=O)(O)O)C(O)C(O)C(O)COP(=O)(O)O",
-        "O=CC(O)C(O)C(O)CO",
-        "O=CC(O)(CO)C(O)C(O)CO",
-        "O=C(CO)C(O)C(O)C(O)C(O)C(O)COP(=O)(O)O",
-        "O=CC(O)C(O)C(O)C(O)C(O)C(O)COP(=O)(O)O",
-        "O=CC(O)C(O)COP(=O)(O)O",
-        "O=C(CO)C(O)C(O)C(O)C(O)COP(=O)(O)O",
-        "O=CCOP(=O)(O)O",
-        "O=C(CO)C(O)C(O)C(O)C(O)CO",
-        "O=CC(O)C(O)C(O)C(O)C(O)CO",
-        "O=CC(O)C(O)CO",
-        "O=C(CO)C(O)C(O)C(O)COP(=O)(O)O",
-        "O=C(C(O)C(O)COP(=O)(O)O)C(O)C(O)C(O)CO",
-        "O=C(CO)C(O)(C(O)COP(=O)(O)O)C(O)C(O)CO",
-        "O=CC(O)C(O)C(O)C(O)COP(=O)(O)O",
-        "O=CCO",
-        "O=C(CO)C(O)C(O)C(O)C(O)C(O)C(O)COP(=O)(O)O",
-        "O=CC(O)COP(=O)(O)O",
-        "O=C(CO)C(O)COP(=O)(O)O",
-        "O=C(CO)C(O)(COP(=O)(O)O)C(O)C(O)C(O)COP(=O)(O)O",
-        "O=C(CO)COP(=O)(O)O",
-        "O=C(COP(=O)(O)O)C(O)C(O)C(O)COP(=O)(O)O",
-        "O=C(COP(=O)(O)O)C(O)C(O)COP(=O)(O)O",
-        "O=CC(O)(C(O)C(O)C(O)CO)C(O)C(O)(CO)C(O)C(O)CO",
-        "O=CC(O)(COP(=O)(O)O)C(O)C(O)COP(=O)(O)O",
-        "O=CC(O)(C(O)C(O)C(O)COP(=O)(O)O)C(O)C(O)(COP(=O)(O)O)C(O)C(O)COP(=O)(O)O",
-        "O=CC(O)(C(O)C(O)C(O)(CO)C(O)CO)C(O)(CO)C(O)CO",
-        "O=CC(O)C(O)C(O)C(O)C(O)C(O)C(O)COP(=O)(O)O",
-        "O=CC(O)(C(O)C(O)C(O)CO)C(O)C(O)C(O)C(O)C(O)CO",
-        "O=CC(O)(C(O)C(O)CO)C(O)C(O)COP(=O)(O)O",
-        "O=CC(O)(CO)C(O)C(O)C(O)C(O)COP(=O)(O)O"
-      ],
-      "reactions": [
-        "A+B>>C+D",
-        "A+E>>F",
-        "A+E>>G+H",
-        "A+I>>J",
-        "A+K>>L",
-        "A+M>>N",
-        "F+O>>P",
-        "L+Q>>R",
-        "S+H>>T",
-        "J>>U",
-        "J+Q>>V",
-        "J+O>>W",
-        "X>>Y",
-        "Z>>AA",
-        "Z+AB>>AC+AD",
-        "AE+AF>>AG+AH",
-        "AE+AI>>B+AH",
-        "AJ>>AK",
-        "AJ+AL>>AM+M",
-        "AJ+AN>>K+M",
-        "AO>>AP",
-        "AO+AD>>Z+AQ",
-        "AM+AH>>AE+AL",
-        "AM+AQ>>AO+AL",
-        "AM+H>>I+M",
-        "E>>AD",
-        "E+AL>>AR+AQ",
-        "E+AN>>AS",
-        "E+AN>>AT",
-        "E+AN>>K+H",
-        "AR>>AU",
-        "I>>AH",
-        "I+O>>X+AV",
-        "I+AB>>AW+H",
-        "I+AQ>>AO+AV",
-        "I+AQ>>E+H",
-        "I+AN>>K+AV",
-        "K+AX>>S",
-        "AY>>AL",
-        "AY+AL>>AZ",
-        "C+M>>A+AM",
-        "C+AX>>A+K",
-        "C+AN>>A+AY",
-        "BA+AX>>BB",
-        "BA+AN>>BC",
-        "AI+AD>>BD",
-        "BE+AU>>BF",
-        "U+U>>BG",
-        "BH>>AW",
-        "AB>>AM",
-        "AD+AD>>BI",
-        "M>>K",
-        "M+H>>BJ",
-        "M+H>>BK",
-        "AQ>>G",
-        "AL>>AY",
-        "AL+AL>>AF",
-        "H>>C",
-        "H+H>>AI",
-        "H+AN>>Q",
-        "AX>>BA",
-        "AX+AX>>BE",
-        "AX+AN>>O",
-        "AU>>AR",
-        "AH>>I",
-        "K>>M",
-        "AK>>AJ",
-        "C>>H",
-        "BA>>AX",
-        "G>>AQ",
-        "AM>>AB",
-        "A+C>>G",
-        "C+H>>E",
-        "H+AX>>N",
-        "C+AV>>I",
-        "H+AV>>AH",
-        "AX+AV>>M",
-        "A+AL>>Q",
-        "C+AL>>AM",
-        "AJ+AX>>K+AU",
-        "AO+H>>E+AQ",
-        "AR+H>>I+AL",
-        "AY+AX>>K+AN",
-        "AJ+AN>>AY+AU",
-        "E+AH>>AO+AQ",
-        "AM+AU>>AJ+M",
-        "AY+AV>>G+AN",
-        "AP>>AO",
-        "Y>>X",
-        "U>>J",
-        "AW>>BH",
-        "C+AF>>AG",
-        "AU+AV>>AK",
-        "AH+AV>>AP",
-        "M+AV>>AB",
-        "AO+AI>>B+AQ",
-        "A+G>>C+AV",
-        "AW+D>>B+AB",
-        "AC+AH>>AO+AK"
-      ],
-      "tpool": {
-        "AL": "[C:4]([H:5])([OH:6])[C:8]=[O:9].[CH:1]=[O:2]>>[CH:1]([O:2][H:5])[C:4]([OH:6])[C:8]=[O:9]",
-        "AlKe": "[CH:1](=[O:2])[C:4]([H:5])[O:6][H:7]>>[CH:1]([O:2][H:7])([C:4]=[O:6])[H:5]",
-        "KeAl": "[CH:1]([O:2][H:7])([C:4]=[O:6])[H:5]>>[CH:1](=[O:2])[C:4]([H:5])[O:6][H:7]",
-        "PHL": "[C:1][O:2][P:3](=[O:4])([OH:5])[OH:9].[OH:7][H:8]>>[C:1][O:2][H:8].[P:3](=[O:4])([OH:5])([OH:7])[OH:9]",
-        "PK": "[CH:1]([O:3][H:4])[C:5](=[O:6])[CH:7][OH:9].[P:11]([O:12][H:13])(=[O:14])([OH:15])[OH:17]>>[CH:1]=[O:3].[H:4][CH:7][C:5](=[O:6])[O:12][P:11](=[O:14])([OH:15])[OH:17].[OH:9][H:13]",
-        "TAL": "[CH2:4]([OH:5])[C:9](=[O:10])[CH:11]([OH:13])[CH:15][O:17][H:18].[CH:1]=[O:2]>>[CH:15]=[O:17].[CH:1]([O:2][H:18])[CH:11]([C:9]([CH2:4][OH:5])=[O:10])[OH:13]",
-        "TKL": "[CH2:4]([OH:5])[C:9](=[O:10])[CH:11][O:13][H:14].[CH:1]=[O:2]>>[CH:11]=[O:13].[CH:1]([O:2][H:14])[C:9]([CH2:4][OH:5])=[O:10]"
-      },
       "ground_truth": {
         "A": "C=O",
         "B": "O=C(CO)C(O)C(O)C(O)(CO)C(O)C(O)CO",
@@ -330,7 +155,457 @@
         "BI": "O=CC(O)(C(O)C(O)C(O)CO)C(O)C(O)C(O)C(O)C(O)CO",
         "BJ": "O=CC(O)(C(O)C(O)CO)C(O)C(O)COP(=O)(O)O",
         "BK": "O=CC(O)(CO)C(O)C(O)C(O)C(O)COP(=O)(O)O"
-      }
+      },
+      "network": {
+        "reactions": [
+          "A+B>>C+D",
+          "A+E>>F",
+          "A+E>>G+H",
+          "A+I>>J",
+          "A+K>>L",
+          "A+M>>N",
+          "F+O>>P",
+          "L+Q>>R",
+          "S+H>>T",
+          "J>>U",
+          "J+Q>>V",
+          "J+O>>W",
+          "X>>Y",
+          "Z>>AA",
+          "Z+AB>>AC+AD",
+          "AE+AF>>AG+AH",
+          "AE+AI>>B+AH",
+          "AJ>>AK",
+          "AJ+AL>>AM+M",
+          "AJ+AN>>K+M",
+          "AO>>AP",
+          "AO+AD>>Z+AQ",
+          "AM+AH>>AE+AL",
+          "AM+AQ>>AO+AL",
+          "AM+H>>I+M",
+          "E>>AD",
+          "E+AL>>AR+AQ",
+          "E+AN>>AS",
+          "E+AN>>AT",
+          "E+AN>>K+H",
+          "AR>>AU",
+          "I>>AH",
+          "I+O>>X+AV",
+          "I+AB>>AW+H",
+          "I+AQ>>AO+AV",
+          "I+AQ>>E+H",
+          "I+AN>>K+AV",
+          "K+AX>>S",
+          "AY>>AL",
+          "AY+AL>>AZ",
+          "C+M>>A+AM",
+          "C+AX>>A+K",
+          "C+AN>>A+AY",
+          "BA+AX>>BB",
+          "BA+AN>>BC",
+          "AI+AD>>BD",
+          "BE+AU>>BF",
+          "U+U>>BG",
+          "BH>>AW",
+          "AB>>AM",
+          "AD+AD>>BI",
+          "M>>K",
+          "M+H>>BJ",
+          "M+H>>BK",
+          "AQ>>G",
+          "AL>>AY",
+          "AL+AL>>AF",
+          "H>>C",
+          "H+H>>AI",
+          "H+AN>>Q",
+          "AX>>BA",
+          "AX+AX>>BE",
+          "AX+AN>>O",
+          "AU>>AR",
+          "AH>>I",
+          "K>>M",
+          "AK>>AJ",
+          "C>>H",
+          "BA>>AX",
+          "G>>AQ",
+          "AM>>AB",
+          "A+C>>G",
+          "C+H>>E",
+          "H+AX>>N",
+          "C+AV>>I",
+          "H+AV>>AH",
+          "AX+AV>>M",
+          "A+AL>>Q",
+          "C+AL>>AM",
+          "AJ+AX>>K+AU",
+          "AO+H>>E+AQ",
+          "AR+H>>I+AL",
+          "AY+AX>>K+AN",
+          "AJ+AN>>AY+AU",
+          "E+AH>>AO+AQ",
+          "AM+AU>>AJ+M",
+          "AY+AV>>G+AN",
+          "AP>>AO",
+          "Y>>X",
+          "U>>J",
+          "AW>>BH",
+          "C+AF>>AG",
+          "AU+AV>>AK",
+          "AH+AV>>AP",
+          "M+AV>>AB",
+          "AO+AI>>B+AQ",
+          "A+G>>C+AV",
+          "AW+D>>B+AB",
+          "AC+AH>>AO+AK"
+        ]
+      },
+      "molecules": [
+        {
+          "id": "C=O",
+          "formula": "CH2O",
+          "smiles": "C=O"
+        },
+        {
+          "id": "O=C(CO)C(O)C(O)C(O)(CO)C(O)C(O)CO",
+          "formula": "C9H18O9",
+          "smiles": "O=C(CO)C(O)C(O)C(O)(CO)C(O)C(O)CO"
+        },
+        {
+          "id": "O=C(CO)CO",
+          "formula": "C3H6O3",
+          "smiles": "O=C(CO)CO"
+        },
+        {
+          "id": "O=CC(O)C(O)(CO)C(O)C(O)CO",
+          "formula": "C7H14O7",
+          "smiles": "O=CC(O)C(O)(CO)C(O)C(O)CO"
+        },
+        {
+          "id": "O=C(CO)C(O)C(O)C(O)CO",
+          "formula": "C6H12O6",
+          "smiles": "O=C(CO)C(O)C(O)C(O)CO"
+        },
+        {
+          "id": "O=C(C(O)CO)C(O)C(O)C(O)CO",
+          "formula": "C7H14O7",
+          "smiles": "O=C(C(O)CO)C(O)C(O)C(O)CO"
+        },
+        {
+          "id": "O=C(CO)C(O)CO",
+          "formula": "C4H8O4",
+          "smiles": "O=C(CO)C(O)CO"
+        },
+        {
+          "id": "O=CC(O)CO",
+          "formula": "C3H6O3",
+          "smiles": "O=CC(O)CO"
+        },
+        {
+          "id": "O=C(CO)C(O)C(O)CO",
+          "formula": "C5H10O5",
+          "smiles": "O=C(CO)C(O)C(O)CO"
+        },
+        {
+          "id": "O=C(CO)C(O)(CO)C(O)CO",
+          "formula": "C6H12O6",
+          "smiles": "O=C(CO)C(O)(CO)C(O)CO"
+        },
+        {
+          "id": "O=C(CO)C(O)C(O)COP(=O)(O)O",
+          "formula": "C5H11O8P",
+          "smiles": "O=C(CO)C(O)C(O)COP(=O)(O)O"
+        },
+        {
+          "id": "O=C(C(O)CO)C(O)C(O)COP(=O)(O)O",
+          "formula": "C6H13O9P",
+          "smiles": "O=C(C(O)CO)C(O)C(O)COP(=O)(O)O"
+        },
+        {
+          "id": "O=CC(O)C(O)C(O)COP(=O)(O)O",
+          "formula": "C5H11O8P",
+          "smiles": "O=CC(O)C(O)C(O)COP(=O)(O)O"
+        },
+        {
+          "id": "O=CC(O)(CO)C(O)C(O)COP(=O)(O)O",
+          "formula": "C6H13O9P",
+          "smiles": "O=CC(O)(CO)C(O)C(O)COP(=O)(O)O"
+        },
+        {
+          "id": "O=CC(O)(COP(=O)(O)O)C(O)COP(=O)(O)O",
+          "formula": "C5H12O11P2",
+          "smiles": "O=CC(O)(COP(=O)(O)O)C(O)COP(=O)(O)O"
+        },
+        {
+          "id": "O=C(C(O)C(O)C(O)CO)C(O)(CO)C(O)C(O)(COP(=O)(O)O)C(O)COP(=O)(O)O",
+          "formula": "C12H26O18P2",
+          "smiles": "O=C(C(O)C(O)C(O)CO)C(O)(CO)C(O)C(O)(COP(=O)(O)O)C(O)COP(=O)(O)O"
+        },
+        {
+          "id": "O=CC(O)(CO)C(O)COP(=O)(O)O",
+          "formula": "C5H11O8P",
+          "smiles": "O=CC(O)(CO)C(O)COP(=O)(O)O"
+        },
+        {
+          "id": "O=C(C(O)C(O)COP(=O)(O)O)C(O)(CO)C(O)C(O)(CO)C(O)COP(=O)(O)O",
+          "formula": "C11H24O17P2",
+          "smiles": "O=C(C(O)C(O)COP(=O)(O)O)C(O)(CO)C(O)C(O)(CO)C(O)COP(=O)(O)O"
+        },
+        {
+          "id": "O=C(CO)C(O)(C(O)COP(=O)(O)O)C(O)C(O)COP(=O)(O)O",
+          "formula": "C8H18O14P2",
+          "smiles": "O=C(CO)C(O)(C(O)COP(=O)(O)O)C(O)C(O)COP(=O)(O)O"
+        },
+        {
+          "id": "O=C(C(O)C(O)C(O)CO)C(O)(C(O)COP(=O)(O)O)C(O)C(O)COP(=O)(O)O",
+          "formula": "C11H24O17P2",
+          "smiles": "O=C(C(O)C(O)C(O)CO)C(O)(C(O)COP(=O)(O)O)C(O)C(O)COP(=O)(O)O"
+        },
+        {
+          "id": "O=CC(O)C(O)(CO)C(O)CO",
+          "formula": "C6H12O6",
+          "smiles": "O=CC(O)C(O)(CO)C(O)CO"
+        },
+        {
+          "id": "O=C(C(O)C(O)C(O)(CO)C(O)COP(=O)(O)O)C(O)(CO)C(O)CO",
+          "formula": "C11H23O14P",
+          "smiles": "O=C(C(O)C(O)C(O)(CO)C(O)COP(=O)(O)O)C(O)(CO)C(O)CO"
+        },
+        {
+          "id": "O=C(C(O)C(O)C(O)(COP(=O)(O)O)C(O)COP(=O)(O)O)C(O)(CO)C(O)CO",
+          "formula": "C11H24O17P2",
+          "smiles": "O=C(C(O)C(O)C(O)(COP(=O)(O)O)C(O)COP(=O)(O)O)C(O)(CO)C(O)CO"
+        },
+        {
+          "id": "O=C(CO)C(O)C(O)C(O)(COP(=O)(O)O)C(O)COP(=O)(O)O",
+          "formula": "C8H18O14P2",
+          "smiles": "O=C(CO)C(O)C(O)C(O)(COP(=O)(O)O)C(O)COP(=O)(O)O"
+        },
+        {
+          "id": "O=CC(O)C(O)C(O)C(O)(COP(=O)(O)O)C(O)COP(=O)(O)O",
+          "formula": "C8H18O14P2",
+          "smiles": "O=CC(O)C(O)C(O)C(O)(COP(=O)(O)O)C(O)COP(=O)(O)O"
+        },
+        {
+          "id": "O=C(CO)C(O)C(O)C(O)C(O)C(O)C(O)CO",
+          "formula": "C9H18O9",
+          "smiles": "O=C(CO)C(O)C(O)C(O)C(O)C(O)C(O)CO"
+        },
+        {
+          "id": "O=CC(O)C(O)C(O)C(O)C(O)C(O)C(O)CO",
+          "formula": "C9H18O9",
+          "smiles": "O=CC(O)C(O)C(O)C(O)C(O)C(O)C(O)CO"
+        },
+        {
+          "id": "O=CC(O)C(O)C(O)C(O)C(O)COP(=O)(O)O",
+          "formula": "C7H15O10P",
+          "smiles": "O=CC(O)C(O)C(O)C(O)C(O)COP(=O)(O)O"
+        },
+        {
+          "id": "O=C(CO)C(O)C(O)C(O)C(O)C(O)C(O)C(O)COP(=O)(O)O",
+          "formula": "C10H21O13P",
+          "smiles": "O=C(CO)C(O)C(O)C(O)C(O)C(O)C(O)C(O)COP(=O)(O)O"
+        },
+        {
+          "id": "O=CC(O)C(O)C(O)C(O)CO",
+          "formula": "C6H12O6",
+          "smiles": "O=CC(O)C(O)C(O)C(O)CO"
+        },
+        {
+          "id": "O=C(CO)C(O)C(O)C(O)C(O)C(O)CO",
+          "formula": "C8H16O8",
+          "smiles": "O=C(CO)C(O)C(O)C(O)C(O)C(O)CO"
+        },
+        {
+          "id": "O=CC(O)(C(O)COP(=O)(O)O)C(O)C(O)C(O)COP(=O)(O)O",
+          "formula": "C8H18O14P2",
+          "smiles": "O=CC(O)(C(O)COP(=O)(O)O)C(O)C(O)C(O)COP(=O)(O)O"
+        },
+        {
+          "id": "O=C(CO)C(O)C(O)C(O)(C(O)COP(=O)(O)O)C(O)C(O)C(O)COP(=O)(O)O",
+          "formula": "C11H24O17P2",
+          "smiles": "O=C(CO)C(O)C(O)C(O)(C(O)COP(=O)(O)O)C(O)C(O)C(O)COP(=O)(O)O"
+        },
+        {
+          "id": "O=CC(O)C(O)C(O)CO",
+          "formula": "C5H10O5",
+          "smiles": "O=CC(O)C(O)C(O)CO"
+        },
+        {
+          "id": "O=CC(O)(CO)C(O)C(O)CO",
+          "formula": "C6H12O6",
+          "smiles": "O=CC(O)(CO)C(O)C(O)CO"
+        },
+        {
+          "id": "O=C(CO)C(O)C(O)C(O)C(O)C(O)COP(=O)(O)O",
+          "formula": "C8H17O11P",
+          "smiles": "O=C(CO)C(O)C(O)C(O)C(O)C(O)COP(=O)(O)O"
+        },
+        {
+          "id": "O=CC(O)C(O)C(O)C(O)C(O)C(O)COP(=O)(O)O",
+          "formula": "C8H17O11P",
+          "smiles": "O=CC(O)C(O)C(O)C(O)C(O)C(O)COP(=O)(O)O"
+        },
+        {
+          "id": "O=CC(O)C(O)COP(=O)(O)O",
+          "formula": "C4H9O7P",
+          "smiles": "O=CC(O)C(O)COP(=O)(O)O"
+        },
+        {
+          "id": "O=C(CO)C(O)C(O)C(O)C(O)COP(=O)(O)O",
+          "formula": "C7H15O10P",
+          "smiles": "O=C(CO)C(O)C(O)C(O)C(O)COP(=O)(O)O"
+        },
+        {
+          "id": "O=CCOP(=O)(O)O",
+          "formula": "C2H5O5P",
+          "smiles": "O=CCOP(=O)(O)O"
+        },
+        {
+          "id": "O=C(CO)C(O)C(O)C(O)C(O)CO",
+          "formula": "C7H14O7",
+          "smiles": "O=C(CO)C(O)C(O)C(O)C(O)CO"
+        },
+        {
+          "id": "O=CC(O)C(O)C(O)C(O)C(O)CO",
+          "formula": "C7H14O7",
+          "smiles": "O=CC(O)C(O)C(O)C(O)C(O)CO"
+        },
+        {
+          "id": "O=CC(O)C(O)CO",
+          "formula": "C4H8O4",
+          "smiles": "O=CC(O)C(O)CO"
+        },
+        {
+          "id": "O=C(CO)C(O)C(O)C(O)COP(=O)(O)O",
+          "formula": "C6H13O9P",
+          "smiles": "O=C(CO)C(O)C(O)C(O)COP(=O)(O)O"
+        },
+        {
+          "id": "O=C(C(O)C(O)COP(=O)(O)O)C(O)C(O)C(O)CO",
+          "formula": "C8H17O11P",
+          "smiles": "O=C(C(O)C(O)COP(=O)(O)O)C(O)C(O)C(O)CO"
+        },
+        {
+          "id": "O=C(CO)C(O)(C(O)COP(=O)(O)O)C(O)C(O)CO",
+          "formula": "C8H17O11P",
+          "smiles": "O=C(CO)C(O)(C(O)COP(=O)(O)O)C(O)C(O)CO"
+        },
+        {
+          "id": "O=CC(O)C(O)C(O)C(O)COP(=O)(O)O",
+          "formula": "C6H13O9P",
+          "smiles": "O=CC(O)C(O)C(O)C(O)COP(=O)(O)O"
+        },
+        {
+          "id": "O=CCO",
+          "formula": "C2H4O2",
+          "smiles": "O=CCO"
+        },
+        {
+          "id": "O=C(CO)C(O)C(O)C(O)C(O)C(O)C(O)COP(=O)(O)O",
+          "formula": "C9H19O12P",
+          "smiles": "O=C(CO)C(O)C(O)C(O)C(O)C(O)C(O)COP(=O)(O)O"
+        },
+        {
+          "id": "O=CC(O)COP(=O)(O)O",
+          "formula": "C3H7O6P",
+          "smiles": "O=CC(O)COP(=O)(O)O"
+        },
+        {
+          "id": "O=C(CO)C(O)COP(=O)(O)O",
+          "formula": "C4H9O7P",
+          "smiles": "O=C(CO)C(O)COP(=O)(O)O"
+        },
+        {
+          "id": "O=C(CO)C(O)(COP(=O)(O)O)C(O)C(O)C(O)COP(=O)(O)O",
+          "formula": "C8H18O14P2",
+          "smiles": "O=C(CO)C(O)(COP(=O)(O)O)C(O)C(O)C(O)COP(=O)(O)O"
+        },
+        {
+          "id": "O=C(CO)COP(=O)(O)O",
+          "formula": "C3H7O6P",
+          "smiles": "O=C(CO)COP(=O)(O)O"
+        },
+        {
+          "id": "O=C(COP(=O)(O)O)C(O)C(O)C(O)COP(=O)(O)O",
+          "formula": "C6H14O12P2",
+          "smiles": "O=C(COP(=O)(O)O)C(O)C(O)C(O)COP(=O)(O)O"
+        },
+        {
+          "id": "O=C(COP(=O)(O)O)C(O)C(O)COP(=O)(O)O",
+          "formula": "C5H12O11P2",
+          "smiles": "O=C(COP(=O)(O)O)C(O)C(O)COP(=O)(O)O"
+        },
+        {
+          "id": "O=CC(O)(C(O)C(O)C(O)CO)C(O)C(O)(CO)C(O)C(O)CO",
+          "formula": "C12H24O12",
+          "smiles": "O=CC(O)(C(O)C(O)C(O)CO)C(O)C(O)(CO)C(O)C(O)CO"
+        },
+        {
+          "id": "O=CC(O)(COP(=O)(O)O)C(O)C(O)COP(=O)(O)O",
+          "formula": "C6H14O12P2",
+          "smiles": "O=CC(O)(COP(=O)(O)O)C(O)C(O)COP(=O)(O)O"
+        },
+        {
+          "id": "O=CC(O)(C(O)C(O)C(O)COP(=O)(O)O)C(O)C(O)(COP(=O)(O)O)C(O)C(O)COP(=O)(O)O",
+          "formula": "C12H27O21P3",
+          "smiles": "O=CC(O)(C(O)C(O)C(O)COP(=O)(O)O)C(O)C(O)(COP(=O)(O)O)C(O)C(O)COP(=O)(O)O"
+        },
+        {
+          "id": "O=CC(O)(C(O)C(O)C(O)(CO)C(O)CO)C(O)(CO)C(O)CO",
+          "formula": "C12H24O12",
+          "smiles": "O=CC(O)(C(O)C(O)C(O)(CO)C(O)CO)C(O)(CO)C(O)CO"
+        },
+        {
+          "id": "O=CC(O)C(O)C(O)C(O)C(O)C(O)C(O)COP(=O)(O)O",
+          "formula": "C9H19O12P",
+          "smiles": "O=CC(O)C(O)C(O)C(O)C(O)C(O)C(O)COP(=O)(O)O"
+        },
+        {
+          "id": "O=CC(O)(C(O)C(O)C(O)CO)C(O)C(O)C(O)C(O)C(O)CO",
+          "formula": "C12H24O12",
+          "smiles": "O=CC(O)(C(O)C(O)C(O)CO)C(O)C(O)C(O)C(O)C(O)CO"
+        },
+        {
+          "id": "O=CC(O)(C(O)C(O)CO)C(O)C(O)COP(=O)(O)O",
+          "formula": "C8H17O11P",
+          "smiles": "O=CC(O)(C(O)C(O)CO)C(O)C(O)COP(=O)(O)O"
+        },
+        {
+          "id": "O=CC(O)(CO)C(O)C(O)C(O)C(O)COP(=O)(O)O",
+          "formula": "C8H17O11P",
+          "smiles": "O=CC(O)(CO)C(O)C(O)C(O)C(O)COP(=O)(O)O"
+        }
+      ],
+      "rules": [
+        {
+          "id": "AL",
+          "rule": "[C:4]([H:5])([OH:6])[C:8]=[O:9].[CH:1]=[O:2]>>[CH:1]([O:2][H:5])[C:4]([OH:6])[C:8]=[O:9]"
+        },
+        {
+          "id": "AlKe",
+          "rule": "[CH:1](=[O:2])[C:4]([H:5])[O:6][H:7]>>[CH:1]([O:2][H:7])([C:4]=[O:6])[H:5]"
+        },
+        {
+          "id": "KeAl",
+          "rule": "[CH:1]([O:2][H:7])([C:4]=[O:6])[H:5]>>[CH:1](=[O:2])[C:4]([H:5])[O:6][H:7]"
+        },
+        {
+          "id": "PHL",
+          "rule": "[C:1][O:2][P:3](=[O:4])([OH:5])[OH:9].[OH:7][H:8]>>[C:1][O:2][H:8].[P:3](=[O:4])([OH:5])([OH:7])[OH:9]"
+        },
+        {
+          "id": "PK",
+          "rule": "[CH:1]([O:3][H:4])[C:5](=[O:6])[CH:7][OH:9].[P:11]([O:12][H:13])(=[O:14])([OH:15])[OH:17]>>[CH:1]=[O:3].[H:4][CH:7][C:5](=[O:6])[O:12][P:11](=[O:14])([OH:15])[OH:17].[OH:9][H:13]"
+        },
+        {
+          "id": "TAL",
+          "rule": "[CH2:4]([OH:5])[C:9](=[O:10])[CH:11]([OH:13])[CH:15][O:17][H:18].[CH:1]=[O:2]>>[CH:15]=[O:17].[CH:1]([O:2][H:18])[CH:11]([C:9]([CH2:4][OH:5])=[O:10])[OH:13]"
+        },
+        {
+          "id": "TKL",
+          "rule": "[CH2:4]([OH:5])[C:9](=[O:10])[CH:11][O:13][H:14].[CH:1]=[O:2]>>[CH:11]=[O:13].[CH:1]([O:2][H:14])[C:9]([CH2:4][OH:5])=[O:10]"
+        }
+      ]
     }
   ]
 }

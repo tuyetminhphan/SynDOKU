@@ -396,7 +396,7 @@ def infer_network_size(
         examples = data.get("examples", [])
         if examples:
             example = examples[0]
-            pool = example.get("spool") or example.get("ground_truth") or {}
+            pool = example.get("molecules") or example.get("ground_truth") or {}
             return len(pool)
     except (OSError, TypeError, ValueError, json.JSONDecodeError):
         return ""

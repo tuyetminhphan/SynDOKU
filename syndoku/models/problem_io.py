@@ -1,4 +1,4 @@
-"""Versioned JSON serialization for :class:`~syndoku.models.problem.Problem`."""
+"""JSON serialization for :class:`~syndoku.models.problem.Problem`."""
 
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ from networkx.readwrite import json_graph
 from ..chem.formula import parse_hill
 from .molecule import MoleculeCandidate, MoleculeLibrary
 from .problem import Problem
-from .problem_builder import ProblemBuilder
 from .rule import RuleLibrary
 
 _RC_FORMAT = "networkx.node_link"
@@ -53,6 +52,27 @@ def _decode_rules(rules: Mapping[str, Any]) -> dict[str, Any]:
     return decoded
 
 
+def decode_rule_records(records: Any) -> dict[str, Any]:
+    """Convert public JSON rule records to the internal identifier mapping."""
+    if records is None:
+        return {}
+    if not isinstance(records, list):
+        raise TypeError("`rules` must be a JSON array.")
+
+    raw_rules: dict[str, Any] = {}
+    for record in records:
+        if not isinstance(record, Mapping):
+            raise TypeError("Each rule must be a JSON object.")
+        rule_id = record.get("id")
+        if rule_id is None:
+            raise ValueError("Each rule requires `id`.")
+        identifier = str(rule_id)
+        if identifier in raw_rules:
+            raise ValueError(f"Duplicate reaction-rule ID: {identifier!r}")
+        raw_rules[identifier] = dict(record)
+    return _decode_rules(raw_rules)
+
+
 def _encode_reaction_center(graph: Optional[nx.Graph]) -> Any:
     if graph is None:
         return None
@@ -63,9 +83,7 @@ def _encode_reaction_center(graph: Optional[nx.Graph]) -> Any:
 
 
 class ProblemJSON:
-    """Read and write the versioned scientific problem schema."""
-
-    SCHEMA_VERSION = 2
+    """Read and write the scientific problem schema."""
 
     @classmethod
     def load(
@@ -77,12 +95,23 @@ class ProblemJSON:
     ) -> tuple[Problem, Optional[dict[str, str]]]:
         with Path(path).open("r", encoding="utf-8") as stream:
             data = json.load(stream)
+        return cls.from_dict(
+            data,
+            example_id=example_id,
+            reaction_pattern_order=reaction_pattern_order,
+        )
 
+    @classmethod
+    def from_dict(
+        cls,
+        data: Mapping[str, Any],
+        *,
+        example_id: Optional[str] = None,
+        reaction_pattern_order: str = "ascending",
+    ) -> tuple[Problem, Optional[dict[str, str]]]:
+        """Build a problem from an already-decoded JSON mapping."""
         example = cls._select_example(data, example_id)
-        if int(example.get("schema_version", data.get("schema_version", 1))) >= 2:
-            problem = cls._load_v2(example, reaction_pattern_order)
-        else:
-            problem = cls._load_legacy(example, reaction_pattern_order)
+        problem = cls._load(example, reaction_pattern_order)
 
         ground_truth = example.get("ground_truth")
         return problem, ground_truth
@@ -105,13 +134,13 @@ class ProblemJSON:
         return matches[0]
 
     @classmethod
-    def _load_v2(
+    def _load(
         cls,
         example: Mapping[str, Any],
         reaction_pattern_order: str,
     ) -> Problem:
         network_data = example.get("network") or {}
-        reactions = network_data.get("reactions", example.get("reactions"))
+        reactions = network_data.get("reactions")
         if reactions is None:
             raise ValueError("JSON problem is missing `network.reactions`.")
 
@@ -129,15 +158,7 @@ class ProblemJSON:
                 )
             )
 
-        raw_rules = {
-            str(record["id"]): {
-                "id": str(record["id"]),
-                "rule": record.get("rule"),
-                "rc": record.get("rc"),
-            }
-            for record in example.get("rules") or []
-        }
-        decoded_rules = _decode_rules(raw_rules)
+        decoded_rules = decode_rule_records(example.get("rules") or [])
 
         from ..chem.reaction import ReactionNetwork
 
@@ -154,38 +175,13 @@ class ProblemJSON:
             ),
         )
 
-    @staticmethod
-    def _load_legacy(
-        example: Mapping[str, Any],
-        reaction_pattern_order: str,
-    ) -> Problem:
-        def read(scientific_name: str, legacy_name: str) -> Any:
-            if scientific_name in example:
-                return example[scientific_name]
-            return example.get(legacy_name)
-
-        reactions = example.get("reactions")
-        if reactions is None:
-            raise ValueError("JSON example is missing required field 'reactions'.")
-
-        return ProblemBuilder.from_strings(
-            reactions=reactions,
-            entities=read("entities", "letters")
-            or example.get("abstract_entities"),
-            molecular_formulas=read("molecular_formulas", "fpool"),
-            molecular_structures=read("molecular_structures", "spool"),
-            rules=_decode_rules(read("rules", "tpool") or {}),
-            reaction_pattern_order=reaction_pattern_order,
-        )
-
     @classmethod
-    def dump(
+    def to_dict(
         cls,
         problem: Problem,
-        path: str | Path,
         *,
         ground_truth: Optional[Mapping[str, str]] = None,
-    ) -> None:
+    ) -> dict[str, Any]:
         rules = []
         for rule_id, rule in problem.rules.items():
             rules.append(
@@ -197,7 +193,6 @@ class ProblemJSON:
             )
 
         data: dict[str, Any] = {
-            "schema_version": cls.SCHEMA_VERSION,
             "network": {"reactions": list(problem.network.text())},
             "molecules": [
                 {
@@ -218,6 +213,17 @@ class ProblemJSON:
                 str(entity): str(candidate)
                 for entity, candidate in ground_truth.items()
             }
+        return data
+
+    @classmethod
+    def dump(
+        cls,
+        problem: Problem,
+        path: str | Path,
+        *,
+        ground_truth: Optional[Mapping[str, str]] = None,
+    ) -> None:
+        data = cls.to_dict(problem, ground_truth=ground_truth)
 
         target = Path(path)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -226,4 +232,4 @@ class ProblemJSON:
             stream.write("\n")
 
 
-__all__ = ["ProblemJSON"]
+__all__ = ["ProblemJSON", "decode_rule_records"]

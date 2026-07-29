@@ -78,9 +78,9 @@ class TestReactionCenterJSON(unittest.TestCase):
             "meta": {"name": "test"},
             "examples": [
                 {
-                    "reactions": ["A>>A"],
-                    "fpool": ["H2"],
-                    "tpool": {},
+                    "network": {"reactions": ["A>>A"]},
+                    "molecules": [{"id": "H2", "formula": "H2"}],
+                    "rules": [],
                 }
             ],
         }

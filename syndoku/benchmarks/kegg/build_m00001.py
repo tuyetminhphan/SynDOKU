@@ -17,6 +17,7 @@ from syndoku.benchmarks.kegg.query.kegg_extract import KEGGExtractor
 from syndoku.benchmarks.kegg.query.kegg_impute import KEGGImputer
 from syndoku.benchmarks.make_abs import abstract_reactions
 from syndoku.benchmarks.rc_utils import records_to_tpool, save_abstract_network
+from syndoku.models.problem_io import decode_rule_records
 
 
 MODULE_ID = "M00001"
@@ -223,11 +224,12 @@ def build_rc(
     if not source.get("examples"):
         raise ValueError(f"No examples found in {abs_path}")
 
-    source_tpool = source["examples"][0].get("tpool", {})
+    source_rules = decode_rule_records(source["examples"][0].get("rules") or [])
     records: list[dict[str, Any]] = []
     graphs: list[nx.Graph] = []
 
-    for reaction_id, rule in source_tpool.items():
+    for reaction_id, rule_record in source_rules.items():
+        rule = rule_record.get("rule") if isinstance(rule_record, Mapping) else rule_record
         if not isinstance(rule, str) or not rule:
             raise ValueError(f"Missing mapped rule for {reaction_id}")
         reaction_center = _reaction_center_with_charge_changes(rule)
@@ -290,7 +292,10 @@ def build_rc(
         template["original_id"] = class_metadata[class_key]["original_id"]
         template["format"] = ITS_FORMAT
         template["rc"]["its_format"] = ITS_FORMAT
-    result["examples"][0]["tpool"] = clustered_tpool
+    result["examples"][0]["rules"] = [
+        {"id": class_key, **template}
+        for class_key, template in clustered_tpool.items()
+    ]
     save_abstract_network(result, output_path)
     return result
 

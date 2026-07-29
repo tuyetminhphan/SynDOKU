@@ -60,7 +60,10 @@ class TestReactionPatterns(unittest.TestCase):
         self.assertEqual(set(analysis.counts.values()), {1})
         self.assertEqual(analysis.to_dict()["normalized_ratio"]["one_to_one"], 1)
         benchmark = {
-            "examples": [{"reactions": reactions[:1]}, {"reactions": reactions[1:]}]
+            "examples": [
+                {"network": {"reactions": reactions[:1]}},
+                {"network": {"reactions": reactions[1:]}},
+            ]
         }
         self.assertEqual(analyse_reaction_patterns(benchmark).n_reactions, 3)
         self.assertEqual(
