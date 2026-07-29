@@ -1,3 +1,5 @@
+"""Public package interface for :mod:`syndoku.symmetry`."""
+
 from .base import Orbit
 from .orbits import OrbitBucketModel
 from .nogood import SBDSNoGoodStore, NoGood

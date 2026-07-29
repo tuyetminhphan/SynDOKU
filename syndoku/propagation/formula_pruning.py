@@ -1,10 +1,13 @@
+"""Implementation helpers for :mod:`syndoku.propagation.formula_pruning`."""
+
 from __future__ import annotations
 
 from collections import defaultdict
-from typing import Any, Dict, List, Mapping, Optional, Set, Tuple, MutableMapping
+from typing import Dict, List, Mapping, Optional, Set, Tuple, MutableMapping
 
 from ..chem.conservation_law import IOGroup
 from ..chem.utils import counts_to_key, scale_counts
+
 
 class IOGroupPruner:
     """
@@ -163,9 +166,7 @@ class IOGroupPruner:
         """
         unknown = str(unknown_token)
         valid_members = tuple(
-            str(letter)
-            for letter in members
-            if str(letter) in current
+            str(letter) for letter in members if str(letter) in current
         )
 
         if len(valid_members) < 2:
@@ -203,7 +204,7 @@ class IOGroupPruner:
         return updates
 
     @staticmethod
-    def _prune_oligomer_pair(
+    def _prune_oligomer_pair(  # noqa: C901
         monomer: str,
         product: str,
         multiplicity: int,
@@ -339,7 +340,7 @@ class IOGroupPruner:
 
             low_members = by_level.get(low, ())
 
-            for high in levels[i + 1:]:
+            for high in levels[i + 1 :]:
                 if high <= low:
                     continue
 
@@ -408,31 +409,30 @@ class IOGroupPruner:
         by_level = self._level_members(group)
 
         group_letters = tuple(
-            str(letter)
-            for members in by_level.values()
-            for letter in members
+            str(letter) for members in by_level.values() for letter in members
         )
 
         current: Dict[str, List[str]] = {
-            letter: [
-                str(candidate_id)
-                for candidate_id in working.get(letter, [])
-            ]
+            letter: [str(candidate_id) for candidate_id in working.get(letter, [])]
             for letter in group_letters
             if letter in working
         }
 
         if any(len(values) == 0 for values in current.values()):
-            return {
-                letter: values
-                for letter, values in current.items()
-            }
+            return {letter: values for letter, values in current.items()}
 
         all_updates: Dict[str, List[str]] = {}
 
         def apply_local_updates(
             updates: Mapping[str, List[str]],
         ) -> Set[str]:
+            """Perform the apply local updates operation.
+
+            :param updates: Value for ``updates``.
+            :type updates: Mapping[str, List[str]]
+            :return: Result of the operation.
+            :rtype: Set[str]
+            """
             changed: Set[str] = set()
 
             for letter, new_values in updates.items():

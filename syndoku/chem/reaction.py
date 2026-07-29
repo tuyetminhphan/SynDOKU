@@ -1,6 +1,8 @@
+"""Implementation helpers for :mod:`syndoku.chem.reaction`."""
+
 from __future__ import annotations
 from dataclasses import dataclass
-from typing import Iterable, Tuple, List, Sequence, Set, Iterator
+from typing import Dict, Iterable, Tuple, List, Sequence, Set, Iterator
 
 import numpy as np
 
@@ -339,6 +341,13 @@ class Reaction:
         """
 
         def fmt(term: ReactionTerm) -> str:
+            """Perform the fmt operation.
+
+            :param term: Value for ``term``.
+            :type term: ReactionTerm
+            :return: Result of the operation.
+            :rtype: str
+            """
             return f"{term.coeff}{term.letter}" if term.coeff != 1 else term.letter
 
         lhs = join_by.join(fmt(term) for term in self.lhs)
@@ -681,7 +690,7 @@ class ReactionNetwork:
 
             >>> rn = ReactionNetwork.from_str(["A>>B", "C>>D"])
             >>> rn.reactions_involving("A")
-            (Reaction(lhs=(ReactionTerm(coeff=1, letter='A'),), rhs=(ReactionTerm(coeff=1, letter='B'),), rxn_str='A>>B'),)
+            (Reaction(...),)
         """
         species = species.upper()
         return tuple(

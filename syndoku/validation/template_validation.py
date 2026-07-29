@@ -1,3 +1,5 @@
+"""Implementation helpers for :mod:`syndoku.validation.template_validation`."""
+
 from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
@@ -73,6 +75,9 @@ class TemplateValidation(Constraint):
     :param suppress_synkit_info: Suppress SynReactor INFO output while a
         template is executed.
     :type suppress_synkit_info: bool
+    :param serialization_errors: SynReactor raw ITS serialization failure
+        policy. The default ``"skip"`` ignores unserializable applications.
+    :type serialization_errors: str
 
     **Example**
 
@@ -95,6 +100,7 @@ class TemplateValidation(Constraint):
     implicit_temp: Optional[bool] = None
     automorphism: bool = False
     dedup_its: bool = False
+    serialization_errors: str = "skip"
     suppress_synkit_info: bool = True
     last_traces: List[PruningTrace] = field(
         default_factory=list,
@@ -125,7 +131,7 @@ class TemplateValidation(Constraint):
         repr=False,
     )
 
-    def check(
+    def check(  # noqa: C901
         self,
         reaction: Reaction,
         assignment: Mapping[str, str],
@@ -218,6 +224,9 @@ class TemplateValidation(Constraint):
             automorphism=self.automorphism,
         )
 
+        if "serialization_errors" in _SYNREACTOR_PARAMETERS:
+            base_kwargs["serialization_errors"] = self.serialization_errors
+
         if "dedup_its" in _SYNREACTOR_PARAMETERS:
             base_kwargs["dedup_its"] = self.dedup_its
         elif "deduplicate_its" in _SYNREACTOR_PARAMETERS:
@@ -287,16 +296,14 @@ class TemplateValidation(Constraint):
                     self.execution_cache[cache_key] = generated
                     self.cache_misses[0] += 1
                     logger.debug(
-                        "Template execution cache miss | reaction=%s "
-                        "generated=%d",
+                        "Template execution cache miss | reaction=%s " "generated=%d",
                         reaction.rxn_str,
                         len(generated),
                     )
                 else:
                     self.cache_hits[0] += 1
                     logger.debug(
-                        "Template execution cache hit | reaction=%s "
-                        "generated=%d",
+                        "Template execution cache hit | reaction=%s " "generated=%d",
                         reaction.rxn_str,
                         len(generated),
                     )

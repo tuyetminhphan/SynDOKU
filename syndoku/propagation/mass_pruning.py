@@ -1,6 +1,8 @@
+"""Implementation helpers for :mod:`syndoku.propagation.mass_pruning`."""
+
 from __future__ import annotations
 
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Set, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 from collections import Counter
 
 
@@ -68,8 +70,7 @@ class MassConstraintPropagator:
         """
         return (a + b - 1) // b
 
-
-    def prune(
+    def prune(  # noqa: C901
         self,
         rxn: Any,
         *,
@@ -130,6 +131,15 @@ class MassConstraintPropagator:
             side: Dict[str, int],
             exclude: str,
         ) -> Tuple[Optional[int], Optional[int]]:
+            """Perform the sum excluding operation.
+
+            :param side: Value for ``side``.
+            :type side: Dict[str, int]
+            :param exclude: Value for ``exclude``.
+            :type exclude: str
+            :return: Result of the operation.
+            :rtype: Tuple[Optional[int], Optional[int]]
+            """
             side2 = {k: v for k, v in side.items() if k != exclude}
             return range_sum_min_max(
                 side2,
@@ -152,7 +162,11 @@ class MassConstraintPropagator:
                     continue
                 diff_min = int(minR) - int(maxLx)
                 diff_max = int(maxR) - int(minLx)
-                lo = self._ceil_div(diff_min, a) if diff_min >= 0 else -((-diff_min) // a)
+                lo = (
+                    self._ceil_div(diff_min, a)
+                    if diff_min >= 0
+                    else -((-diff_min) // a)
+                )
                 hi = diff_max // a
             else:
                 b = int(rhs[X])
@@ -163,7 +177,11 @@ class MassConstraintPropagator:
                     continue
                 diff_min = int(minL) - int(maxRx)
                 diff_max = int(maxL) - int(minRx)
-                lo = self._ceil_div(diff_min, b) if diff_min >= 0 else -((-diff_min) // b)
+                lo = (
+                    self._ceil_div(diff_min, b)
+                    if diff_min >= 0
+                    else -((-diff_min) // b)
+                )
                 hi = diff_max // b
 
             entry = mass_index.get(X)

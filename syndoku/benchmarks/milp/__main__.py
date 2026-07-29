@@ -1,3 +1,5 @@
+"""Implementation helpers for :mod:`syndoku.benchmarks.milp.__main__`."""
+
 from .run_nog import main
 
 

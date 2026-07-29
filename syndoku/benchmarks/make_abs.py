@@ -1,3 +1,5 @@
+"""Implementation helpers for :mod:`syndoku.benchmarks.make_abs`."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -88,6 +90,13 @@ def get_molecule_set(side_string: str) -> List[str]:
 
 
 def process_reactions(reaction_list: List[str]) -> List[str]:
+    """Perform the process reactions operation.
+
+    :param reaction_list: Value for ``reaction_list``.
+    :type reaction_list: List[str]
+    :return: Result of the operation.
+    :rtype: List[str]
+    """
     seen = set()
     final_reactions: List[str] = []
 
@@ -204,6 +213,8 @@ def _extract_rxn_and_temp(
 
 @dataclass(frozen=True)
 class AbstractedNetwork:
+    """Store a molecule-letter abstraction and its concrete ground truth."""
+
     spool: List[str]
     reactions: List[str]
     tpool: Dict[str, str]
@@ -301,13 +312,11 @@ def abstract_reactions(
 
     # 3) Assign letters to canonical molecules.
     mol_to_letter: Dict[str, str] = {
-        mol: _excel_letters(i)
-        for i, mol in enumerate(spool)
+        mol: _excel_letters(i) for i, mol in enumerate(spool)
     }
 
     ground_truth: Dict[str, str] = {
-        letter: mol
-        for mol, letter in mol_to_letter.items()
+        letter: mol for mol, letter in mol_to_letter.items()
     }
 
     # 4) Convert each reaction into abstract-letter form.

@@ -1,3 +1,5 @@
+"""Implementation helpers for :mod:`syndoku.models.result`."""
+
 from __future__ import annotations
 from dataclasses import dataclass
 from typing import Dict, List, Mapping, Optional, Set
@@ -16,6 +18,11 @@ class SolveResult:
 
     def __post_init__(self) -> None:
         # Canonicalize each solution: sort by letter alphabetically
+        """Validate and normalize the initialized instance.
+
+        :return: Result of the operation.
+        :rtype: None
+        """
         self.solutions = [{k: sol[k] for k in sorted(sol)} for sol in self.solutions]
 
     def collapsed(self) -> Dict[str, List[str]]:

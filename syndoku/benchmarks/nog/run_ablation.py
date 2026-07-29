@@ -8,6 +8,8 @@ import sys
 from pathlib import Path
 from typing import Iterable, Sequence
 
+import pandas as pd
+
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 if __package__ in {None, ""} and str(REPOSITORY_ROOT) not in sys.path:
@@ -22,15 +24,9 @@ from syndoku.benchmarks.experiment_setting import (  # noqa: E402
 
 
 DEFAULT_DATA_DIR = (
-    REPOSITORY_ROOT
-    / "data"
-    / "nog"
-    / "mod_network_control"
-    / "original_networks"
+    REPOSITORY_ROOT / "data" / "nog" / "mod_network_control" / "original_networks"
 )
-DEFAULT_OUTPUT_CSV = (
-    REPOSITORY_ROOT / "results" / "nog_ablation" / "ablation.csv"
-)
+DEFAULT_OUTPUT_CSV = REPOSITORY_ROOT / "results" / "nog_ablation" / "ablation.csv"
 DEFAULT_SIZES = (42, 63, 84, 105)
 DEFAULT_SEEDS = tuple(range(10))
 DEFAULT_CONFIGS = tuple(DEFAULT_CONFIGURATIONS)
@@ -67,7 +63,7 @@ def run_nog_ablation(
     resume: bool = True,
     retry_failed: bool = True,
     summary_grouping: str = "network_size",
-):
+) -> pd.DataFrame:
     """Run selected ablation configurations across seeded NOG networks."""
     paths = network_paths(data_dir, sizes=sizes, seeds=seeds)
     missing = [path for path in paths if not path.is_file()]
@@ -75,9 +71,7 @@ def run_nog_ablation(
         preview = "\n".join(f"  - {path}" for path in missing[:10])
         if len(missing) > 10:
             preview += f"\n  ... and {len(missing) - 10} more"
-        raise FileNotFoundError(
-            f"Missing {len(missing)} NOG input file(s):\n{preview}"
-        )
+        raise FileNotFoundError(f"Missing {len(missing)} NOG input file(s):\n{preview}")
 
     destination = Path(output_csv).expanduser().resolve()
     return run_ablation_benchmark(
@@ -100,6 +94,11 @@ def run_nog_ablation(
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Perform the build parser operation.
+
+    :return: Result of the operation.
+    :rtype: argparse.ArgumentParser
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT_CSV)
@@ -155,6 +154,13 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    """Perform the main operation.
+
+    :param argv: Value for ``argv``.
+    :type argv: Sequence[str] | None
+    :return: Result of the operation.
+    :rtype: int
+    """
     parser = build_parser()
     options = parser.parse_args(argv)
     logging.basicConfig(

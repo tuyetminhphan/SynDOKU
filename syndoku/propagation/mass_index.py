@@ -1,3 +1,5 @@
+"""Implementation helpers for :mod:`syndoku.propagation.mass_index`."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -144,7 +146,9 @@ def build_mass_index(
     :rtype: MassIndex
     """
     return {
-        L: build_mass_index_for_letter(domains[L], candidate_mass, unknown_token=unknown_token)
+        L: build_mass_index_for_letter(
+            domains[L], candidate_mass, unknown_token=unknown_token
+        )
         for L in domains
     }
 
@@ -164,11 +168,29 @@ def mass_min_max(masses: Sequence[int]) -> Tuple[Optional[int], Optional[int]]:
 
 
 def keep_leq(entry: MassIndexEntry, ub: int) -> List[str]:
+    """Perform the keep leq operation.
+
+    :param entry: Value for ``entry``.
+    :type entry: MassIndexEntry
+    :param ub: Value for ``ub``.
+    :type ub: int
+    :return: Result of the operation.
+    :rtype: List[str]
+    """
     j = bisect_right(entry.masses, int(ub))
     return entry.ids[:j] + entry.unknown
 
 
 def keep_geq(entry: MassIndexEntry, lb: int) -> List[str]:
+    """Perform the keep geq operation.
+
+    :param entry: Value for ``entry``.
+    :type entry: MassIndexEntry
+    :param lb: Value for ``lb``.
+    :type lb: int
+    :return: Result of the operation.
+    :rtype: List[str]
+    """
     j = bisect_left(entry.masses, int(lb))
     return entry.ids[j:] + entry.unknown
 

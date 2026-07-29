@@ -1,3 +1,5 @@
+"""Implementation helpers for :mod:`syndoku.search.tuple_constraint`."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -22,6 +24,15 @@ class TupleConstraint:
         assignment: Mapping[str, str],
         domains: Mapping[str, Set[str]],
     ) -> "TupleConstraint":
+        """Perform the filtered operation.
+
+        :param assignment: Value for ``assignment``.
+        :type assignment: Mapping[str, str]
+        :param domains: Value for ``domains``.
+        :type domains: Mapping[str, Set[str]]
+        :return: Result of the operation.
+        :rtype: 'TupleConstraint'
+        """
         kept: Set[Tuple[str, ...]] = set()
 
         for tup in self.tuples:
@@ -57,9 +68,7 @@ class TupleConstraint:
 
         filtered = self.filtered(assignment, domains)
 
-        supported: Dict[str, Set[str]] = {
-            letter: set() for letter in self.letters
-        }
+        supported: Dict[str, Set[str]] = {letter: set() for letter in self.letters}
 
         for tup in filtered.tuples:
             for letter, value in zip(filtered.letters, tup):

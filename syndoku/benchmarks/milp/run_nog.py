@@ -1,10 +1,11 @@
+"""Implementation helpers for :mod:`syndoku.benchmarks.milp.run_nog`."""
+
 from __future__ import annotations
 
 import argparse
 import logging
 import math
 import random
-import sys
 import traceback
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
@@ -12,11 +13,7 @@ from typing import Any, Iterable, Mapping, Sequence
 import pandas as pd
 
 
-REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
-if __package__ in {None, ""} and str(REPOSITORY_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPOSITORY_ROOT))
-
-from syndoku.benchmarks.check_result import assess_solve_result  # noqa: E402
+from syndoku.benchmarks.check_result import assess_solve_result
 from syndoku.benchmarks.experiment_setting import (
     DEFAULT_CONFIGURATIONS,
     BenchmarkTimeoutError,
@@ -25,23 +22,20 @@ from syndoku.benchmarks.experiment_setting import (
     clear_benchmark_caches,
     infer_network_size,
     load_problem_and_ground_truth,
-)  # noqa: E402
-from syndoku.validation.atom_balance import AtomBalance  # noqa: E402
-from syndoku.validation import TemplateValidation  # noqa: E402
-from syndoku.solvers.milp import MILPSolver  # noqa: E402
-from syndoku.symmetry.base import Orbit  # noqa: E402
+)
+from syndoku.validation.atom_balance import AtomBalance
+from syndoku.validation import TemplateValidation
+from syndoku.solvers.milp import MILPSolver
+from syndoku.symmetry.base import Orbit
+
+
+REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 
 
 DEFAULT_DATA_DIR = (
-    REPOSITORY_ROOT
-    / "data"
-    / "nog"
-    / "mod_network_control"
-    / "original_networks"
+    REPOSITORY_ROOT / "data" / "nog" / "mod_network_control" / "original_networks"
 )
-DEFAULT_OUTPUT_CSV = (
-    REPOSITORY_ROOT / "results" / "nog_ablation" / "milp_baseline.csv"
-)
+DEFAULT_OUTPUT_CSV = REPOSITORY_ROOT / "results" / "nog_ablation" / "milp_baseline.csv"
 DEFAULT_SIZES = (42, 63, 84, 105)
 DEFAULT_SEEDS = tuple(range(10))
 DEFAULT_TIMEOUT_SEC = 30 * 60
@@ -114,10 +108,22 @@ def network_paths(
 
 
 def _empty_row() -> dict[str, Any]:
+    """Perform the internal empty row operation.
+
+    :return: Result of the operation.
+    :rtype: dict[str, Any]
+    """
     return {column: "" for column in RESULT_COLUMNS}
 
 
 def _load_run_rows(output_csv: Path) -> pd.DataFrame:
+    """Perform the internal load run rows operation.
+
+    :param output_csv: Value for ``output_csv``.
+    :type output_csv: Path
+    :return: Result of the operation.
+    :rtype: pd.DataFrame
+    """
     if not output_csv.exists():
         return pd.DataFrame(columns=RESULT_COLUMNS)
 
@@ -139,6 +145,21 @@ def _completed(
     run: int,
     solve_mode: str,
 ) -> bool:
+    """Perform the internal completed operation.
+
+    :param rows: Value for ``rows``.
+    :type rows: pd.DataFrame
+    :param network: Value for ``network``.
+    :type network: str
+    :param config: Value for ``config``.
+    :type config: str
+    :param run: Value for ``run``.
+    :type run: int
+    :param solve_mode: Value for ``solve_mode``.
+    :type solve_mode: str
+    :return: Result of the operation.
+    :rtype: bool
+    """
     if rows.empty:
         return False
     matched = rows.loc[
@@ -151,6 +172,15 @@ def _completed(
 
 
 def _replace_run(rows: pd.DataFrame, row: Mapping[str, Any]) -> pd.DataFrame:
+    """Perform the internal replace run operation.
+
+    :param rows: Value for ``rows``.
+    :type rows: pd.DataFrame
+    :param row: Value for ``row``.
+    :type row: Mapping[str, Any]
+    :return: Result of the operation.
+    :rtype: pd.DataFrame
+    """
     if rows.empty:
         return pd.DataFrame([row], columns=RESULT_COLUMNS)
     if not rows.empty:
@@ -169,6 +199,15 @@ def _summary_rows(
     *,
     grouping: str = "network_size",
 ) -> pd.DataFrame:
+    """Perform the internal summary rows operation.
+
+    :param run_rows: Value for ``run_rows``.
+    :type run_rows: pd.DataFrame
+    :param grouping: Value for ``grouping``.
+    :type grouping: str
+    :return: Result of the operation.
+    :rtype: pd.DataFrame
+    """
     successful = run_rows.loc[
         run_rows["Status"].astype(str).str.lower().eq("ok")
     ].copy()
@@ -246,15 +285,28 @@ def _checkpoint(
     *,
     summary_grouping: str,
 ) -> None:
+    """Perform the internal checkpoint operation.
+
+    :param run_rows: Value for ``run_rows``.
+    :type run_rows: pd.DataFrame
+    :param output_csv: Value for ``output_csv``.
+    :type output_csv: Path
+    :param summary_grouping: Value for ``summary_grouping``.
+    :type summary_grouping: str
+    :return: Result of the operation.
+    :rtype: None
+    """
     summary = _summary_rows(run_rows, grouping=summary_grouping)
     combined = pd.concat([run_rows, summary], ignore_index=True)
     combined["_size"] = pd.to_numeric(
         combined["Network size"],
         errors="coerce",
     ).fillna(math.inf)
-    combined["_row"] = combined["Row type"].map(
-        {"run": 0, "mean": 1, "std": 2, "median": 3, "iqr": 4}
-    ).fillna(99)
+    combined["_row"] = (
+        combined["Row type"]
+        .map({"run": 0, "mean": 1, "std": 2, "median": 3, "iqr": 4})
+        .fillna(99)
+    )
     combined = combined.sort_values(
         ["_size", "_row", "Network", "Run"],
         kind="stable",
@@ -267,6 +319,13 @@ def _checkpoint(
 
 
 def _reference_flags(config_name: str) -> dict[str, bool]:
+    """Perform the internal reference flags operation.
+
+    :param config_name: Value for ``config_name``.
+    :type config_name: str
+    :return: Result of the operation.
+    :rtype: dict[str, bool]
+    """
     try:
         config = DEFAULT_CONFIGURATIONS[config_name]
     except KeyError as exception:
@@ -284,6 +343,13 @@ def _reference_flags(config_name: str) -> dict[str, bool]:
 
 
 def _solve_mode(options: argparse.Namespace) -> str:
+    """Perform the internal solve mode operation.
+
+    :param options: Value for ``options``.
+    :type options: argparse.Namespace
+    :return: Result of the operation.
+    :rtype: str
+    """
     if options.first_solution:
         return "first"
     if options.max_solutions is not None:
@@ -296,6 +362,15 @@ def _make_solver(
     *,
     config_name: str,
 ) -> MILPSolver:
+    """Perform the internal make solver operation.
+
+    :param options: Value for ``options``.
+    :type options: argparse.Namespace
+    :param config_name: Value for ``config_name``.
+    :type config_name: str
+    :return: Result of the operation.
+    :rtype: MILPSolver
+    """
     flags = _reference_flags(config_name)
 
     return MILPSolver(
@@ -323,6 +398,19 @@ def _run_once(
     config_name: str,
     options: argparse.Namespace,
 ) -> dict[str, Any]:
+    """Perform the internal run once operation.
+
+    :param path: Value for ``path``.
+    :type path: Path
+    :param repetition: Value for ``repetition``.
+    :type repetition: int
+    :param config_name: Value for ``config_name``.
+    :type config_name: str
+    :param options: Value for ``options``.
+    :type options: argparse.Namespace
+    :return: Result of the operation.
+    :rtype: dict[str, Any]
+    """
     problem, ground_truth = load_problem_and_ground_truth(path)
     solver = _make_solver(options, config_name=config_name)
     flags = _reference_flags(config_name)
@@ -347,14 +435,11 @@ def _run_once(
         raise RuntimeError(error)
 
     result.info["orbits"] = tuple(
-        Orbit.from_any(orbit)
-        for orbit in problem.symmetry_orbits
+        Orbit.from_any(orbit) for orbit in problem.symmetry_orbits
     )
     assessment = assess_solve_result(ground_truth, result)
     correct = len(assessment.get("correct_solution_indices", []) or [])
-    trace_summary = aggregate_traces(
-        list(getattr(solver, "last_traces", []) or [])
-    )
+    trace_summary = aggregate_traces(list(getattr(solver, "last_traces", []) or []))
 
     row = _empty_row()
     row.update(
@@ -376,9 +461,7 @@ def _run_once(
             "Sol.": len(result.solutions),
             "Correct sol.": correct,
             "Dom. red.": (
-                trace_summary["domain_reductions"]
-                if collect_traces
-                else math.nan
+                trace_summary["domain_reductions"] if collect_traces else math.nan
             ),
             "Status": "ok",
             "Solve mode": _solve_mode(options),
@@ -435,8 +518,10 @@ def run_paths_benchmark(
 
     output_csv = Path(options.output).expanduser().resolve()
     summary_grouping = getattr(options, "summary_grouping", "network_size")
-    run_rows = _load_run_rows(output_csv) if options.resume else pd.DataFrame(
-        columns=RESULT_COLUMNS
+    run_rows = (
+        _load_run_rows(output_csv)
+        if options.resume
+        else pd.DataFrame(columns=RESULT_COLUMNS)
     )
     solve_mode = _solve_mode(options)
     for config_name in options.reference_configs:
@@ -537,6 +622,11 @@ def run_benchmark(options: argparse.Namespace) -> pd.DataFrame:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Perform the build parser operation.
+
+    :return: Result of the operation.
+    :rtype: argparse.ArgumentParser
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT_CSV)
@@ -586,6 +676,13 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    """Perform the main operation.
+
+    :param argv: Value for ``argv``.
+    :type argv: Sequence[str] | None
+    :return: Result of the operation.
+    :rtype: int
+    """
     parser = build_parser()
     options = parser.parse_args(argv)
     logging.basicConfig(

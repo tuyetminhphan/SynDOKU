@@ -1,3 +1,5 @@
+"""Tests for :mod:`syndoku.solvers.exhaustive`."""
+
 import unittest
 from syndoku.solvers.exhaustive import ExhaustiveSolver
 from syndoku.validation.atom_balance import AtomBalance

@@ -1,7 +1,9 @@
+"""Implementation helpers for :mod:`syndoku.symmetry.symmetry_breaking`."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Callable, Dict, Iterable, List, Mapping, Optional, Set, Tuple
+from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from .base import Assignment, Candidate, Domains, Letter, Orbit, _default_value_key
 from .orbits import OrbitBucketModel
@@ -171,10 +173,7 @@ class SymmetryBreaking:
         :return: Snapshot mapping.
         :rtype: Dict[str, List[Candidate]]
         """
-        return {
-            str(letter): list(domains.get(letter, []))
-            for letter in letters
-        }
+        return {str(letter): list(domains.get(letter, [])) for letter in letters}
 
     @staticmethod
     def _assignment_to_str_dict(assigned: Assignment) -> Dict[str, str]:
@@ -319,7 +318,7 @@ class SymmetryBreaking:
         """
         return self._orbit_order_violation(assigned) is None
 
-    def forward_prune_orbit_order(
+    def forward_prune_orbit_order(  # noqa: C901
         self,
         domains: Domains,
         assigned: Assignment,
@@ -379,11 +378,7 @@ class SymmetryBreaking:
         )
 
         for orb in orbits:
-            before = (
-                self._snapshot(domains, orb.letters)
-                if trace_enabled
-                else {}
-            )
+            before = self._snapshot(domains, orb.letters) if trace_enabled else {}
 
             # left-to-right lower bounds
             last_lower = None
@@ -445,9 +440,9 @@ class SymmetryBreaking:
                         before=before,
                         after=after,
                         depth=depth,
-                        focus_letter=str(focus_letter)
-                        if focus_letter is not None
-                        else None,
+                        focus_letter=(
+                            str(focus_letter) if focus_letter is not None else None
+                        ),
                         orbit=self._orbit_to_tuple(orb),
                         result=True,
                         reason="orbit-order bounds removed infeasible candidates",
@@ -523,9 +518,9 @@ class SymmetryBreaking:
                         result=False,
                         reason="SBDS learned no-good violated",
                         rule="SBDS",
-                        focus_letter=str(focus_letter)
-                        if focus_letter is not None
-                        else None,
+                        focus_letter=(
+                            str(focus_letter) if focus_letter is not None else None
+                        ),
                         meta={
                             "nogood_count": len(self.sbds.nogoods),
                             "bucket_key": self._safe_bucket_key(assigned),
@@ -556,9 +551,9 @@ class SymmetryBreaking:
                             f"value_key({left}) < value_key({right})"
                         ),
                         rule="LEX_LEADER",
-                        focus_letter=str(focus_letter)
-                        if focus_letter is not None
-                        else None,
+                        focus_letter=(
+                            str(focus_letter) if focus_letter is not None else None
+                        ),
                         orbit=self._orbit_to_tuple(orb),
                     )
                 )
@@ -587,9 +582,9 @@ class SymmetryBreaking:
                         result=False,
                         reason="SBDD canonical state was already explored",
                         rule="SBDD",
-                        focus_letter=str(focus_letter)
-                        if focus_letter is not None
-                        else None,
+                        focus_letter=(
+                            str(focus_letter) if focus_letter is not None else None
+                        ),
                         meta={
                             "visited_count": len(self.sbdd.visited),
                             "canonical_key": self._safe_canonical_key(assigned),
@@ -648,9 +643,9 @@ class SymmetryBreaking:
                     result=True,
                     reason=f"SBDS learned {learned} symmetric no-good(s)",
                     rule="SBDS",
-                    focus_letter=str(focus_letter)
-                    if focus_letter is not None
-                    else None,
+                    focus_letter=(
+                        str(focus_letter) if focus_letter is not None else None
+                    ),
                     meta={
                         "nogoods_before": before_count,
                         "nogoods_after": after_count,
@@ -710,9 +705,9 @@ class SymmetryBreaking:
                     result=True,
                     reason="SBDD marked canonical state as fully explored",
                     rule="SBDD",
-                    focus_letter=str(focus_letter)
-                    if focus_letter is not None
-                    else None,
+                    focus_letter=(
+                        str(focus_letter) if focus_letter is not None else None
+                    ),
                     meta={
                         "visited_before": before_count,
                         "visited_after": after_count,

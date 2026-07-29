@@ -33,6 +33,31 @@ class PartialSolver(BacktrackSolver):
         rule_backend: Optional[ReactionBackend] = None,
         **backtrack_options,
     ) -> None:
+        """Initialize the instance.
+
+        :param atom: Value for ``atom``.
+        :type atom: Optional[Constraint]
+        :param temp: Value for ``temp``.
+        :type temp: Optional[Constraint]
+        :param unknown_token: Value for ``unknown_token``.
+        :type unknown_token: Optional[str]
+        :param allow_generated: Value for ``allow_generated``.
+        :type allow_generated: bool
+        :param allow_rule_gaps: Value for ``allow_rule_gaps``.
+        :type allow_rule_gaps: bool
+        :param stop_when_frontier_exhausted: Value for ``stop_when_frontier_exhausted``.
+        :type stop_when_frontier_exhausted: bool
+        :param invert_template: Value for ``invert_template``.
+        :type invert_template: bool
+        :param map_backwards: Value for ``map_backwards``.
+        :type map_backwards: bool
+        :param rule_backend: Value for ``rule_backend``.
+        :type rule_backend: Optional[ReactionBackend]
+        :param backtrack_options: Additional keyword values.
+        :type backtrack_options: Any
+        :return: Result of the operation.
+        :rtype: None
+        """
         super().__init__(
             atom=atom,
             temp=temp,
@@ -53,6 +78,17 @@ class PartialSolver(BacktrackSolver):
         stop_at_first: bool = False,
         traces: bool = False,
     ) -> SolveResult:
+        """Perform the solve operation.
+
+        :param problem: Value for ``problem``.
+        :type problem: Problem
+        :param stop_at_first: Value for ``stop_at_first``.
+        :type stop_at_first: bool
+        :param traces: Value for ``traces``.
+        :type traces: bool
+        :return: Result of the operation.
+        :rtype: SolveResult
+        """
         result = super().solve(
             problem,
             stop_at_first=stop_at_first,

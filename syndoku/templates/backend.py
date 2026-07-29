@@ -1,3 +1,5 @@
+"""Implementation helpers for :mod:`syndoku.templates.backend`."""
+
 from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections import Counter
@@ -56,6 +58,13 @@ class CompositeReactionBackend(ReactionBackend):
     """
 
     def __init__(self, backends: Sequence[ReactionBackend]) -> None:
+        """Initialize the instance.
+
+        :param backends: Value for ``backends``.
+        :type backends: Sequence[ReactionBackend]
+        :return: Result of the operation.
+        :rtype: None
+        """
         self.backends = tuple(backends)
         if not self.backends:
             raise ValueError("CompositeReactionBackend requires at least one backend")
@@ -106,6 +115,9 @@ class SynReactorBackend:
     :param suppress_info: Whether to suppress SynReactor INFO logs during
         execution.
     :type suppress_info: bool
+    :param serialization_errors: SynReactor policy for raw ITS serialization
+        failures. ``"skip"`` ignores applications that cannot be serialized.
+    :type serialization_errors: str
     """
 
     _DIRECTION_ALIASES = {
@@ -126,12 +138,31 @@ class SynReactorBackend:
         strategy: str = "bt",
         strict: bool = True,
         suppress_info: bool = True,
+        serialization_errors: str = "skip",
     ) -> None:
+        """Initialize the instance.
+
+        :param explicit_h: Value for ``explicit_h``.
+        :type explicit_h: bool
+        :param implicit_temp: Value for ``implicit_temp``.
+        :type implicit_temp: bool
+        :param strategy: Value for ``strategy``.
+        :type strategy: str
+        :param strict: Value for ``strict``.
+        :type strict: bool
+        :param suppress_info: Value for ``suppress_info``.
+        :type suppress_info: bool
+        :param serialization_errors: Raw ITS serialization failure policy.
+        :type serialization_errors: str
+        :return: Result of the operation.
+        :rtype: None
+        """
         self.explicit_h = explicit_h
         self.implicit_temp = implicit_temp
         self.strategy = strategy
         self.strict = strict
         self.suppress_info = suppress_info
+        self.serialization_errors = serialization_errors
 
     def apply(
         self,
@@ -154,7 +185,14 @@ class SynReactorBackend:
         """
         direction = self._normalize_direction(direction)
         rule_smirks = extract_rule_smirks(rule)
-        input_tuple = tuple(canonicalize_many(values=reactants, remove_hs=True, clear_atom_maps=True, strict=self.strict))
+        input_tuple = tuple(
+            canonicalize_many(
+                values=reactants,
+                remove_hs=True,
+                clear_atom_maps=True,
+                strict=self.strict,
+            )
+        )
         substrate = ".".join(input_tuple)
         invert = direction == "reverse"
 
@@ -169,6 +207,7 @@ class SynReactorBackend:
                     explicit_h=self.explicit_h,
                     implicit_temp=self.implicit_temp,
                     strategy=self.strategy,
+                    serialization_errors=self.serialization_errors,
                 )
                 # SynReactor performs matching lazily when ``smarts_list`` is
                 # accessed, which is also where its noisy
@@ -184,6 +223,7 @@ class SynReactorBackend:
                 explicit_h=self.explicit_h,
                 implicit_temp=self.implicit_temp,
                 strategy=self.strategy,
+                serialization_errors=self.serialization_errors,
             )
             raw = getattr(reactor, "smarts_list")
         return self._normalize_output(
@@ -213,7 +253,6 @@ class SynReactorBackend:
                 "'backward', or 'inverse'"
             ) from exc
 
-
     def _canonicalize_molecule(self, value: Any) -> str:
         """Clean and canonicalize one molecule string."""
         return canonicalize_smiles(
@@ -224,29 +263,26 @@ class SynReactorBackend:
         )
 
     def _side_to_tuple(self, side: str) -> Optional[Tuple[str, ...]]:
-            """
-            Convert one reaction side into a tuple of canonical molecules.
+        """
+        Convert one reaction side into a tuple of canonical molecules.
 
-            :param side: Dot-separated reaction side.
-            :type side: str
-            :return: Molecule tuple, or ``None`` if canonicalization fails.
-            :rtype: Optional[Tuple[str, ...]]
-            """
-            # Pre-process to extract and clean individual valid chemical strings
-            parts = [part.strip() for part in str(side).split(".") if part.strip()]
+        :param side: Dot-separated reaction side.
+        :type side: str
+        :return: Molecule tuple, or ``None`` if canonicalization fails.
+        :rtype: Optional[Tuple[str, ...]]
+        """
+        # Pre-process to extract and clean individual valid chemical strings
+        parts = [part.strip() for part in str(side).split(".") if part.strip()]
 
-            if not parts:
-                return None
+        if not parts:
+            return None
 
-            try:
-                return canonicalize_many(
-                    parts,
-                    remove_hs=True,
-                    clear_atom_maps=True,
-                    strict=self.strict
-                )
-            except Exception:
-                return None
+        try:
+            return canonicalize_many(
+                parts, remove_hs=True, clear_atom_maps=True, strict=self.strict
+            )
+        except Exception:
+            return None
 
     @staticmethod
     def _same_multiset(a: Sequence[str], b: Sequence[str]) -> bool:
@@ -381,7 +417,7 @@ class SynReactorBackend:
             if lhs_tuple:
                 out.add(lhs_tuple)
 
-    def _normalize_output(
+    def _normalize_output(  # noqa: C901
         self,
         raw: Any,
         *,
@@ -411,6 +447,13 @@ class SynReactorBackend:
         out: Set[Tuple[str, ...]] = set()
 
         def visit(obj: Any) -> None:
+            """Perform the visit operation.
+
+            :param obj: Value for ``obj``.
+            :type obj: Any
+            :return: Result of the operation.
+            :rtype: None
+            """
             if obj is None:
                 return
 

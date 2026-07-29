@@ -1,3 +1,5 @@
+"""Tests for :mod:`syndoku.solvers.milp`."""
+
 import importlib.util
 import unittest
 
@@ -49,10 +51,9 @@ class TestMILPSolver(unittest.TestCase):
             sbdd=False,
         ).solve(self.problem)
 
-        canonical = lambda result: {
-            tuple(sorted(solution.items()))
-            for solution in result.solutions
-        }
+        def canonical(result):
+            return {tuple(sorted(solution.items())) for solution in result.solutions}
+
         self.assertEqual(canonical(actual), canonical(expected))
 
     def test_singleton_domains_bypass_external_solver(self):

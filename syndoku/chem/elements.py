@@ -1,3 +1,5 @@
+"""Implementation helpers for :mod:`syndoku.chem.elements`."""
+
 # Halogen elements
 HALOGENS = {"F", "Cl", "Br", "I"}
 

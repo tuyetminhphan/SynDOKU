@@ -1,10 +1,16 @@
+"""Implementation helpers for :mod:`syndoku.benchmarks.kegg.run_m00001`."""
+
 from __future__ import annotations
 
 import argparse
 import logging
 import sys
+import warnings
 from pathlib import Path
 from typing import Sequence
+
+import pandas as pd
+from synkit.Synthesis.Reactor import RawITSApplicationSerializationWarning
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
@@ -22,22 +28,12 @@ from syndoku.benchmarks.milp.run_nog import (  # noqa: E402
 )
 
 
-DEFAULT_INPUT = (
-    REPOSITORY_ROOT
-    / "data"
-    / "kegg_M00001"
-    / "M00001_abs_rc.json"
-)
-DEFAULT_OUTPUT = (
-    REPOSITORY_ROOT
-    / "results"
-    / "kegg"
-    / "M00001_backtrack.csv"
-)
+DEFAULT_INPUT = REPOSITORY_ROOT / "data" / "kegg_M00001" / "M00001_abs_rc.json"
+DEFAULT_OUTPUT = REPOSITORY_ROOT / "results" / "kegg" / "M00001_backtrack.csv"
 M00001_BASE_SOLVER_KWARGS = {
     **DEFAULT_BASE_SOLVER_KWARGS,
-    "explicit_h": None,
-    "implicit_temp": None,
+    "explicit_h": False,
+    "implicit_temp": False,
 }
 
 
@@ -54,8 +50,19 @@ def run_m00001_backtrack(
     random_seed: int = 42,
     resume: bool = True,
     retry_failed: bool = True,
-):
-    """Run matched BacktrackSolver configurations on M00001."""
+) -> pd.DataFrame:
+    """Run matched BacktrackSolver configurations on M00001.
+
+    All Python logging is disabled for this dedicated benchmark runner. Normal
+    benchmark progress printed to standard output and result CSV writing remain
+    enabled.
+    """
+    logging.disable(logging.CRITICAL)
+    warnings.filterwarnings(
+        "ignore",
+        category=RawITSApplicationSerializationWarning,
+    )
+
     source = Path(input_json).expanduser().resolve()
     if not source.is_file():
         raise FileNotFoundError(f"KEGG M00001 dataset does not exist: {source}")
@@ -81,6 +88,11 @@ def run_m00001_backtrack(
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Perform the build parser operation.
+
+    :return: Result of the operation.
+    :rtype: argparse.ArgumentParser
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, default=DEFAULT_INPUT)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
@@ -118,24 +130,19 @@ def build_parser() -> argparse.ArgumentParser:
         action=argparse.BooleanOptionalAction,
         default=True,
     )
-    parser.add_argument(
-        "--log-level",
-        choices=("DEBUG", "INFO", "WARNING", "ERROR"),
-        default="INFO",
-        help="Application log verbosity.",
-    )
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    """Perform the main operation.
+
+    :param argv: Value for ``argv``.
+    :type argv: Sequence[str] | None
+    :return: Result of the operation.
+    :rtype: int
+    """
     parser = build_parser()
     options = parser.parse_args(argv)
-    logging.basicConfig(
-        level=getattr(logging, options.log_level),
-        format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
-        datefmt="%Y-%m-%d %H:%M:%S",
-        force=True,
-    )
     if options.repeats <= 0:
         parser.error("--repeats must be positive")
     if options.timeout is not None and options.timeout <= 0:

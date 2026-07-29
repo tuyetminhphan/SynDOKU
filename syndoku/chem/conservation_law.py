@@ -1,15 +1,17 @@
+"""Implementation helpers for :mod:`syndoku.chem.conservation_law`."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from fractions import Fraction
 from functools import reduce
 from math import gcd
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 try:
     import sympy as sp
 except Exception:
-    sp = None  
+    sp = None
 
 
 @dataclass(frozen=True)
@@ -67,11 +69,7 @@ class IOGroup:
         :return: All letters contained in the group.
         :rtype: Tuple[str, ...]
         """
-        return tuple(
-            letter
-            for _, letters in self.levels
-            for letter in letters
-        )
+        return tuple(letter for _, letters in self.levels for letter in letters)
 
     @property
     def is_pure_isomer_group(self) -> bool:
@@ -154,14 +152,8 @@ class ConservationLaw:
         """
         return {
             "species": list(self.species),
-            "basis": [
-                [str(x) for x in row]
-                for row in self.basis
-            ],
-            "io_groups": [
-                group.to_dict()
-                for group in self.io_groups
-            ],
+            "basis": [[str(x) for x in row] for row in self.basis],
+            "io_groups": [group.to_dict() for group in self.io_groups],
         }
 
 
@@ -261,9 +253,13 @@ class ConservationLawFinder:
 
         den_lcm = 1
         for value in vals:
-            den_lcm = den_lcm * value.denominator // gcd(
-                den_lcm,
-                value.denominator,
+            den_lcm = (
+                den_lcm
+                * value.denominator
+                // gcd(
+                    den_lcm,
+                    value.denominator,
+                )
             )
 
         ints = [int(value * den_lcm) for value in vals]
@@ -309,9 +305,13 @@ class ConservationLawFinder:
 
         den_lcm = 1
         for value in coord:
-            den_lcm = den_lcm * value.denominator // gcd(
-                den_lcm,
-                value.denominator,
+            den_lcm = (
+                den_lcm
+                * value.denominator
+                // gcd(
+                    den_lcm,
+                    value.denominator,
+                )
             )
 
         ints = [int(value * den_lcm) for value in coord]
@@ -357,10 +357,7 @@ class ConservationLawFinder:
 
         raw_basis = sp.Matrix(S).T.nullspace()
 
-        basis = tuple(
-            cls._normalize_vector(vec)
-            for vec in raw_basis
-        )
+        basis = tuple(cls._normalize_vector(vec) for vec in raw_basis)
 
         return tuple(sorted(basis))
 
@@ -430,8 +427,7 @@ class ConservationLawFinder:
             )
 
         coords: Dict[str, Tuple[Fraction, ...]] = {
-            letter: tuple(row[i] for row in basis)
-            for i, letter in enumerate(species)
+            letter: tuple(row[i] for row in basis) for i, letter in enumerate(species)
         }
 
         grouped: Dict[Tuple[Fraction, ...], List[Tuple[str, Fraction]]] = {}
@@ -455,15 +451,16 @@ class ConservationLawFinder:
             # ``max_level``.
             scale_den_lcm = 1
             for _, scale in scaled_members:
-                scale_den_lcm = scale_den_lcm * scale.denominator // gcd(
-                    scale_den_lcm,
-                    scale.denominator,
+                scale_den_lcm = (
+                    scale_den_lcm
+                    * scale.denominator
+                    // gcd(
+                        scale_den_lcm,
+                        scale.denominator,
+                    )
                 )
 
-            integer_scales = [
-                int(scale * scale_den_lcm)
-                for _, scale in scaled_members
-            ]
+            integer_scales = [int(scale * scale_den_lcm) for _, scale in scaled_members]
             scale_gcd = reduce(gcd, integer_scales, 0) or 1
 
             by_level: Dict[int, List[str]] = {}

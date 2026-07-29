@@ -1,3 +1,5 @@
+"""Implementation helpers for :mod:`syndoku.search.letter_selector`."""
+
 from __future__ import annotations
 
 import logging
@@ -208,10 +210,7 @@ class LetterSelector:
                 if len(overlap) < 2:
                     continue
 
-                levels = {
-                    int(level_map[letter])
-                    for letter in overlap
-                }
+                levels = {int(level_map[letter]) for letter in overlap}
 
                 # Same level means isomer-like.
                 # Different levels means oligomer-like / formula-scale-like.
@@ -271,9 +270,7 @@ class LetterSelector:
                 rhs_became_complete = rhs_before > 0 and rhs_after == 0
 
                 # Avoid over-counting if the whole reaction is complete.
-                if remaining_after > 0 and (
-                    lhs_became_complete or rhs_became_complete
-                ):
+                if remaining_after > 0 and (lhs_became_complete or rhs_became_complete):
                     gain_side += 1
 
         return 3 * gain_full + gain_near + 2 * gain_side

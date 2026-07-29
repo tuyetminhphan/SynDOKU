@@ -1,5 +1,7 @@
+"""Implementation helpers for :mod:`syndoku.chem.pool`."""
+
 from __future__ import annotations
-from typing import Mapping, Optional, Union, Iterable, Tuple, Dict
+from typing import Mapping, Optional, Union, Iterable, Tuple
 from .formula import HillFormula, parse_hill
 from .utils import canonicalize_smiles
 
@@ -17,6 +19,13 @@ class FormulaPool(dict):
     """
 
     def __init__(self, mapping: Optional[Mapping[str, HillFormula]] = None) -> None:
+        """Initialize the instance.
+
+        :param mapping: Value for ``mapping``.
+        :type mapping: Optional[Mapping[str, HillFormula]]
+        :return: Result of the operation.
+        :rtype: None
+        """
         super().__init__()
         if mapping:
             for k, v in mapping.items():
@@ -56,16 +65,24 @@ class FormulaPool(dict):
         .. code-block:: python
 
             >>> FormulaPool.parse(["C2H2", "C2H4", "H2"])
-            FormulaPool({'C2H2'=HillFormula(...), 'C2H4'=HillFormula(...), 'H2'=HillFormula(...)})
+            FormulaPool({
+                'C2H2'=HillFormula(...),
+                'C2H4'=HillFormula(...),
+                'H2'=HillFormula(...),
+            })
 
-            >>> FormulaPool.parse({"C2H2": "C2H2", "B": HillFormula(elements={'H': 2}, charge=None)})
+            >>> FormulaPool.parse({
+            ...     "C2H2": "C2H2",
+            ...     "B": HillFormula(elements={'H': 2}, charge=None),
+            ... })
             FormulaPool({C2H2=HillFormula(...), B=HillFormula(...)})
 
             >>> FormulaPool.parse([("A", "C6H6"), ("B", HillFormula(...))])
             FormulaPool({A=HillFormula(...), B=HillFormula(...)})
 
         :param items: Mapping/iterable to create the pool from.
-        :type items: Union[Mapping[str, Union[str, HillFormula]], Iterable[Union[str, Tuple[str, Union[str, HillFormula]]]]]
+        :type items: Union[Mapping[str, Union[str, HillFormula]],
+            Iterable[Union[str, Tuple[str, Union[str, HillFormula]]]]]
         :return: New FormulaPool instance.
         :rtype: FormulaPool
         """
@@ -138,6 +155,13 @@ class StructurePool(dict):
         self,
         mapping: Optional[Mapping[str, str]] = None,
     ) -> None:
+        """Initialize the instance.
+
+        :param mapping: Value for ``mapping``.
+        :type mapping: Optional[Mapping[str, str]]
+        :return: Result of the operation.
+        :rtype: None
+        """
         super().__init__()
         if mapping:
             for k, v in mapping.items():

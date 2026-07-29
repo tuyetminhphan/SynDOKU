@@ -1,3 +1,5 @@
+"""Implementation helpers for :mod:`syndoku.chem.utils`."""
+
 from __future__ import annotations
 
 from typing import Dict, Mapping, Optional, Any, List, Tuple, Iterable
@@ -528,10 +530,7 @@ def canonicalize_many(
     """
     return tuple(
         canonicalize_smiles(
-            value,
-            remove_hs=remove_hs,
-            clear_atom_maps=clear_atom_maps,
-            strict=strict
+            value, remove_hs=remove_hs, clear_atom_maps=clear_atom_maps, strict=strict
         )
         for value in values
     )
@@ -556,7 +555,6 @@ def exact_mass(smiles: str) -> float:
         18.011
     """
     return float(Descriptors.ExactMolWt(mol_from_smiles(smiles)))
-
 
 
 @lru_cache(maxsize=200_000)
@@ -782,11 +780,11 @@ def extract_rule_smirks(rule: Any) -> str:
 
 
 def side_to_tuple(
-    side: str, 
+    side: str,
     remove_hs: bool = True,
     clear_atom_maps: bool = True,
     strict: bool = False,
-    ) -> Optional[Tuple[str, ...]]:
+) -> Optional[Tuple[str, ...]]:
     """
     Convert one reaction side into a tuple of canonical molecules.
 
@@ -803,21 +801,18 @@ def side_to_tuple(
 
     try:
         return canonicalize_many(
-            parts,
-            remove_hs=remove_hs,
-            clear_atom_maps=clear_atom_maps,
-            strict=strict
+            parts, remove_hs=remove_hs, clear_atom_maps=clear_atom_maps, strict=strict
         )
     except Exception:
         return None
 
 
 def side_counter(
-    side: str, 
+    side: str,
     remove_hs: bool = True,
     clear_atom_maps: bool = True,
     strict: bool = False,
-    ) -> Counter:
+) -> Counter:
     """
     Convert one side of a reaction SMILES into a canonical molecule multiset.
 
@@ -827,10 +822,7 @@ def side_counter(
     :rtype: Counter
     """
     side_tuple = side_to_tuple(
-            side,
-            remove_hs=remove_hs,
-            clear_atom_maps=clear_atom_maps,
-            strict=strict
+        side, remove_hs=remove_hs, clear_atom_maps=clear_atom_maps, strict=strict
     )
     return Counter(side_tuple)
 

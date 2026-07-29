@@ -13,10 +13,7 @@ class TestLetterSelector(unittest.TestCase):
             detect_symmetry=False,
         )
         self.domain = Domain(
-            {
-                letter: ("C", "CC", "CCC")
-                for letter in self.problem.letters
-            }
+            {letter: ("C", "CC", "CCC") for letter in self.problem.letters}
         )
         self.selector = LetterSelector(
             self.problem,

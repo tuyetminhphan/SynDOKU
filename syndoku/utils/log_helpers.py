@@ -1,9 +1,12 @@
+"""Implementation helpers for :mod:`syndoku.utils.log_helpers`."""
+
 from __future__ import annotations
 
 import os
 import logging
 import json
 from typing import Any, Dict, List, Mapping, Sequence, Optional
+
 
 def setup_logging(log_level: str = "INFO", log_filename: str = None) -> logging.Logger:
     """
@@ -33,7 +36,9 @@ def setup_logging(log_level: str = "INFO", log_filename: str = None) -> logging.
         raise ValueError(f"Invalid log level: {log_level}")
 
     logger = logging.getLogger()
-    logger.handlers.clear()  # Efficiently remove all existing handlers
+    for handler in logger.handlers[:]:
+        logger.removeHandler(handler)
+        handler.close()
 
     if log_filename:
         # Ensure target directory exists before configuring file handler
@@ -72,8 +77,7 @@ def domains_summary(domains: Dict[str, List[str]]) -> str:
     :rtype: str
     """
     return ", ".join(
-        f"{letter}:{len(values)}"
-        for letter, values in sorted(domains.items())
+        f"{letter}:{len(values)}" for letter, values in sorted(domains.items())
     )
 
 
@@ -170,6 +174,7 @@ def log_finish_solver(
             elapsed,
             explored,
         )
+
 
 def trace_repr(trace: Any) -> str:
     """

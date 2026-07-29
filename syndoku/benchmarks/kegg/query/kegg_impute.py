@@ -1,3 +1,5 @@
+"""Implementation helpers for :mod:`syndoku.benchmarks.kegg.query.kegg_impute`."""
+
 from __future__ import annotations
 
 import copy
@@ -60,6 +62,11 @@ class KEGGImputer:
     extractor: Optional[KEGGExtractor] = None
 
     def __post_init__(self) -> None:
+        """Validate and normalize the initialized instance.
+
+        :return: Result of the operation.
+        :rtype: None
+        """
         if self.extractor is None:
             self.extractor = KEGGExtractor()
 
@@ -456,7 +463,9 @@ class KEGGImputer:
             rebuilt_smiles[reaction_id] = rsmi
 
         if rebuilt_smiles:
-            mapped_rules = self.extractor.atom_map_reactions(rebuilt_smiles, explicit_h=False)
+            mapped_rules = self.extractor.atom_map_reactions(
+                rebuilt_smiles, explicit_h=False
+            )
             for reaction_id, rule in mapped_rules.items():
                 reaction = reactions_by_id.get(reaction_id)
                 if reaction is not None:

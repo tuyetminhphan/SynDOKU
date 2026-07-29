@@ -238,9 +238,7 @@ def _normalize_symmetry_orbit_sizes(
         return None
     normalized = tuple(sorted(int(value) for value in values))
     if not normalized:
-        raise ValueError(
-            "target_symmetry_orbit_sizes must contain at least one size"
-        )
+        raise ValueError("target_symmetry_orbit_sizes must contain at least one size")
     if any(size < 2 for size in normalized):
         raise ValueError("Every symmetry orbit size must be at least 2")
     return normalized
@@ -305,8 +303,7 @@ def _candidate_multipliers_in_range(
     for numerator in range(last, first - 1, -1):
         multiplier = Fraction(numerator, common_count)
         targets = [
-            _target_reactions_for_multiplier(count, multiplier)
-            for count in counts
+            _target_reactions_for_multiplier(count, multiplier) for count in counts
         ]
         if ratio_weights is not None and ratio_total is not None:
             if any(
@@ -418,10 +415,7 @@ def _build_symmetry_closed_bundles(
             continue
 
         bundle = tuple(by_key[key] for key in sorted(closure))
-        patterns = {
-            classify_concrete_reaction_pattern(reaction)
-            for reaction in bundle
-        }
+        patterns = {classify_concrete_reaction_pattern(reaction) for reaction in bundle}
         if len(patterns) != 1:
             raise RuntimeError(
                 "A symmetry-closed reaction bundle changed reaction pattern: "
@@ -551,9 +545,7 @@ def _extend_with_symmetry_bundles(
             chosen.extend(selection)
         if not exact_choice_exists:
             available = {
-                name: Counter(
-                    len(bundle) for bundle in bundles_by_pattern[name]
-                )
+                name: Counter(len(bundle) for bundle in bundles_by_pattern[name])
                 for name in REACTION_PATTERN_ORDER
             }
             raise NetworkTargetError(
@@ -584,9 +576,7 @@ def _extend_with_symmetry_bundles(
         )
         symmetry = analyse_symmetry_orbits(network)
         observed_sizes = tuple(symmetry["orbit_sizes"])
-        coupled_profile = tuple(
-            tuple(orbit) for orbit in symmetry["coupled_orbits"]
-        )
+        coupled_profile = tuple(tuple(orbit) for orbit in symmetry["coupled_orbits"])
         if (
             observed_sizes
             == tuple(sorted(int(size) for size in target_symmetry_orbit_sizes))
@@ -684,9 +674,7 @@ def _export_network(
     result["meta"].update(
         {
             "source_file": str(source_path),
-            "source_example_index": network.metadata.get(
-                "source_example_index", 0
-            ),
+            "source_example_index": network.metadata.get("source_example_index", 0),
             "operation": "extend_reactions_fixed_molecules",
             "random_seed": random_seed,
             "parent_reactions": parent_reactions,
@@ -741,9 +729,7 @@ def extend_nog(
 ) -> list[Path]:
     """Create nested reaction-count extensions with an unchanged molecule set."""
     if (target_reactions is None) == (add_reactions is None):
-        raise ValueError(
-            "Specify exactly one of target_reactions or add_reactions"
-        )
+        raise ValueError("Specify exactly one of target_reactions or add_reactions")
 
     input_path = input_path.resolve()
     source_data, source_example, current = _load_source_network(
@@ -759,9 +745,7 @@ def extend_nog(
             raise ValueError("Every added reaction count must be positive")
         targets = tuple(original_reactions + value for value in additions)
     else:
-        targets = tuple(
-            sorted(set(int(value) for value in target_reactions or ()))
-        )
+        targets = tuple(sorted(set(int(value) for value in target_reactions or ())))
     if not targets:
         raise ValueError("At least one target reaction count is required")
     if targets[0] <= original_reactions:
@@ -781,9 +765,7 @@ def extend_nog(
     )
 
     output_dir = (output_dir or input_path.parent).resolve()
-    planned_paths = [
-        _output_path(input_path, output_dir, target) for target in targets
-    ]
+    planned_paths = [_output_path(input_path, output_dir, target) for target in targets]
     existing = [path for path in planned_paths if path.exists()]
     if existing and not overwrite:
         paths = "\n".join(str(path) for path in existing)
@@ -856,7 +838,7 @@ def extend_nog(
     return written
 
 
-def extend_nog_chains(
+def extend_nog_chains(  # noqa: C901
     input_paths: Sequence[Path],
     *,
     reaction_multiplier: int | float | Fraction = 2,
@@ -915,9 +897,7 @@ def extend_nog_chains(
         chain.sort(key=lambda item: item[3].n_molecules)
         sizes = [item[3].n_molecules for item in chain]
         if len(sizes) != len(set(sizes)):
-            raise ValueError(
-                f"Seed {seed} has duplicate molecule counts: {sizes}"
-            )
+            raise ValueError(f"Seed {seed} has duplicate molecule counts: {sizes}")
 
     if output_dir is None:
         parents = {path.parent for path in input_paths}
@@ -1012,9 +992,7 @@ def extend_nog_chains(
                 previous_keys = {
                     reaction.key for reaction in previous_extended.reactions
                 }
-                extended_keys = {
-                    reaction.key for reaction in extended.reactions
-                }
+                extended_keys = {reaction.key for reaction in extended.reactions}
                 if not previous_keys.issubset(extended_keys):
                     raise RuntimeError(
                         "Nested reaction invariant failed after extension"
@@ -1042,7 +1020,7 @@ def extend_nog_chains(
     return written
 
 
-def find_largest_feasible_reaction_multiplier(
+def find_largest_feasible_reaction_multiplier(  # noqa: C901
     input_paths: Sequence[Path],
     *,
     multiplier_range: Sequence[Fraction],
@@ -1094,10 +1072,7 @@ def find_largest_feasible_reaction_multiplier(
 
     failures: list[dict[str, str]] = []
     for multiplier in candidates:
-        print(
-            "\nTrying reaction multiplier "
-            f"{multiplier} ({float(multiplier):.6g})"
-        )
+        print("\nTrying reaction multiplier " f"{multiplier} ({float(multiplier):.6g})")
         stage_dir = Path(
             tempfile.mkdtemp(
                 prefix=f"nog_multiplier_{multiplier.numerator}_"
@@ -1188,8 +1163,7 @@ def find_largest_feasible_reaction_multiplier(
             encoding="utf-8",
         )
         print(
-            "\nLargest feasible multiplier: "
-            f"{multiplier} ({float(multiplier):.6g})"
+            "\nLargest feasible multiplier: " f"{multiplier} ({float(multiplier):.6g})"
         )
         print(f"Saved {len(destinations)} networks in {final_dir}")
         return multiplier, destinations
@@ -1202,6 +1176,11 @@ def find_largest_feasible_reaction_multiplier(
 
 
 def _parse_args() -> argparse.Namespace:
+    """Perform the internal parse args operation.
+
+    :return: Result of the operation.
+    :rtype: argparse.Namespace
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "inputs",
@@ -1306,15 +1285,17 @@ def _parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
+    """Perform the main operation.
+
+    :return: Result of the operation.
+    :rtype: None
+    """
     args = _parse_args()
     input_paths = _resolve_input_paths(args.inputs)
     print(f"Found {len(input_paths)} input JSON file(s)")
 
     if args.nested:
-        if (
-            args.reaction_multiplier is None
-            and args.reaction_multiplier_range is None
-        ):
+        if args.reaction_multiplier is None and args.reaction_multiplier_range is None:
             raise ValueError(
                 "--nested requires --reaction-multiplier or "
                 "--reaction-multiplier-range"
@@ -1332,9 +1313,7 @@ def main() -> None:
                 candidate_edge_limit=args.candidate_edge_limit,
                 random_seed=args.random_seed,
                 reaction_pattern_ratios=args.reaction_pattern_ratios,
-                target_symmetry_orbit_sizes=(
-                    args.target_symmetry_orbit_sizes
-                ),
+                target_symmetry_orbit_sizes=(args.target_symmetry_orbit_sizes),
                 overwrite=args.overwrite,
             )
             return
@@ -1360,8 +1339,7 @@ def main() -> None:
         or args.reaction_multiplier_range is not None
     ):
         raise ValueError(
-            "--reaction-multiplier and --reaction-multiplier-range require "
-            "--nested"
+            "--reaction-multiplier and --reaction-multiplier-range require " "--nested"
         )
 
     for index, input_path in enumerate(input_paths, start=1):

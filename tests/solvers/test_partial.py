@@ -1,3 +1,5 @@
+"""Tests for :mod:`syndoku.solvers.partial`."""
+
 import inspect
 import unittest
 

@@ -1,3 +1,5 @@
+"""Implementation helpers for :mod:`syndoku.utils.trace`."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -172,15 +174,9 @@ class PruningTrace:
             )
         )
 
-        before_sizes = {
-            letter: len(before[letter])
-            for letter in changed_letters
-        }
+        before_sizes = {letter: len(before[letter]) for letter in changed_letters}
 
-        after_sizes = {
-            letter: len(after.get(letter, ()))
-            for letter in changed_letters
-        }
+        after_sizes = {letter: len(after.get(letter, ())) for letter in changed_letters}
 
         removed = cls._removed_by_letter(
             before,
@@ -393,7 +389,7 @@ class PruningTrace:
             meta=dict(meta or {}),
         )
 
-    def to_dict(self) -> Dict[str, object]:
+    def to_dict(self) -> Dict[str, object]:  # noqa: C901
         """
         Convert the trace to a JSON-friendly dictionary.
 
@@ -559,6 +555,13 @@ class PruningTrace:
 
 
 def summarize_traces(traces: Sequence[PruningTrace]) -> Dict[str, Any]:
+    """Perform the summarize traces operation.
+
+    :param traces: Value for ``traces``.
+    :type traces: Sequence[PruningTrace]
+    :return: Result of the operation.
+    :rtype: Dict[str, Any]
+    """
     event_counts = Counter()
     removed_by_event = Counter()
     exact_by_constraint = Counter()

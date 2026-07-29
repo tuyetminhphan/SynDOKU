@@ -1,3 +1,5 @@
+"""Implementation helpers for :mod:`syndoku.benchmarks.kegg.query.kegg_extract`."""
+
 from __future__ import annotations
 
 import json
@@ -44,6 +46,13 @@ class GraphormerMapper:
     """
 
     def __init__(self, *, ignore_errors: bool = True) -> None:
+        """Initialize the instance.
+
+        :param ignore_errors: Value for ``ignore_errors``.
+        :type ignore_errors: bool
+        :return: Result of the operation.
+        :rtype: None
+        """
         self.ignore_errors = bool(ignore_errors)
         if _chython_smiles is None:
             raise ImportError(
@@ -52,11 +61,25 @@ class GraphormerMapper:
             )
 
     def map_reaction(self, reaction_smiles: str) -> str:
+        """Perform the map reaction operation.
+
+        :param reaction_smiles: Value for ``reaction_smiles``.
+        :type reaction_smiles: str
+        :return: Result of the operation.
+        :rtype: str
+        """
         reaction = _chython_smiles(str(reaction_smiles))
         reaction.attention_mapping()
         return format(reaction, "m")
 
     def map_reactions(self, reaction_smiles_list: list[str]) -> list[Optional[str]]:
+        """Perform the map reactions operation.
+
+        :param reaction_smiles_list: Value for ``reaction_smiles_list``.
+        :type reaction_smiles_list: list[str]
+        :return: Result of the operation.
+        :rtype: list[Optional[str]]
+        """
         mapped: list[Optional[str]] = []
         for reaction_smiles in reaction_smiles_list:
             try:
@@ -106,6 +129,11 @@ class KEGGExtractor:
     make_hydrogens_explicit: bool = True
 
     def __post_init__(self) -> None:
+        """Validate and normalize the initialized instance.
+
+        :return: Result of the operation.
+        :rtype: None
+        """
         if self.client is None:
             self.client = KEGGClient()
 
@@ -434,7 +462,9 @@ class KEGGExtractor:
         except Exception:
             mapper = None
 
-        use_explicit_h = self.make_hydrogens_explicit if explicit_h is None else bool(explicit_h)
+        use_explicit_h = (
+            self.make_hydrogens_explicit if explicit_h is None else bool(explicit_h)
+        )
         mapped_by_id: dict[str, Optional[str]] = {}
 
         for reaction_id, reaction_smiles in reaction_smiles_by_id.items():

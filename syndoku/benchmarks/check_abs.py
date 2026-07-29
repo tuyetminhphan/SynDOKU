@@ -1,12 +1,12 @@
+"""Implementation helpers for :mod:`syndoku.benchmarks.check_abs`."""
+
 from __future__ import annotations
 
 from typing import Dict, Any, Optional, Mapping, List, Tuple
 
 from .load_data import from_abstract
 from .make_abs import AbstractedNetwork
-from ..models.problem import Problem
-
-from ..chem.reaction import Reaction, ReactionNetwork
+from ..chem.reaction import Reaction
 from ..chem.formula import HillFormula
 from ..chem.template import Template
 from ..templates.applicability import rxn2temp
@@ -47,7 +47,14 @@ def _rxn_to_rsmi_from_ground_truth(
     Expands stoichiometric coefficients (e.g., 2A -> "smilesA.smilesA").
     """
 
-    def expand_side(terms) -> List[str]:
+    def expand_side(terms: Any) -> List[str]:
+        """Perform the expand side operation.
+
+        :param terms: Value for ``terms``.
+        :type terms: Any
+        :return: Result of the operation.
+        :rtype: List[str]
+        """
         out: List[str] = []
         for t in terms:
             smi = ground_truth.get(t.letter)

@@ -1,7 +1,9 @@
 """Solver factory."""
 
+from typing import Any
 
-def make_solver(name: str = "exhaustive", **options):
+
+def make_solver(name: str = "exhaustive", **options: Any) -> Any:
     """Create a supported solver backend."""
     normalized = name.lower()
 

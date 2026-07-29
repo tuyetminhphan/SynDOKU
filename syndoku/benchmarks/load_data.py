@@ -1,3 +1,5 @@
+"""Implementation helpers for :mod:`syndoku.benchmarks.load_data`."""
+
 from __future__ import annotations
 import json
 from typing import Dict, Tuple, Optional, Any
@@ -59,11 +61,7 @@ def from_json(
                 raise ValueError("JSON contains multiple examples; provide example_id.")
             example = examples[0]
         else:
-            hits = [
-                ex
-                for ex in examples
-                if ex.get("id") == example_id
-            ]
+            hits = [ex for ex in examples if ex.get("id") == example_id]
             if not hits:
                 raise KeyError(f"example_id {example_id!r} not found.")
             example = hits[0]
@@ -93,7 +91,7 @@ def from_json(
         spool=spool,
         tpool=tpool,
         detect_symmetry=detect_symmetry,
-        reaction_pattern_order=reaction_pattern_order
+        reaction_pattern_order=reaction_pattern_order,
     )
 
     # Ground truth
@@ -128,7 +126,7 @@ def from_abstract(
         spool=net.spool,
         tpool=tpool,
         detect_symmetry=detect_symmetry,
-        reaction_pattern_order=reaction_pattern_order
+        reaction_pattern_order=reaction_pattern_order,
     )
 
     gt = net.ground_truth

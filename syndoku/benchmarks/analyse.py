@@ -1,3 +1,5 @@
+"""Implementation helpers for :mod:`syndoku.benchmarks.analyse`."""
+
 from __future__ import annotations
 
 from collections import Counter, defaultdict, deque
@@ -18,7 +20,7 @@ from typing import (
     Sequence,
     Set,
     Tuple,
-    Any
+    Any,
 )
 from syndoku.benchmarks.load_data import from_json
 from syndoku.benchmarks.mod_network_control import (
@@ -132,17 +134,14 @@ def _parse_abstract_side(side: str) -> CounterType[str]:
 
         if match is None:
             raise ValueError(
-                f"Cannot parse abstract reaction term {term!r} "
-                f"from side {side!r}"
+                f"Cannot parse abstract reaction term {term!r} " f"from side {side!r}"
             )
 
         coefficient_text, entity = match.groups()
         coefficient = int(coefficient_text) if coefficient_text else 1
 
         if coefficient <= 0:
-            raise ValueError(
-                f"Stoichiometric coefficient must be positive: {term!r}"
-            )
+            raise ValueError(f"Stoichiometric coefficient must be positive: {term!r}")
 
         counts[str(entity)] += coefficient
 
@@ -192,9 +191,7 @@ def normalize_abstract_reaction(reaction: str) -> NormalizedReaction:
     text = str(reaction).strip()
 
     if ">>" not in text:
-        raise ValueError(
-            f"Not an abstract reaction; missing '>>': {reaction!r}"
-        )
+        raise ValueError(f"Not an abstract reaction; missing '>>': {reaction!r}")
 
     left, right = text.split(">>", 1)
 
@@ -217,10 +214,7 @@ def _reaction_entities(
     """
     left, right = reaction
 
-    return (
-        {entity for entity, _ in left}
-        | {entity for entity, _ in right}
-    )
+    return {entity for entity, _ in left} | {entity for entity, _ in right}
 
 
 def clean_abstract_reactions(
@@ -305,8 +299,7 @@ def _entity_components(
     :rtype: Tuple[Tuple[str, ...], ...]
     """
     reaction_entities: List[Set[str]] = [
-        _reaction_entities(reaction)
-        for reaction in reactions
+        _reaction_entities(reaction) for reaction in reactions
     ]
 
     entity_to_reactions: DefaultDict[str, Set[int]] = defaultdict(set)
@@ -411,16 +404,10 @@ def analyze_abstract_network(
     if declared_entities is None:
         entities = set(participating_entities)
     else:
-        entities = {
-            str(entity)
-            for entity in declared_entities
-        }
+        entities = {str(entity) for entity in declared_entities}
         entities.update(participating_entities)
 
-    participation: Dict[str, int] = {
-        entity: 0
-        for entity in sorted(entities)
-    }
+    participation: Dict[str, int] = {entity: 0 for entity in sorted(entities)}
 
     for reaction in normalized_reactions:
         for entity in _reaction_entities(reaction):
@@ -436,9 +423,7 @@ def analyze_abstract_network(
         dRmax = 0
 
     unused_entities = tuple(
-        entity
-        for entity in sorted(entities)
-        if participation[entity] == 0
+        entity for entity in sorted(entities) if participation[entity] == 0
     )
 
     components = _entity_components(
@@ -466,7 +451,6 @@ def analyze_abstract_network(
     )
 
 
-
 # =============================================================================
 # Output columns
 # =============================================================================
@@ -474,13 +458,11 @@ def analyze_abstract_network(
 OUTPUT_COLUMNS = [
     "Network",
     "Data path",
-
     # Network information
     "|X|",
     "|R|",
     "dR",
     "dRmax",
-
     # Reaction-pattern information
     "N_1-1",
     "P_1-1 (%)",
@@ -488,14 +470,12 @@ OUTPUT_COLUMNS = [
     "P_1-m (%)",
     "N_m-m",
     "P_m-m (%)",
-
     # Obligatory relations
     "Sym.",
     "Iso.",
     "Olig.",
     "Iso. density (%)",
     "Olig. density (%)",
-
     # Additional diagnostics
     "Sym. orbits",
     "Iso. groups",
@@ -507,7 +487,6 @@ OUTPUT_COLUMNS = [
     "Unused entities",
     "Identity reactions removed",
     "Duplicate reactions removed",
-
     # Detailed information retained as JSON strings
     "Symmetry orbit details",
     "IO group details",
@@ -520,6 +499,7 @@ OUTPUT_COLUMNS = [
 # =============================================================================
 # General helpers
 # =============================================================================
+
 
 def normalize_path(path: str | Path) -> str:
     """Return an absolute normalized path."""
@@ -538,11 +518,7 @@ def infer_network_name(path: str | Path) -> str:
     """
     stem = Path(path).stem
 
-    digits = "".join(
-        character
-        for character in stem
-        if character.isdigit()
-    )
+    digits = "".join(character for character in stem if character.isdigit())
 
     if digits:
         return f"NOG-{digits}"
@@ -551,12 +527,7 @@ def infer_network_name(path: str | Path) -> str:
 
 
 def normalize_networks(
-    data_paths: (
-        str
-        | Path
-        | Sequence[str | Path]
-        | Mapping[str, str | Path]
-    ),
+    data_paths: str | Path | Sequence[str | Path] | Mapping[str, str | Path],
 ) -> dict[str, str]:
     """
     Normalize network input.
@@ -580,15 +551,12 @@ def normalize_networks(
     """
     if isinstance(data_paths, Mapping):
         networks = {
-            str(name): normalize_path(path)
-            for name, path in data_paths.items()
+            str(name): normalize_path(path) for name, path in data_paths.items()
         }
 
     elif isinstance(data_paths, (str, Path)):
         path = normalize_path(data_paths)
-        networks = {
-            infer_network_name(path): path
-        }
+        networks = {infer_network_name(path): path}
 
     else:
         networks = {}
@@ -610,9 +578,7 @@ def normalize_networks(
 
     for name, path in networks.items():
         if not Path(path).exists():
-            raise FileNotFoundError(
-                f"Network {name!r} does not exist: {path}"
-            )
+            raise FileNotFoundError(f"Network {name!r} does not exist: {path}")
 
     return networks
 
@@ -662,6 +628,7 @@ def relation_density_percent(
 # JSON example extraction
 # =============================================================================
 
+
 def load_example(
     path: str | Path,
     example_index: int = 0,
@@ -677,9 +644,7 @@ def load_example(
     examples = data.get("examples", [])
 
     if not examples:
-        raise ValueError(
-            f"{path} contains no entries under 'examples'."
-        )
+        raise ValueError(f"{path} contains no entries under 'examples'.")
 
     if example_index < 0 or example_index >= len(examples):
         raise IndexError(
@@ -693,6 +658,7 @@ def load_example(
 # =============================================================================
 # Symmetry-relation analysis
 # =============================================================================
+
 
 def analyze_symmetry_relations(
     symmetry_orbits: Sequence[Any] | None,
@@ -718,14 +684,7 @@ def analyze_symmetry_relations(
         else:
             members = orbit
 
-        normalized = tuple(
-            sorted(
-                {
-                    str(member)
-                    for member in members
-                }
-            )
-        )
+        normalized = tuple(sorted({str(member) for member in members}))
 
         if len(normalized) >= 2:
             normalized_orbits.append(normalized)
@@ -738,15 +697,10 @@ def analyze_symmetry_relations(
         )
     )
 
-    pairwise_relations = sum(
-        choose2(len(orbit))
-        for orbit in normalized_orbits
-    )
+    pairwise_relations = sum(choose2(len(orbit)) for orbit in normalized_orbits)
 
     relation_pairs = [
-        pair
-        for orbit in normalized_orbits
-        for pair in combinations(orbit, 2)
+        pair for orbit in normalized_orbits for pair in combinations(orbit, 2)
     ]
 
     return {
@@ -760,6 +714,7 @@ def analyze_symmetry_relations(
 # =============================================================================
 # IO-group analysis
 # =============================================================================
+
 
 def normalize_io_group_levels(
     io_group: Any,
@@ -783,14 +738,7 @@ def normalize_io_group_levels(
 
         level, members = level_entry
 
-        normalized_members = tuple(
-            sorted(
-                {
-                    str(member)
-                    for member in members
-                }
-            )
-        )
+        normalized_members = tuple(sorted({str(member) for member in members}))
 
         if not normalized_members:
             continue
@@ -889,10 +837,7 @@ def analyze_io_groups(
             ):
                 right_level, right_members = levels[right_index]
 
-                n_relations = (
-                    len(left_members)
-                    * len(right_members)
-                )
+                n_relations = len(left_members) * len(right_members)
 
                 if n_relations <= 0:
                     continue
@@ -950,6 +895,7 @@ def analyze_io_groups(
 # Analysis of one network
 # =============================================================================
 
+
 def analyze_network_file(
     *,
     network_name: str,
@@ -974,9 +920,7 @@ def analyze_network_file(
     ground_truth = example.get("ground_truth", {}) or {}
 
     declared_entities = (
-        ground_truth.keys()
-        if isinstance(ground_truth, Mapping)
-        else None
+        ground_truth.keys() if isinstance(ground_truth, Mapping) else None
     )
 
     # -----------------------------------------------------------------
@@ -999,25 +943,13 @@ def analyze_network_file(
     pattern_counts = pattern_data.get("counts", {})
     pattern_fractions = pattern_data.get("fractions", {})
 
-    n_one_to_one = int(
-        pattern_counts.get("one_to_one", 0)
-    )
-    n_one_to_many = int(
-        pattern_counts.get("one_to_many", 0)
-    )
-    n_many_to_many = int(
-        pattern_counts.get("many_to_many", 0)
-    )
+    n_one_to_one = int(pattern_counts.get("one_to_one", 0))
+    n_one_to_many = int(pattern_counts.get("one_to_many", 0))
+    n_many_to_many = int(pattern_counts.get("many_to_many", 0))
 
-    p_one_to_one = 100.0 * float(
-        pattern_fractions.get("one_to_one", 0.0)
-    )
-    p_one_to_many = 100.0 * float(
-        pattern_fractions.get("one_to_many", 0.0)
-    )
-    p_many_to_many = 100.0 * float(
-        pattern_fractions.get("many_to_many", 0.0)
-    )
+    p_one_to_one = 100.0 * float(pattern_fractions.get("one_to_one", 0.0))
+    p_one_to_many = 100.0 * float(pattern_fractions.get("one_to_many", 0.0))
+    p_many_to_many = 100.0 * float(pattern_fractions.get("many_to_many", 0.0))
 
     # -----------------------------------------------------------------
     # Build Problem for symmetry and conservation-law information
@@ -1028,9 +960,7 @@ def analyze_network_file(
         reaction_pattern_order="ascending",
     )
 
-    symmetry_data = analyze_symmetry_relations(
-        problem.symmetry_orbits
-    )
+    symmetry_data = analyze_symmetry_relations(problem.symmetry_orbits)
 
     # Use cached conservation law when from_json already built it;
     # otherwise calculate it lazily.
@@ -1051,20 +981,19 @@ def analyze_network_file(
             max_level=max_io_level,
         )
 
-    io_groups = getattr(
-        conservation_law,
-        "io_groups",
-        (),
-    ) or ()
+    io_groups = (
+        getattr(
+            conservation_law,
+            "io_groups",
+            (),
+        )
+        or ()
+    )
 
     io_data = analyze_io_groups(io_groups)
     n_entities = int(network_data["n_entities"])
-    n_isomer_relations = int(
-        io_data["isomer_relations"]
-    )
-    n_oligomer_relations = int(
-        io_data["oligomer_relations"]
-    )
+    n_isomer_relations = int(io_data["isomer_relations"])
+    n_oligomer_relations = int(io_data["oligomer_relations"])
 
     # -----------------------------------------------------------------
     # Compose CSV row
@@ -1072,22 +1001,17 @@ def analyze_network_file(
     return {
         "Network": network_name,
         "Data path": data_path,
-
         "|X|": n_entities,
         "|R|": int(network_data["n_reactions"]),
         "dR": float(network_data["dR"]),
         "dRmax": int(network_data["dRmax"]),
-
         "N_1-1": n_one_to_one,
         "P_1-1 (%)": p_one_to_one,
         "N_1-m": n_one_to_many,
         "P_1-m (%)": p_one_to_many,
         "N_m-m": n_many_to_many,
         "P_m-m (%)": p_many_to_many,
-
-        "Sym.": int(
-            symmetry_data["pairwise_relations"]
-        ),
+        "Sym.": int(symmetry_data["pairwise_relations"]),
         "Iso.": n_isomer_relations,
         "Olig.": n_oligomer_relations,
         "Iso. density (%)": relation_density_percent(
@@ -1098,33 +1022,14 @@ def analyze_network_file(
             n_oligomer_relations,
             n_entities,
         ),
-
-        "Sym. orbits": int(
-            symmetry_data["n_orbits"]
-        ),
-        "Iso. groups": int(
-            io_data["isomer_level_groups"]
-        ),
-        "Olig. group pairs": int(
-            io_data["oligomer_level_pairs"]
-        ),
-        "IO groups": int(
-            io_data["n_io_groups"]
-        ),
-
-        "Connected": bool(
-            network_data["connected"]
-        ),
-        "Components": int(
-            network_data["n_components"]
-        ),
-        "All entities used": bool(
-            network_data["all_entities_used"]
-        ),
-        "Unused entities": to_json_text(
-            network_data["unused_entities"]
-        ),
-
+        "Sym. orbits": int(symmetry_data["n_orbits"]),
+        "Iso. groups": int(io_data["isomer_level_groups"]),
+        "Olig. group pairs": int(io_data["oligomer_level_pairs"]),
+        "IO groups": int(io_data["n_io_groups"]),
+        "Connected": bool(network_data["connected"]),
+        "Components": int(network_data["n_components"]),
+        "All entities used": bool(network_data["all_entities_used"]),
+        "Unused entities": to_json_text(network_data["unused_entities"]),
         "Identity reactions removed": int(
             network_data.get(
                 "identity_reactions_removed",
@@ -1137,16 +1042,9 @@ def analyze_network_file(
                 0,
             )
         ),
-
-        "Symmetry orbit details": to_json_text(
-            symmetry_data["orbits"]
-        ),
-        "IO group details": to_json_text(
-            io_data["group_details"]
-        ),
-        "Participation": to_json_text(
-            network_data["participation"]
-        ),
+        "Symmetry orbit details": to_json_text(symmetry_data["orbits"]),
+        "IO group details": to_json_text(io_data["group_details"]),
+        "Participation": to_json_text(network_data["participation"]),
         "Distinct arity counts": to_json_text(
             pattern_data.get(
                 "distinct_arity_counts",
@@ -1166,14 +1064,10 @@ def analyze_network_file(
 # Analyze multiple networks and save CSV
 # =============================================================================
 
+
 def analyze_networks_to_csv(
     *,
-    data_paths: (
-        str
-        | Path
-        | Sequence[str | Path]
-        | Mapping[str, str | Path]
-    ),
+    data_paths: str | Path | Sequence[str | Path] | Mapping[str, str | Path],
     output_csv: str | Path,
     example_index: int = 0,
     max_io_level: int = 12,
@@ -1219,10 +1113,7 @@ def analyze_networks_to_csv(
         networks.items(),
         start=1,
     ):
-        print(
-            f"[{index}/{len(networks)}] "
-            f"Analyzing {network_name}: {data_path}"
-        )
+        print(f"[{index}/{len(networks)}] " f"Analyzing {network_name}: {data_path}")
 
         row = analyze_network_file(
             network_name=network_name,
@@ -1263,9 +1154,7 @@ def analyze_networks_to_csv(
         "Olig. density (%)",
     ]
 
-    new_df[numeric_to_round] = new_df[
-        numeric_to_round
-    ].round(decimal_places)
+    new_df[numeric_to_round] = new_df[numeric_to_round].round(decimal_places)
 
     output_csv = Path(output_csv)
     output_csv.parent.mkdir(
@@ -1282,9 +1171,7 @@ def analyze_networks_to_csv(
 
         # Replace old entries for networks analyzed in this call.
         old_df = old_df.loc[
-            ~old_df["Network"].astype(str).isin(
-                new_df["Network"].astype(str)
-            )
+            ~old_df["Network"].astype(str).isin(new_df["Network"].astype(str))
         ].copy()
 
         result_df = pd.concat(
@@ -1299,20 +1186,14 @@ def analyze_networks_to_csv(
         result_df = new_df
 
     # Preserve the order supplied in data_paths for new rows.
-    supplied_order = {
-        name: index
-        for index, name in enumerate(networks)
-    }
+    supplied_order = {name: index for index, name in enumerate(networks)}
 
     result_df["_new_order"] = (
-        result_df["Network"]
-        .map(supplied_order)
-        .fillna(len(supplied_order) + 1)
+        result_df["Network"].map(supplied_order).fillna(len(supplied_order) + 1)
     )
 
     result_df = (
-        result_df
-        .sort_values(
+        result_df.sort_values(
             "_new_order",
             kind="stable",
         )
@@ -1325,8 +1206,6 @@ def analyze_networks_to_csv(
         index=False,
     )
 
-    print(
-        f"\nSaved network analysis to:\n{output_csv}"
-    )
+    print(f"\nSaved network analysis to:\n{output_csv}")
 
     return result_df

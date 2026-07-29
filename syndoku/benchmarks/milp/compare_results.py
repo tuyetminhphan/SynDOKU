@@ -15,12 +15,8 @@ import pandas as pd
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_BACKTRACK_CSV = (
-    REPOSITORY_ROOT / "results" / "nog_ablation" / "ablation.csv"
-)
-DEFAULT_MILP_CSV = (
-    REPOSITORY_ROOT / "results" / "nog_ablation" / "milp_baseline.csv"
-)
+DEFAULT_BACKTRACK_CSV = REPOSITORY_ROOT / "results" / "nog_ablation" / "ablation.csv"
+DEFAULT_MILP_CSV = REPOSITORY_ROOT / "results" / "nog_ablation" / "milp_baseline.csv"
 DEFAULT_OUTPUT_CSV = (
     REPOSITORY_ROOT / "results" / "nog_ablation" / "milp_vs_backtrack.csv"
 )
@@ -40,9 +36,7 @@ def compare_results(
         backtrack["Row type"].astype(str).str.lower().eq("run")
         & backtrack["Status"].astype(str).str.lower().eq("ok")
     ].copy()
-    milp = milp.loc[
-        milp["Row type"].astype(str).str.lower().eq("run")
-    ].copy()
+    milp = milp.loc[milp["Row type"].astype(str).str.lower().eq("run")].copy()
 
     backtrack["Run"] = pd.to_numeric(backtrack["Run"], errors="coerce")
     milp["Run"] = pd.to_numeric(milp["Run"], errors="coerce")
@@ -85,16 +79,13 @@ def compare_results(
         how="left",
         validate="many_to_one",
     )
-    paired["Comparable solve mode"] = paired["Solve mode"].astype(str).eq(
-        "enumerate"
-    )
+    paired["Comparable solve mode"] = paired["Solve mode"].astype(str).eq("enumerate")
     paired["Backtrack/MILP speedup"] = (
         paired["Backtrack time (s)"] / paired["MILP time (s)"]
     ).where(paired["Comparable solve mode"])
-    paired["Same solution count"] = (
-        pd.to_numeric(paired["MILP solutions"], errors="coerce")
-        == pd.to_numeric(paired["Backtrack solutions"], errors="coerce")
-    )
+    paired["Same solution count"] = pd.to_numeric(
+        paired["MILP solutions"], errors="coerce"
+    ) == pd.to_numeric(paired["Backtrack solutions"], errors="coerce")
     paired["Both found ground truth"] = (
         pd.to_numeric(
             paired["MILP correct solutions"],
@@ -167,6 +158,11 @@ def compare_results(
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Perform the build parser operation.
+
+    :return: Result of the operation.
+    :rtype: argparse.ArgumentParser
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--backtrack-csv", type=Path, default=DEFAULT_BACKTRACK_CSV)
     parser.add_argument("--milp-csv", type=Path, default=DEFAULT_MILP_CSV)
@@ -175,6 +171,13 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    """Perform the main operation.
+
+    :param argv: Value for ``argv``.
+    :type argv: Sequence[str] | None
+    :return: Result of the operation.
+    :rtype: int
+    """
     options = build_parser().parse_args(argv)
     compare_results(
         backtrack_csv=options.backtrack_csv,

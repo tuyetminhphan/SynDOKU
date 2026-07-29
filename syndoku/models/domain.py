@@ -1,3 +1,5 @@
+"""Implementation helpers for :mod:`syndoku.models.domain`."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -296,7 +298,7 @@ class Domain:
         :return: List of letters with domain size 1.
         :rtype: List[str]
         """
-        return [l for l, ids in self._data.items() if len(ids) == 1]
+        return [letter for letter, ids in self._data.items() if len(ids) == 1]
 
     def has_candidate(self, letter: str, candidate: str) -> bool:
         """
@@ -327,8 +329,7 @@ class Domain:
         :rtype: Tuple[str, ...]
         """
         return tuple(
-            x for x in self._data.get(str(letter), ())
-            if str(x) != str(unknown_token)
+            x for x in self._data.get(str(letter), ()) if str(x) != str(unknown_token)
         )
 
     def is_unit_known(

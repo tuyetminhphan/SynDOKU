@@ -1,3 +1,5 @@
+"""Implementation helpers for :mod:`syndoku.propagation.domain_pruner`."""
+
 from __future__ import annotations
 
 import logging
@@ -43,6 +45,23 @@ class DomainPruner:
         composition: bool = True,
         composition_poset_before_io: bool = True,
     ) -> None:
+        """Initialize the instance.
+
+        :param io: Value for ``io``.
+        :type io: bool
+        :param max_multiplicity: Value for ``max_multiplicity``.
+        :type max_multiplicity: int
+        :param mass: Value for ``mass``.
+        :type mass: bool
+        :param decimals: Value for ``decimals``.
+        :type decimals: int
+        :param composition: Value for ``composition``.
+        :type composition: bool
+        :param composition_poset_before_io: Value for ``composition_poset_before_io``.
+        :type composition_poset_before_io: bool
+        :return: Result of the operation.
+        :rtype: None
+        """
         self.io = bool(io)
 
         self.max_multiplicity = int(max_multiplicity)
@@ -61,13 +80,24 @@ class DomainPruner:
 
     @staticmethod
     def _reaction_letters(reaction: Any) -> Set[str]:
-        return {
-            str(term.letter)
-            for term in (*reaction.lhs, *reaction.rhs)
-        }
+        """Perform the internal reaction letters operation.
+
+        :param reaction: Value for ``reaction``.
+        :type reaction: Any
+        :return: Result of the operation.
+        :rtype: Set[str]
+        """
+        return {str(term.letter) for term in (*reaction.lhs, *reaction.rhs)}
 
     @staticmethod
     def _io_group_letters(group: Any) -> Tuple[str, ...]:
+        """Perform the internal io group letters operation.
+
+        :param group: Value for ``group``.
+        :type group: Any
+        :return: Result of the operation.
+        :rtype: Tuple[str, ...]
+        """
         return tuple(
             str(letter)
             for _, members in getattr(group, "levels", ())
@@ -79,16 +109,31 @@ class DomainPruner:
         working: Mapping[str, List[str]],
         letters: Iterable[str],
     ) -> Dict[str, List[str]]:
-        return {
-            str(letter): list(working.get(str(letter), []))
-            for letter in letters
-        }
+        """Perform the internal snapshot operation.
+
+        :param working: Value for ``working``.
+        :type working: Mapping[str, List[str]]
+        :param letters: Value for ``letters``.
+        :type letters: Iterable[str]
+        :return: Result of the operation.
+        :rtype: Dict[str, List[str]]
+        """
+        return {str(letter): list(working.get(str(letter), [])) for letter in letters}
 
     @staticmethod
     def _changed_size(
         before: Mapping[str, List[str]],
         after: Mapping[str, List[str]],
     ) -> bool:
+        """Perform the internal changed size operation.
+
+        :param before: Value for ``before``.
+        :type before: Mapping[str, List[str]]
+        :param after: Value for ``after``.
+        :type after: Mapping[str, List[str]]
+        :return: Result of the operation.
+        :rtype: bool
+        """
         return any(
             len(after.get(letter, [])) != len(old_values)
             for letter, old_values in before.items()
@@ -100,6 +145,17 @@ class DomainPruner:
         element_order: List[str],
         unknown_token: str = "__UNKNOWN__",
     ) -> Tuple[Dict[str, Dict[str, int]], Dict[str, Tuple[int, ...]]]:
+        """Perform the internal build formula cache operation.
+
+        :param candidate_formula: Value for ``candidate_formula``.
+        :type candidate_formula: Mapping[str, Any]
+        :param element_order: Value for ``element_order``.
+        :type element_order: List[str]
+        :param unknown_token: Value for ``unknown_token``.
+        :type unknown_token: str
+        :return: Result of the operation.
+        :rtype: Tuple[Dict[str, Dict[str, int]], Dict[str, Tuple[int, ...]]]
+        """
         unknown = str(unknown_token)
 
         formula_counts: Dict[str, Dict[str, int]] = {}
@@ -123,6 +179,17 @@ class DomainPruner:
         formula_key: Mapping[str, Tuple[int, ...]],
         unknown_token: str = "__UNKNOWN__",
     ) -> Dict[str, Dict[Tuple[int, ...], Set[str]]]:
+        """Perform the internal build letter index operation.
+
+        :param working: Value for ``working``.
+        :type working: Mapping[str, List[str]]
+        :param formula_key: Value for ``formula_key``.
+        :type formula_key: Mapping[str, Tuple[int, ...]]
+        :param unknown_token: Value for ``unknown_token``.
+        :type unknown_token: str
+        :return: Result of the operation.
+        :rtype: Dict[str, Dict[Tuple[int, ...], Set[str]]]
+        """
         unknown = str(unknown_token)
         letter_index: Dict[str, Dict[Tuple[int, ...], Set[str]]] = {}
 
@@ -152,6 +219,21 @@ class DomainPruner:
         letter_index: Dict[str, Dict[Tuple[int, ...], Set[str]]],
         unknown_token: str = "__UNKNOWN__",
     ) -> None:
+        """Perform the internal refresh letter index operation.
+
+        :param letter: Value for ``letter``.
+        :type letter: str
+        :param working: Value for ``working``.
+        :type working: Mapping[str, List[str]]
+        :param formula_key: Value for ``formula_key``.
+        :type formula_key: Mapping[str, Tuple[int, ...]]
+        :param letter_index: Value for ``letter_index``.
+        :type letter_index: Dict[str, Dict[Tuple[int, ...], Set[str]]]
+        :param unknown_token: Value for ``unknown_token``.
+        :type unknown_token: str
+        :return: Result of the operation.
+        :rtype: None
+        """
         unknown = str(unknown_token)
         sletter = str(letter)
         mapping: Dict[Tuple[int, ...], Set[str]] = defaultdict(set)
@@ -170,6 +252,13 @@ class DomainPruner:
         letter_index[sletter] = mapping
 
     def _get_conservation_law(self, problem: Any) -> Any:
+        """Perform the internal get conservation law operation.
+
+        :param problem: Value for ``problem``.
+        :type problem: Any
+        :return: Result of the operation.
+        :rtype: Any
+        """
         law = getattr(problem, "conservation_law", None)
 
         if law is not None:
@@ -203,6 +292,13 @@ class DomainPruner:
         Dict[int, Tuple[str, ...]],
         Dict[str, List[int]],
     ]:
+        """Perform the internal build io group index operation.
+
+        :param io_groups: Value for ``io_groups``.
+        :type io_groups: Tuple[Any, ...]
+        :return: Result of the operation.
+        :rtype: Tuple[Dict[int, Tuple[str, ...]], Dict[str, List[int]]]
+        """
         group_letters: Dict[int, Tuple[str, ...]] = {}
         groups_by_letter: Dict[str, List[int]] = defaultdict(list)
 
@@ -220,7 +316,7 @@ class DomainPruner:
 
         return group_letters, groups_by_letter
 
-    def iterative_prune(
+    def iterative_prune(  # noqa: C901
         self,
         problem: Any,
         domains: Optional[Dict[str, List[str]]] = None,
@@ -233,6 +329,29 @@ class DomainPruner:
         affected_letters: Optional[Iterable[str]] = None,
         affected_only: bool = True,
     ) -> Dict[str, List[str]]:
+        """Perform the iterative prune operation.
+
+        :param problem: Value for ``problem``.
+        :type problem: Any
+        :param domains: Value for ``domains``.
+        :type domains: Optional[Dict[str, List[str]]]
+        :param assigned: Value for ``assigned``.
+        :type assigned: Optional[Mapping[str, str]]
+        :param max_iters: Value for ``max_iters``.
+        :type max_iters: int
+        :param traces: Value for ``traces``.
+        :type traces: bool
+        :param depth: Value for ``depth``.
+        :type depth: Optional[int]
+        :param trace_preview_limit: Value for ``trace_preview_limit``.
+        :type trace_preview_limit: int
+        :param affected_letters: Value for ``affected_letters``.
+        :type affected_letters: Optional[Iterable[str]]
+        :param affected_only: Value for ``affected_only``.
+        :type affected_only: bool
+        :return: Result of the operation.
+        :rtype: Dict[str, List[str]]
+        """
         self.last_traces = []
 
         stats: Dict[str, int] = {
@@ -254,8 +373,7 @@ class DomainPruner:
             dom = problem.domain_from_mapping(domains)
 
         assigned_full: Dict[str, str] = {
-            str(letter): str(value)
-            for letter, value in dict(assigned or {}).items()
+            str(letter): str(value) for letter, value in dict(assigned or {}).items()
         }
 
         assigned_known: Dict[str, str] = {
@@ -311,12 +429,9 @@ class DomainPruner:
                     unknown_token=unknown_token,
                 )
 
-            if (
-                self._composition_poset is not None
-                and (
-                    self._composition_pruner is None
-                    or self._composition_pruner.unknown_token != unknown_token
-                )
+            if self._composition_poset is not None and (
+                self._composition_pruner is None
+                or self._composition_pruner.unknown_token != unknown_token
             ):
                 self._composition_pruner = CompositionPosetPruner(
                     self._composition_poset,
@@ -331,10 +446,7 @@ class DomainPruner:
         stats["io_groups"] = len(io_groups)
 
         reactions = tuple(problem.reactions)
-        reaction_letters = tuple(
-            self._reaction_letters(rx)
-            for rx in reactions
-        )
+        reaction_letters = tuple(self._reaction_letters(rx) for rx in reactions)
 
         candidate_mass: Dict[str, Optional[int]] = {}
         propagator: Optional[MassConstraintPropagator] = None
@@ -352,10 +464,7 @@ class DomainPruner:
             )
 
         if affected_only and affected_letters is not None:
-            frontier: Optional[Set[str]] = {
-                str(letter)
-                for letter in affected_letters
-            }
+            frontier: Optional[Set[str]] = {str(letter) for letter in affected_letters}
         elif affected_only and assigned_full:
             frontier = set(assigned_full)
         else:
@@ -413,6 +522,19 @@ class DomainPruner:
                 refresh_letter_index: bool = True,
                 refresh_mass_index: bool = True,
             ) -> bool:
+                """Perform the internal apply update operation.
+
+                :param letter: Value for ``letter``.
+                :type letter: str
+                :param new_list: Value for ``new_list``.
+                :type new_list: List[str]
+                :param refresh_letter_index: Value for ``refresh_letter_index``.
+                :type refresh_letter_index: bool
+                :param refresh_mass_index: Value for ``refresh_mass_index``.
+                :type refresh_mass_index: bool
+                :return: Result of the operation.
+                :rtype: bool
+                """
                 nonlocal changed
 
                 sletter = str(letter)
@@ -460,6 +582,25 @@ class DomainPruner:
                 meta: Optional[Mapping[str, Any]] = None,
                 result: Optional[bool] = None,
             ) -> None:
+                """Perform the internal trace operation.
+
+                :param event: Value for ``event``.
+                :type event: str
+                :param reaction: Value for ``reaction``.
+                :type reaction: Any
+                :param before: Value for ``before``.
+                :type before: Mapping[str, List[str]]
+                :param after: Value for ``after``.
+                :type after: Mapping[str, List[str]]
+                :param reason: Value for ``reason``.
+                :type reason: str
+                :param meta: Value for ``meta``.
+                :type meta: Optional[Mapping[str, Any]]
+                :param result: Value for ``result``.
+                :type result: Optional[bool]
+                :return: Result of the operation.
+                :rtype: None
+                """
                 if not traces:
                     return
 

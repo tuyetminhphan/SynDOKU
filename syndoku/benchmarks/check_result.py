@@ -1,8 +1,10 @@
+"""Implementation helpers for :mod:`syndoku.benchmarks.check_result`."""
+
 from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
-from typing import Any, Dict, Iterable, List, Mapping, Sequence, Tuple, Optional
+from typing import Any, Dict, List, Mapping, Sequence, Tuple
 
 
 def _extract_orbits(orbits_obj: Any) -> List[Tuple[str, ...]]:
@@ -86,6 +88,8 @@ def normalize_assignment(
 
 @dataclass
 class MatchReport:
+    """Describe comparison differences between one solution and ground truth."""
+
     ok: bool
     missing_in_solution: List[str]
     extra_in_solution: List[str]
@@ -124,9 +128,10 @@ def compare_with_orbits(
     # Compare each orbit as a multiset of smiles
     orbit_mismatches: List[Tuple[Tuple[str, ...], Any, Any]] = []
     for orb in orbits:
-        orb_set = set(orb)
-        gt_ctr = Counter(ground_truth[l] for l in orb if l in ground_truth)
-        sol_ctr = Counter(solution[l] for l in orb if l in solution)
+        gt_ctr = Counter(
+            ground_truth[letter] for letter in orb if letter in ground_truth
+        )
+        sol_ctr = Counter(solution[letter] for letter in orb if letter in solution)
         if gt_ctr != sol_ctr:
             orbit_mismatches.append((tuple(orb), gt_ctr, sol_ctr))
 

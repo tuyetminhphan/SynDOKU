@@ -1,3 +1,5 @@
+"""Implementation helpers for :mod:`syndoku.benchmarks.kegg.query.kegg_parse`."""
+
 from __future__ import annotations
 
 import re
@@ -85,7 +87,7 @@ def parse_kegg_field_blocks(text: str, field: str) -> list[str]:
     while i < len(lines):
         line = lines[i]
         if line.startswith(field):
-            payload = line[len(field):].strip()
+            payload = line[len(field) :].strip()
             j = i + 1
             continuation: list[str] = []
 
@@ -307,7 +309,6 @@ def molblock_to_smiles(molblock: Optional[str]) -> Optional[str]:
     return Chem.MolToSmiles(molecule)
 
 
-
 def add_explicit_h_to_smiles(smiles: str) -> str:
     """
     Convert one molecule SMILES into a canonical SMILES with all hydrogens
@@ -344,10 +345,18 @@ def add_explicit_h_to_rsmi(rsmi: str) -> str:
     lhs, rhs = rsmi.split(">>", 1)
 
     def convert_side(side: str) -> str:
+        """Perform the convert side operation.
+
+        :param side: Value for ``side``.
+        :type side: str
+        :return: Result of the operation.
+        :rtype: str
+        """
         molecules = [part.strip() for part in side.split(".") if part.strip()]
         return ".".join(add_explicit_h_to_smiles(molecule) for molecule in molecules)
 
     return f"{convert_side(lhs)}>>{convert_side(rhs)}"
+
 
 def expand_stoichiometry(items: Sequence[CompoundStoich]) -> list[str]:
     """

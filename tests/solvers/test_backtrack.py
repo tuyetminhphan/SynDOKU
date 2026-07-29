@@ -1,3 +1,5 @@
+"""Tests for :mod:`syndoku.solvers.backtrack`."""
+
 import logging
 import unittest
 from unittest.mock import patch

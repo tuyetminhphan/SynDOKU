@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 """Controlled reaction-network generation and extension with MØD.
 
 The module uses MØD to generate a candidate derivation graph. It can return
@@ -10,9 +8,10 @@ It intentionally imports ``mod`` lazily, so the file can be imported and its
 selection/export helpers can be tested outside a MØD environment.
 """
 
+from __future__ import annotations
+
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
-from functools import lru_cache
 import json
 import math
 import random
@@ -433,7 +432,7 @@ def _unique_mod_graphs(
     return graphs, tuple(canonical)
 
 
-def expand_mod_candidate_dg(
+def expand_mod_candidate_dg(  # noqa: C901
     seed_molecules: Sequence[str],
     rules: Sequence[Any],
     *,
@@ -576,9 +575,7 @@ def extract_reactions_from_dg(
     :rtype: tuple[ConcreteReaction, ...]
     """
 
-    by_key: dict[
-        tuple[tuple[str, ...], tuple[str, ...]], ConcreteReaction
-    ] = {}
+    by_key: dict[tuple[tuple[str, ...], tuple[str, ...]], ConcreteReaction] = {}
 
     for edge in dg.edges:
         lhs = tuple(str(vertex.graph.smiles) for vertex in edge.sources)
@@ -619,7 +616,7 @@ def extract_reactions_from_dg(
     )
 
 
-def extract_molecules_from_dg(
+def extract_molecules_from_dg(  # noqa: C901
     dg: Any,
     *,
     canonicalize: bool = True,
@@ -685,6 +682,7 @@ def extract_molecules_from_dg(
 # ---------------------------------------------------------------------------
 # Reaction-pattern control and analysis
 # ---------------------------------------------------------------------------
+
 
 def concrete_reaction_to_reaction(reaction: ConcreteReaction) -> Reaction:
     """Adapt a concrete MØD reaction to the canonical ``Reaction`` model."""
@@ -756,7 +754,7 @@ def reaction_pattern_target_counts(
     return counts
 
 
-def _extract_analysis_reactions(
+def _extract_analysis_reactions(  # noqa: C901
     source: Any,
     *,
     example_index: Optional[int] = None,
@@ -826,11 +824,12 @@ def analyse_reaction_patterns(
         "counts": counts,
         "fractions": fractions,
         "normalized_ratio": {
-            name: counts[name] / denominator
-            for name in REACTION_PATTERN_ORDER
+            name: counts[name] / denominator for name in REACTION_PATTERN_ORDER
         },
         "distinct_arity_counts": dict(sorted(distinct_arity_counts.items())),
-        "stoichiometric_arity_counts": dict(sorted(stoichiometric_arity_counts.items())),
+        "stoichiometric_arity_counts": dict(
+            sorted(stoichiometric_arity_counts.items())
+        ),
     }
 
 
@@ -971,7 +970,9 @@ def _normalize_symmetry_targets(
     normalized_sizes: Optional[tuple[int, ...]] = None
     if target_symmetry_orbit_sizes is not None:
         if isinstance(target_symmetry_orbit_sizes, (str, bytes)):
-            raise ValueError("target_symmetry_orbit_sizes must be a sequence of integers")
+            raise ValueError(
+                "target_symmetry_orbit_sizes must be a sequence of integers"
+            )
         sizes: list[int] = []
         for value in target_symmetry_orbit_sizes:
             if isinstance(value, bool):
@@ -1038,9 +1039,7 @@ def _normalize_open_density_range(
     try:
         lower, upper = tuple(target)
     except (TypeError, ValueError) as exc:
-        raise ValueError(
-            f"{name} must be a two-number percentage range"
-        ) from exc
+        raise ValueError(f"{name} must be a two-number percentage range") from exc
 
     normalized_bounds: list[float] = []
     for value in (lower, upper):
@@ -1049,9 +1048,7 @@ def _normalize_open_density_range(
         try:
             normalized = float(value)
         except (TypeError, ValueError) as exc:
-            raise ValueError(
-                f"{name} bounds must be numbers from 0 to 100"
-            ) from exc
+            raise ValueError(f"{name} bounds must be numbers from 0 to 100") from exc
         if not math.isfinite(normalized) or not 0.0 <= normalized <= 100.0:
             raise ValueError(f"{name} bounds must be numbers from 0 to 100")
         normalized_bounds.append(normalized)
@@ -1074,17 +1071,24 @@ def _relation_density_percent(
 
 
 def _pattern_counts(reactions: Iterable[ConcreteReaction]) -> Counter[str]:
+    """Perform the internal pattern counts operation.
+
+    :param reactions: Value for ``reactions``.
+    :type reactions: Iterable[ConcreteReaction]
+    :return: Result of the operation.
+    :rtype: Counter[str]
+    """
     return Counter(
-        concrete_reaction_to_reaction(reaction).pattern
-        for reaction in reactions
+        concrete_reaction_to_reaction(reaction).pattern for reaction in reactions
     )
+
 
 # ---------------------------------------------------------------------------
 # Exact connected subnetwork selection
 # ---------------------------------------------------------------------------
 
 
-def select_connected_subnetwork(
+def select_connected_subnetwork(  # noqa: C901
     candidates: Sequence[ConcreteReaction],
     *,
     target_molecules: Optional[int] = None,
@@ -1227,7 +1231,9 @@ def select_connected_subnetwork(
         else None
     )
 
-    canonicalize_value = _canonicalize_molecule if canonicalize else lambda x: str(x).strip()
+    canonicalize_value = (
+        _canonicalize_molecule if canonicalize else lambda x: str(x).strip()
+    )
     required = frozenset(canonicalize_value(str(x)) for x in required_molecules)
     base = clean_concrete_reactions(
         base_reactions,
@@ -1242,7 +1248,10 @@ def select_connected_subnetwork(
 
     if pattern_targets is not None:
         exceeded = {
-            name: {"base": int(base_pattern_counts[name]), "target": pattern_targets[name]}
+            name: {
+                "base": int(base_pattern_counts[name]),
+                "target": pattern_targets[name],
+            }
             for name in REACTION_PATTERN_ORDER
             if base_pattern_counts[name] > pattern_targets[name]
         }
@@ -1277,9 +1286,7 @@ def select_connected_subnetwork(
         drop_identity_reactions=True,
     )
     pool = tuple(
-        reaction
-        for reaction in cleaned_candidates
-        if reaction.key not in base_keys
+        reaction for reaction in cleaned_candidates if reaction.key not in base_keys
     )
     if not pool and not _targets_satisfied(
         len(base_species), len(base), target_molecules, target_reactions
@@ -1306,13 +1313,9 @@ def select_connected_subnetwork(
     max_new_per_edge = max((len(s) for s in species_sets), default=0)
     master_rng = random.Random(random_seed)
     rejected_symmetry_profiles: Counter[tuple[int, ...]] = Counter()
-    rejected_coupled_symmetry_profiles: Counter[
-        tuple[tuple[str, ...], ...]
-    ] = Counter()
+    rejected_coupled_symmetry_profiles: Counter[tuple[tuple[str, ...], ...]] = Counter()
     rejected_obligatory_relation_profiles: Counter[tuple[int, int]] = Counter()
-    rejected_obligatory_density_profiles: Counter[
-        tuple[float, float]
-    ] = Counter()
+    rejected_obligatory_density_profiles: Counter[tuple[float, float]] = Counter()
 
     for attempt in range(attempts):
         rng = random.Random(master_rng.randrange(2**63))
@@ -1388,8 +1391,7 @@ def select_connected_subnetwork(
                             and observed_sizes == normalized_orbit_sizes
                         )
                     coupled_profile = tuple(
-                        tuple(orbit)
-                        for orbit in symmetry_analysis["coupled_orbits"]
+                        tuple(orbit) for orbit in symmetry_analysis["coupled_orbits"]
                     )
                     if exclude_coupled_symmetry and coupled_profile:
                         symmetry_matches = False
@@ -1433,30 +1435,24 @@ def select_connected_subnetwork(
                     if normalized_oligomer_range is not None:
                         lower, upper = normalized_oligomer_range
                         relation_matches = (
-                            relation_matches
-                            and lower < observed_relations[1] < upper
+                            relation_matches and lower < observed_relations[1] < upper
                         )
                     if normalized_isomer_density_range is not None:
                         lower, upper = normalized_isomer_density_range
                         relation_matches = (
-                            relation_matches
-                            and lower < observed_densities[0] < upper
+                            relation_matches and lower < observed_densities[0] < upper
                         )
                     if normalized_oligomer_density_range is not None:
                         lower, upper = normalized_oligomer_density_range
                         relation_matches = (
-                            relation_matches
-                            and lower < observed_densities[1] < upper
+                            relation_matches and lower < observed_densities[1] < upper
                         )
                     if not relation_matches:
                         rejected_obligatory_relation_profiles[observed_relations] += 1
                         rounded_densities = tuple(
-                            round(value, 6)
-                            for value in observed_densities
+                            round(value, 6) for value in observed_densities
                         )
-                        rejected_obligatory_density_profiles[
-                            rounded_densities
-                        ] += 1
+                        rejected_obligatory_density_profiles[rounded_densities] += 1
 
                 if symmetry_matches and relation_matches:
                     metadata = dict(network.metadata)
@@ -1466,7 +1462,8 @@ def select_connected_subnetwork(
                                 "target_symmetry_orbits": target_symmetry_orbits,
                                 "target_symmetry_orbit_sizes": (
                                     list(normalized_orbit_sizes)
-                                    if normalized_orbit_sizes is not None else None
+                                    if normalized_orbit_sizes is not None
+                                    else None
                                 ),
                                 "exclude_coupled_symmetry": bool(
                                     exclude_coupled_symmetry
@@ -1479,11 +1476,13 @@ def select_connected_subnetwork(
                             {
                                 "target_isomer_relations": (
                                     list(normalized_isomer_range)
-                                    if normalized_isomer_range is not None else None
+                                    if normalized_isomer_range is not None
+                                    else None
                                 ),
                                 "target_oligomer_relations": (
                                     list(normalized_oligomer_range)
-                                    if normalized_oligomer_range is not None else None
+                                    if normalized_oligomer_range is not None
+                                    else None
                                 ),
                                 "target_isomer_density_percent": (
                                     list(normalized_isomer_density_range)
@@ -1538,7 +1537,8 @@ def select_connected_subnetwork(
                 pattern_name = candidate_patterns[idx]
                 if (
                     pattern_targets is not None
-                    and current_pattern_counts[pattern_name] >= pattern_targets[pattern_name]
+                    and current_pattern_counts[pattern_name]
+                    >= pattern_targets[pattern_name]
                 ):
                     continue
 
@@ -1546,7 +1546,10 @@ def select_connected_subnetwork(
                 connected_after = connected | set(reaction_species)
                 selected_count_after = len(selected) + 1
 
-                if target_molecules is not None and len(connected_after) > target_molecules:
+                if (
+                    target_molecules is not None
+                    and len(connected_after) > target_molecules
+                ):
                     continue
                 if (
                     target_reactions is not None
@@ -1591,7 +1594,8 @@ def select_connected_subnetwork(
                 )
                 if pattern_targets is not None:
                     remaining = (
-                        pattern_targets[pattern_name] - current_pattern_counts[pattern_name]
+                        pattern_targets[pattern_name]
+                        - current_pattern_counts[pattern_name]
                     )
                     target_for_pattern = max(1, pattern_targets[pattern_name])
                     score += 40.0 * (remaining / target_for_pattern)
@@ -1609,8 +1613,7 @@ def select_connected_subnetwork(
             best_score = shortlist[0][0]
             temperature = 2.0
             weights = [
-                math.exp((score - best_score) / temperature)
-                for score, _ in shortlist
+                math.exp((score - best_score) / temperature) for score, _ in shortlist
             ]
             chosen_idx = rng.choices(
                 [idx for _, idx in shortlist],
@@ -1645,25 +1648,28 @@ def select_connected_subnetwork(
         "reaction_pattern_targets": pattern_targets,
         "target_symmetry_orbits": target_symmetry_orbits,
         "target_symmetry_orbit_sizes": (
-            list(normalized_orbit_sizes)
-            if normalized_orbit_sizes is not None else None
+            list(normalized_orbit_sizes) if normalized_orbit_sizes is not None else None
         ),
         "exclude_coupled_symmetry": bool(exclude_coupled_symmetry),
         "target_isomer_relations": (
             list(normalized_isomer_range)
-            if normalized_isomer_range is not None else None
+            if normalized_isomer_range is not None
+            else None
         ),
         "target_oligomer_relations": (
             list(normalized_oligomer_range)
-            if normalized_oligomer_range is not None else None
+            if normalized_oligomer_range is not None
+            else None
         ),
         "target_isomer_density_percent": (
             list(normalized_isomer_density_range)
-            if normalized_isomer_density_range is not None else None
+            if normalized_isomer_density_range is not None
+            else None
         ),
         "target_oligomer_density_percent": (
             list(normalized_oligomer_density_range)
-            if normalized_oligomer_density_range is not None else None
+            if normalized_oligomer_density_range is not None
+            else None
         ),
         "rejected_symmetry_profiles": {
             str(list(profile)): count
@@ -1671,21 +1677,15 @@ def select_connected_subnetwork(
         },
         "rejected_coupled_symmetry_profiles": {
             str([list(orbit) for orbit in profile]): count
-            for profile, count in sorted(
-                rejected_coupled_symmetry_profiles.items()
-            )
+            for profile, count in sorted(rejected_coupled_symmetry_profiles.items())
         },
         "rejected_obligatory_relation_profiles": {
             str(list(profile)): count
-            for profile, count in sorted(
-                rejected_obligatory_relation_profiles.items()
-            )
+            for profile, count in sorted(rejected_obligatory_relation_profiles.items())
         },
         "rejected_obligatory_density_profiles": {
             str(list(profile)): count
-            for profile, count in sorted(
-                rejected_obligatory_density_profiles.items()
-            )
+            for profile, count in sorted(rejected_obligatory_density_profiles.items())
         },
         "base_reaction_pattern_counts": {
             name: int(base_pattern_counts[name]) for name in REACTION_PATTERN_ORDER
@@ -1917,7 +1917,10 @@ def _selection_complete(
         return False
     if pattern_targets is not None and strict_pattern_counts:
         observed = current_pattern_counts or {}
-        if any(int(observed.get(name, 0)) != int(pattern_targets[name]) for name in REACTION_PATTERN_ORDER):
+        if any(
+            int(observed.get(name, 0)) != int(pattern_targets[name])
+            for name in REACTION_PATTERN_ORDER
+        ):
             return False
     return _targets_satisfied(
         len(connected), len(selected), target_molecules, target_reactions
@@ -1943,9 +1946,7 @@ def _targets_satisfied(
     :return: Whether all specified targets are satisfied.
     :rtype: bool
     """
-    return (
-        target_molecules is None or n_molecules == target_molecules
-    ) and (
+    return (target_molecules is None or n_molecules == target_molecules) and (
         target_reactions is None or n_reactions == target_reactions
     )
 
@@ -1955,7 +1956,7 @@ def _targets_satisfied(
 # ---------------------------------------------------------------------------
 
 
-def generate_mod_network(
+def generate_mod_network(  # noqa: C901
     seed_molecules: Sequence[str],
     rules: Sequence[Any],
     *,
@@ -2094,15 +2095,11 @@ def generate_mod_network(
     """
     output_mode = str(output_mode).strip().lower()
     if output_mode not in {"selected", "all", "both"}:
-        raise ValueError(
-            "output_mode must be 'selected', 'all', or 'both'"
-        )
+        raise ValueError("output_mode must be 'selected', 'all', or 'both'")
 
     selection_scope = str(selection_scope).strip().lower()
     if selection_scope not in {"seeded", "any_connected"}:
-        raise ValueError(
-            "selection_scope must be 'seeded' or 'any_connected'"
-        )
+        raise ValueError("selection_scope must be 'seeded' or 'any_connected'")
 
     if reaction_pattern_ratios is not None and target_reactions is None:
         raise ValueError(
@@ -2263,7 +2260,8 @@ def generate_mod_network(
         "isolated_dg_molecules": list(isolated_dg_molecules),
         "reaction_pattern_ratios": (
             dict(normalize_reaction_pattern_ratios(reaction_pattern_ratios))
-            if reaction_pattern_ratios is not None else None
+            if reaction_pattern_ratios is not None
+            else None
         ),
         "reaction_pattern_analysis": analyse_reaction_patterns(selected.reactions),
     }
@@ -2463,7 +2461,8 @@ def extend_mod_network(
         "max_shells": max_shells,
         "reaction_pattern_ratios": (
             dict(normalize_reaction_pattern_ratios(reaction_pattern_ratios))
-            if reaction_pattern_ratios is not None else None
+            if reaction_pattern_ratios is not None
+            else None
         ),
         "reaction_pattern_analysis": analyse_reaction_patterns(network.reactions),
     }
@@ -2597,7 +2596,7 @@ def network_from_syndoku_example(
     )
 
 
-def validate_concrete_network(
+def validate_concrete_network(  # noqa: C901
     reactions: Sequence[ConcreteReaction],
     *,
     target_molecules: Optional[int] = None,
@@ -2632,9 +2631,7 @@ def validate_concrete_network(
     required = set(str(x) for x in required_molecules)
 
     if target_molecules is not None and len(species) != target_molecules:
-        raise ValueError(
-            f"Expected {target_molecules} molecules, found {len(species)}"
-        )
+        raise ValueError(f"Expected {target_molecules} molecules, found {len(species)}")
     if target_reactions is not None and len(reactions) != target_reactions:
         raise ValueError(
             f"Expected {target_reactions} reactions, found {len(reactions)}"
@@ -2732,9 +2729,7 @@ def clean_concrete_reactions(
     :return: Deterministically sorted unique non-identity reactions.
     :rtype: tuple[ConcreteReaction, ...]
     """
-    by_key: dict[
-        tuple[tuple[str, ...], tuple[str, ...]], ConcreteReaction
-    ] = {}
+    by_key: dict[tuple[tuple[str, ...], tuple[str, ...]], ConcreteReaction] = {}
 
     for reaction in reactions:
         if canonicalize:
@@ -2763,14 +2758,11 @@ def clean_concrete_reactions(
         by_key[key] = ConcreteReaction(
             lhs=previous.lhs,
             rhs=previous.rhs,
-            rule_ids=tuple(
-                sorted(set(previous.rule_ids) | set(reaction.rule_ids))
-            ),
+            rule_ids=tuple(sorted(set(previous.rule_ids) | set(reaction.rule_ids))),
             dg_edge_id=previous.dg_edge_id,
         )
 
     return tuple(sorted(by_key.values(), key=lambda reaction: reaction.key))
-
 
 
 def _species_of(reactions: Iterable[ConcreteReaction]) -> set[str]:

@@ -1,15 +1,13 @@
+"""Implementation helpers for :mod:`syndoku.chem.template`."""
+
 from __future__ import annotations
 
-from collections import defaultdict
 from dataclasses import dataclass
 from collections.abc import Mapping as MappingABC
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple, Union
+from typing import Any, Dict, Iterable, Mapping, Optional, Tuple, Union
 
 import networkx as nx
 from synkit.IO import its_to_rsmi
-
-from .reaction import Reaction
-
 
 TemplateRecord = Mapping[str, Any]
 TemplateLike = Union[str, "Template", TemplateRecord]
@@ -73,6 +71,11 @@ class Template:
     rc: Optional[nx.Graph] = None
 
     def __post_init__(self) -> None:
+        """Validate and normalize the initialized instance.
+
+        :return: Result of the operation.
+        :rtype: None
+        """
         arity_rule = self.rule
 
         if arity_rule is not None:
@@ -193,7 +196,9 @@ class Template:
         """
         template_id = tid or record.get("id") or record.get("tid")
         if template_id is None:
-            raise ValueError("Template record must contain 'id' or caller must pass tid=")
+            raise ValueError(
+                "Template record must contain 'id' or caller must pass tid="
+            )
 
         rc = record.get("rc")
 
@@ -312,6 +317,7 @@ def _template_from_tpool_item(tid: str, value: TemplateLike) -> Template:
         "tpool values must be rule strings, nx.Graph objects, Template objects, "
         "or records containing 'rule'/'smirks' and optional 'rc'"
     )
+
 
 def records_to_tpool(
     records: Iterable[Mapping[str, Any]],

@@ -1,3 +1,5 @@
+"""Implementation helpers for :mod:`syndoku.benchmarks.kegg.build_m00001`."""
+
 from __future__ import annotations
 
 import argparse
@@ -67,6 +69,13 @@ R07159_MANUAL_RULE = (
 
 
 def _read_json(path: Path) -> dict[str, Any]:
+    """Perform the internal read json operation.
+
+    :param path: Value for ``path``.
+    :type path: Path
+    :return: Result of the operation.
+    :rtype: dict[str, Any]
+    """
     with path.open(encoding="utf-8") as handle:
         return json.load(handle)
 
@@ -81,9 +90,7 @@ def _module_from_input(data: Mapping[str, Any]) -> dict[str, Any]:
         return copy.deepcopy(dict(module))
 
     if data.get("module_id") not in (None, MODULE_ID):
-        raise ValueError(
-            f"Expected module {MODULE_ID}, got {data.get('module_id')!r}"
-        )
+        raise ValueError(f"Expected module {MODULE_ID}, got {data.get('module_id')!r}")
     return copy.deepcopy(dict(data))
 
 
@@ -289,6 +296,11 @@ def build_rc(
 
 
 def _parse_args() -> argparse.Namespace:
+    """Perform the internal parse args operation.
+
+    :return: Result of the operation.
+    :rtype: argparse.Namespace
+    """
     parser = argparse.ArgumentParser(
         description="Build M00001_abs.json and M00001_abs_rc.json."
     )
@@ -308,6 +320,11 @@ def _parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
+    """Perform the main operation.
+
+    :return: Result of the operation.
+    :rtype: None
+    """
     args = _parse_args()
     if not args.rc_only:
         build_abs(args.abs_output, input_path=args.input)

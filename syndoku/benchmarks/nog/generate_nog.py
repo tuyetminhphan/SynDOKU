@@ -164,9 +164,7 @@ def _save_network(
             "target_symmetry_orbit_sizes": list(SYMMETRY_ORBIT_SIZES),
             "exclude_coupled_symmetry": True,
             "symmetry_orbit_analysis": symmetry_analysis,
-            "target_isomer_relations": network.metadata.get(
-                "target_isomer_relations"
-            ),
+            "target_isomer_relations": network.metadata.get("target_isomer_relations"),
             "target_oligomer_relations": network.metadata.get(
                 "target_oligomer_relations"
             ),
@@ -206,7 +204,9 @@ def generate_experiment(
     if any(size <= 0 for size in normalized_sizes):
         raise ValueError("All network sizes must be positive")
 
-    output_dir = output_dir if output_dir.is_absolute() else REPOSITORY_ROOT / output_dir
+    output_dir = (
+        output_dir if output_dir.is_absolute() else REPOSITORY_ROOT / output_dir
+    )
     planned_paths = [
         output_dir / f"network_{size}_seed{seed}.json"
         for seed in normalized_seeds
@@ -221,9 +221,7 @@ def generate_experiment(
         )
 
     output_dir.mkdir(parents=True, exist_ok=True)
-    rules, template_pool = _load_rules_and_templates(
-        REPOSITORY_ROOT / "data/nog/rules"
-    )
+    rules, template_pool = _load_rules_and_templates(REPOSITORY_ROOT / "data/nog/rules")
 
     generated: list[Path] = []
     for seed in normalized_seeds:
@@ -270,12 +268,8 @@ def generate_experiment(
                     exclude_coupled_symmetry=True,
                     target_isomer_relations=None,
                     target_oligomer_relations=None,
-                    target_isomer_density_percent=(
-                        target_isomer_density_percent
-                    ),
-                    target_oligomer_density_percent=(
-                        target_oligomer_density_percent
-                    ),
+                    target_isomer_density_percent=(target_isomer_density_percent),
+                    target_oligomer_density_percent=(target_oligomer_density_percent),
                 )
 
             output_path = output_dir / f"network_{size}_seed{seed}.json"
@@ -300,6 +294,11 @@ def generate_experiment(
 
 
 def _parse_args() -> argparse.Namespace:
+    """Perform the internal parse args operation.
+
+    :return: Result of the operation.
+    :rtype: argparse.Namespace
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sizes", nargs="+", type=int, default=DEFAULT_SIZES)
     parser.add_argument("--seeds", nargs="+", type=int, default=DEFAULT_SEEDS)
@@ -339,6 +338,11 @@ def _parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
+    """Perform the main operation.
+
+    :return: Result of the operation.
+    :rtype: None
+    """
     args = _parse_args()
     generate_experiment(
         sizes=args.sizes,

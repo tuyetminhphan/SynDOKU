@@ -1,5 +1,10 @@
 import time
+import json
+import tempfile
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import pandas as pd
 
@@ -11,14 +16,34 @@ from syndoku.benchmarks.experiment_setting import (
     NUMERIC_COLUMNS,
     RESULT_COLUMNS,
     call_with_timeout,
+    aggregate_traces,
+    build_combined_results,
+    canonicalize_ground_truth,
+    completed_run_numbers,
     ensure_result_columns,
+    get_existing_run_rows,
+    get_mapping_value,
     infer_network_size,
-    make_solver,
+    load_configurations_from_json,
+    load_existing_results,
+    make_failed_row,
     make_summary_rows,
     matching_existing_runs,
+    next_run_number,
     normalize_benchmark_mode,
     normalize_cache_policy,
+    normalize_configurations,
+    normalize_job_order,
+    normalize_networks,
     order_benchmark_jobs,
+    run_once,
+    safe_float,
+    safe_int,
+    select_configurations,
+    sort_combined_results,
+    trace_domain_reduction,
+    trace_is_prune,
+    validate_configuration,
 )
 
 
@@ -257,6 +282,209 @@ class TestBenchmarkModes(unittest.TestCase):
         legacy["Branches"] = 99
         normalized = ensure_result_columns(pd.DataFrame([legacy]))
         self.assertNotIn("Branches", normalized.columns)
+
+    def test_scalar_configuration_and_trace_helpers(self):
+        """Exercise tolerant conversions, validation, and trace aggregation."""
+        self.assertEqual(safe_int("3"), 3)
+        self.assertEqual(safe_int("bad", 4), 4)
+        self.assertEqual(safe_float("2.5"), 2.5)
+        self.assertEqual(safe_float(None, 7.0), 7.0)
+        self.assertEqual(get_mapping_value({"x": "5"}, "x"), 5)
+        self.assertEqual(get_mapping_value(None, "x", 9), 9)
+        self.assertEqual(normalize_job_order("blocked"), "config_major")
+        self.assertEqual(normalize_job_order("shuffle"), "random")
+        with self.assertRaises(ValueError):
+            normalize_job_order("bad")
+        config = {flag: False for flag in ("M", "I/O", "C", "F", "S")}
+        self.assertEqual(validate_configuration("B", config)["solver_kwargs"], {})
+        with self.assertRaises(ValueError):
+            validate_configuration("B", {})
+        with self.assertRaises(TypeError):
+            validate_configuration("B", {**config, "solver_kwargs": []})
+        self.assertEqual(list(normalize_configurations({"B": config})), ["B"])
+        self.assertEqual(list(select_configurations({"B": config}, ["B"])), ["B"])
+        with self.assertRaises(KeyError):
+            select_configurations({"B": config}, ["missing"])
+
+        trace = SimpleNamespace(
+            kind="domain",
+            event="wipeout",
+            result=False,
+            before_sizes={"A": 3},
+            after_sizes={"A": 1},
+        )
+        self.assertEqual(trace_domain_reduction(trace), 2)
+        self.assertTrue(trace_is_prune(trace))
+        exact = SimpleNamespace(
+            kind="exact",
+            event="failure",
+            result=False,
+            before_sizes={},
+            after_sizes={},
+        )
+        self.assertFalse(trace_is_prune(exact))
+        aggregate = aggregate_traces([trace, exact])
+        self.assertEqual(aggregate["domain_reductions"], 2)
+        self.assertEqual(aggregate["pruning_count"], 1)
+
+    def test_file_configuration_and_network_helpers(self):
+        """Load configurations, ground truth, networks, and inferred sizes."""
+        config = {flag: False for flag in ("M", "I/O", "C", "F", "S")}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config_path = root / "configs.json"
+            config_path.write_text(json.dumps({"B": config}), encoding="utf-8")
+            self.assertEqual(list(load_configurations_from_json(config_path)), ["B"])
+            config_path.write_text("[]", encoding="utf-8")
+            with self.assertRaises(TypeError):
+                load_configurations_from_json(config_path)
+
+            network = root / "custom.json"
+            network.write_text(
+                json.dumps(
+                    {
+                        "meta": {"n_molecules": 7},
+                        "examples": [{"spool": ["C"]}],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            self.assertEqual(infer_network_size("custom", network), 7)
+            self.assertEqual(infer_network_size("custom", root / "missing"), "")
+            self.assertEqual(len(normalize_networks(network)), 1)
+            self.assertEqual(len(normalize_networks({"N": network})), 1)
+            with self.assertRaises(ValueError):
+                normalize_networks([])
+            with self.assertRaises(FileNotFoundError):
+                normalize_networks(root / "missing")
+        self.assertEqual(canonicalize_ground_truth({"A": "OC"}), {"A": "CO"})
+
+    def test_existing_rows_failed_rows_and_run_numbers(self):
+        """Handle missing CSVs, summary rows, failures, and malformed run IDs."""
+        self.assertTrue(load_existing_results(None).empty)
+        config = {flag: False for flag in ("M", "I/O", "C", "F", "S")}
+        failed = make_failed_row(
+            network_name="network_2",
+            network_path="/tmp/missing.json",
+            config_name="B",
+            config=config,
+            repetition=1,
+            exception=RuntimeError("boom"),
+        )
+        self.assertEqual(failed["Status"], "failed")
+        run = self._run_row("performance", 1.0)
+        run["Run"] = "2"
+        summary = dict(run)
+        summary["Row type"] = "mean"
+        malformed = dict(run)
+        malformed["Run"] = "bad"
+        rows = ensure_result_columns(pd.DataFrame([run, summary, malformed]))
+        runs = get_existing_run_rows(rows)
+        self.assertEqual(len(runs), 2)
+        self.assertEqual(
+            completed_run_numbers(
+                runs,
+                network_name="NOG-test",
+                network_path="/tmp/nog-test.json",
+                config_name="B1",
+            ),
+            {2},
+        )
+        self.assertEqual(
+            next_run_number(
+                runs,
+                network_name="NOG-test",
+                network_path="/tmp/nog-test.json",
+                config_name="B1",
+            ),
+            3,
+        )
+
+    def test_run_once_with_mocked_solver(self):
+        """Assemble one diagnostic benchmark row from solver statistics."""
+        config = {
+            **{flag: True for flag in ("M", "I/O", "C", "F", "S")},
+            "solver_kwargs": {},
+        }
+        problem = SimpleNamespace(
+            symmetry_orbits=(("A", "B"),),
+        )
+        result = SimpleNamespace(
+            info={
+                "solution_count": 1,
+                "stats": {
+                    "nodes": 3,
+                    "constraint_checks": {
+                        "AtomBalance": 4,
+                        "TemplateValidation": 5,
+                    },
+                },
+            },
+            elapsed_sec=0.25,
+            solutions=[{"A": "C", "B": "O"}],
+        )
+        solver = SimpleNamespace(
+            last_traces=[
+                SimpleNamespace(
+                    kind="domain",
+                    event="prune",
+                    result=False,
+                    before_sizes={"A": 2},
+                    after_sizes={"A": 1},
+                )
+            ],
+            solve=lambda **_kwargs: result,
+        )
+        with (
+            patch(
+                "syndoku.benchmarks.experiment_setting.load_problem_and_ground_truth",
+                return_value=(problem, {"A": "C", "B": "O"}),
+            ),
+            patch(
+                "syndoku.benchmarks.experiment_setting.make_solver",
+                return_value=solver,
+            ),
+            patch(
+                "syndoku.benchmarks.experiment_setting.assess_solve_result",
+                return_value={"correct_solution_indices": [0]},
+            ),
+            patch(
+                "syndoku.benchmarks.experiment_setting.clear_benchmark_caches"
+            ) as clear,
+        ):
+            row = run_once(
+                network_name="network_2",
+                network_path="/tmp/network_2.json",
+                config_name="B",
+                config=config,
+                repetition=1,
+                benchmark_mode="diagnostic",
+            )
+        self.assertEqual(row["Correct sol."], 1)
+        self.assertEqual(row["Dom. red."], 1)
+        self.assertEqual(row["Nodes"], 3)
+        clear.assert_called_once()
+
+    def test_combined_result_ordering(self):
+        """Sort run and summary rows by requested network/configuration order."""
+        first = self._run_row("performance", 1.0)
+        first.update({"Network": "B", "Config.": "B2", "Run": "bad"})
+        second = self._run_row("performance", 2.0)
+        second.update({"Network": "A", "Config.": "B1", "Run": 1})
+        rows = ensure_result_columns(pd.DataFrame([first, second]))
+        sorted_rows = sort_combined_results(
+            rows,
+            network_order=["A", "B"],
+            config_order=["B1", "B2"],
+        )
+        self.assertEqual(sorted_rows.iloc[0]["Network"], "A")
+        combined = build_combined_results(
+            rows,
+            network_order=["A", "B"],
+            config_order=["B1", "B2"],
+            summary_grouping="network_size",
+        )
+        self.assertGreater(len(combined), len(rows))
 
 
 if __name__ == "__main__":

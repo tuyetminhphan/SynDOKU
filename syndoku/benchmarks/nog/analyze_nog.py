@@ -23,9 +23,7 @@ from syndoku.benchmarks.analyse import analyze_networks_to_csv
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_DATA_DIR = (
-    REPOSITORY_ROOT / "data/nog/mod_network_control/original_networks"
-)
+DEFAULT_DATA_DIR = REPOSITORY_ROOT / "data/nog/mod_network_control/original_networks"
 DEFAULT_EXTENDED_SUBDIR = "extended_reactions"
 DEFAULT_SIZES = (42, 63, 84, 105)
 DEFAULT_SEEDS = tuple(range(10))
@@ -48,11 +46,7 @@ def _parse_multiplier(value: str) -> Fraction:
 
 def _normalize_multiplier(value: int | float | str | Fraction) -> Fraction:
     """Normalize one API multiplier without binary floating-point drift."""
-    multiplier = (
-        value
-        if isinstance(value, Fraction)
-        else Fraction(str(value))
-    )
+    multiplier = value if isinstance(value, Fraction) else Fraction(str(value))
     if multiplier <= 1:
         raise ValueError("Reaction multipliers must be greater than one")
     return multiplier
@@ -79,9 +73,7 @@ def load_multiplier_search_result(
     elif (search_result / "multiplier_search.json").is_file():
         manifests = [search_result / "multiplier_search.json"]
     elif search_result.is_dir():
-        manifests = sorted(
-            search_result.glob("multiplier_*/multiplier_search.json")
-        )
+        manifests = sorted(search_result.glob("multiplier_*/multiplier_search.json"))
     else:
         raise FileNotFoundError(
             f"Multiplier search result does not exist: {search_result}"
@@ -89,8 +81,7 @@ def load_multiplier_search_result(
 
     if not manifests:
         raise FileNotFoundError(
-            "No multiplier_search.json was found under "
-            f"{search_result}"
+            "No multiplier_search.json was found under " f"{search_result}"
         )
     if len(manifests) > 1:
         paths = "\n".join(str(path) for path in manifests)
@@ -105,9 +96,7 @@ def load_multiplier_search_result(
         raise TypeError("multiplier_search.json must contain a JSON object")
     selected = manifest.get("selected_multiplier")
     if selected is None:
-        raise ValueError(
-            f"{manifest_path} does not define selected_multiplier"
-        )
+        raise ValueError(f"{manifest_path} does not define selected_multiplier")
     multiplier = _normalize_multiplier(str(selected))
     return manifest_path.parent, multiplier, manifest
 
@@ -126,10 +115,7 @@ def build_reaction_count_network_paths(
     normalized_sizes = tuple(int(size) for size in sizes)
     normalized_seeds = tuple(int(seed) for seed in seeds)
     normalized_multipliers = tuple(
-        dict.fromkeys(
-            _normalize_multiplier(value)
-            for value in reaction_multipliers
-        )
+        dict.fromkeys(_normalize_multiplier(value) for value in reaction_multipliers)
     )
     if not normalized_sizes:
         raise ValueError("At least one network size is required")
@@ -155,9 +141,7 @@ def build_reaction_count_network_paths(
             for multiplier in normalized_multipliers:
                 extended_reactions = _target_reactions(size, multiplier)
                 extended_name = f"{source_stem}_r{extended_reactions}"
-                networks[extended_name] = (
-                    extended_dir / f"{extended_name}.json"
-                )
+                networks[extended_name] = extended_dir / f"{extended_name}.json"
     return networks
 
 
@@ -167,9 +151,7 @@ def analyze_reaction_count_nog(
     extended_data_dir: Path | None = None,
     sizes: Sequence[int] = DEFAULT_SIZES,
     seeds: Sequence[int] = DEFAULT_SEEDS,
-    reaction_multipliers: Sequence[
-        int | float | str | Fraction
-    ] | None = None,
+    reaction_multipliers: Sequence[int | float | str | Fraction] | None = None,
     multiplier_search_result: Path | None = None,
     output_csv: Path | None = None,
     example_index: int = 0,
@@ -236,6 +218,11 @@ def analyze_reaction_count_nog(
 
 
 def _parse_args() -> argparse.Namespace:
+    """Perform the internal parse args operation.
+
+    :return: Result of the operation.
+    :rtype: argparse.Namespace
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--data-dir",
@@ -299,6 +286,11 @@ def _parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
+    """Perform the main operation.
+
+    :return: Result of the operation.
+    :rtype: None
+    """
     args = _parse_args()
     analyze_reaction_count_nog(
         data_dir=args.data_dir,

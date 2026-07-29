@@ -1,3 +1,5 @@
+"""Implementation helpers for :mod:`syndoku.benchmarks.check_problem`."""
+
 from __future__ import annotations
 
 from typing import Dict, Any, Optional, Mapping, List, Tuple
@@ -79,15 +81,20 @@ def _rxn_to_rsmi_from_smiles_assignment(
     :rtype: str
     """
 
-    def expand_side(terms) -> List[str]:
+    def expand_side(terms: Any) -> List[str]:
+        """Perform the expand side operation.
+
+        :param terms: Value for ``terms``.
+        :type terms: Any
+        :return: Result of the operation.
+        :rtype: List[str]
+        """
         out: List[str] = []
 
         for term in terms:
             smi = smiles_assignment.get(term.letter)
             if smi is None:
-                raise KeyError(
-                    f"Missing SMILES assignment for letter {term.letter!r}"
-                )
+                raise KeyError(f"Missing SMILES assignment for letter {term.letter!r}")
 
             out.extend([smi] * int(term.coeff))
 
@@ -119,9 +126,7 @@ def _reaction_key(
     """
     if return_rsmi:
         if smiles_assignment is None:
-            raise ValueError(
-                "return_rsmi=True requires smiles_assignment."
-            )
+            raise ValueError("return_rsmi=True requires smiles_assignment.")
 
         return _rxn_to_rsmi_from_smiles_assignment(
             rxn,
@@ -219,10 +224,7 @@ def check_template_match_problem(
 
     if map_rxn2temp is None:
         map_rxn2temp = rxn2temp(
-            reactions,
-            problem.tpool,
-            relaxed=relaxed,
-            filter=filter
+            reactions, problem.tpool, relaxed=relaxed, filter=filter
         )
 
     tm = TemplateValidation()

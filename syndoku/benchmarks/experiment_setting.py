@@ -1,3 +1,5 @@
+"""Implementation helpers for :mod:`syndoku.benchmarks.experiment_setting`."""
+
 from __future__ import annotations
 import gc
 import json
@@ -64,10 +66,17 @@ def call_with_timeout(
     previous_timer = signal.getitimer(signal.ITIMER_REAL)
 
     def raise_timeout(signum: int, frame: Any) -> None:
+        """Perform the raise timeout operation.
+
+        :param signum: Value for ``signum``.
+        :type signum: int
+        :param frame: Value for ``frame``.
+        :type frame: Any
+        :return: Result of the operation.
+        :rtype: None
+        """
         del signum, frame
-        raise BenchmarkTimeoutError(
-            f"Benchmark solve exceeded {seconds:g} seconds."
-        )
+        raise BenchmarkTimeoutError(f"Benchmark solve exceeded {seconds:g} seconds.")
 
     signal.signal(signal.SIGALRM, raise_timeout)
     signal.setitimer(signal.ITIMER_REAL, seconds)
@@ -79,10 +88,10 @@ def call_with_timeout(
         signal.signal(signal.SIGALRM, previous_handler)
         if previous_timer[0] > 0 or previous_timer[1] > 0:
             signal.setitimer(
-            signal.ITIMER_REAL,
-            previous_timer[0],
-            previous_timer[1],
-        )
+                signal.ITIMER_REAL,
+                previous_timer[0],
+                previous_timer[1],
+            )
 
 
 DEFAULT_BASE_SOLVER_KWARGS = {
@@ -92,6 +101,7 @@ DEFAULT_BASE_SOLVER_KWARGS = {
     "explicit_h": False,
     "implicit_temp": False,
 }
+
 
 def _make_default_configuration(
     *,
@@ -247,6 +257,15 @@ RESULT_COLUMNS = [
 
 
 def safe_int(value: Any, default: int = 0) -> int:
+    """Perform the safe int operation.
+
+    :param value: Value for ``value``.
+    :type value: Any
+    :param default: Value for ``default``.
+    :type default: int
+    :return: Result of the operation.
+    :rtype: int
+    """
     try:
         return int(value)
     except (TypeError, ValueError):
@@ -254,6 +273,15 @@ def safe_int(value: Any, default: int = 0) -> int:
 
 
 def safe_float(value: Any, default: float = math.nan) -> float:
+    """Perform the safe float operation.
+
+    :param value: Value for ``value``.
+    :type value: Any
+    :param default: Value for ``default``.
+    :type default: float
+    :return: Result of the operation.
+    :rtype: float
+    """
     try:
         return float(value)
     except (TypeError, ValueError):
@@ -265,6 +293,17 @@ def get_mapping_value(
     key: str,
     default: int = 0,
 ) -> int:
+    """Perform the get mapping value operation.
+
+    :param mapping: Value for ``mapping``.
+    :type mapping: Mapping[str, Any] | None
+    :param key: Value for ``key``.
+    :type key: str
+    :param default: Value for ``default``.
+    :type default: int
+    :return: Result of the operation.
+    :rtype: int
+    """
     if mapping is None:
         return default
 
@@ -272,6 +311,13 @@ def get_mapping_value(
 
 
 def normalize_path(path: str | Path) -> str:
+    """Perform the normalize path operation.
+
+    :param path: Value for ``path``.
+    :type path: str | Path
+    :return: Result of the operation.
+    :rtype: str
+    """
     return str(Path(path).expanduser().resolve())
 
 
@@ -408,6 +454,13 @@ def normalize_benchmark_mode(mode: str) -> str:
 def canonicalize_ground_truth(
     ground_truth: Mapping[str, str],
 ) -> dict[str, str]:
+    """Perform the canonicalize ground truth operation.
+
+    :param ground_truth: Value for ``ground_truth``.
+    :type ground_truth: Mapping[str, str]
+    :return: Result of the operation.
+    :rtype: dict[str, str]
+    """
     return {
         str(letter): canonicalize_smiles(smiles)
         for letter, smiles in ground_truth.items()
@@ -416,7 +469,12 @@ def canonicalize_ground_truth(
 
 def load_problem_and_ground_truth(
     path: str | Path,
-):
+) -> tuple[Any, dict[str, str]]:
+    """Perform the load problem and ground truth operation.
+
+    :param path: Value for ``path``.
+    :type path: str | Path
+    """
     problem, ground_truth = from_json(
         path=str(path),
         detect_symmetry=True,
@@ -460,6 +518,13 @@ def validate_configuration(
 def normalize_configurations(
     configurations: Mapping[str, Mapping[str, Any]],
 ) -> dict[str, dict[str, Any]]:
+    """Perform the normalize configurations operation.
+
+    :param configurations: Value for ``configurations``.
+    :type configurations: Mapping[str, Mapping[str, Any]]
+    :return: Result of the operation.
+    :rtype: dict[str, dict[str, Any]]
+    """
     return {
         str(config_name): validate_configuration(
             str(config_name),
@@ -700,6 +765,13 @@ def trace_is_prune(trace: Any) -> bool:
 def aggregate_traces(
     traces: Sequence[Any] | None,
 ) -> dict[str, Any]:
+    """Perform the aggregate traces operation.
+
+    :param traces: Value for ``traces``.
+    :type traces: Sequence[Any] | None
+    :return: Result of the operation.
+    :rtype: dict[str, Any]
+    """
     traces = list(traces or [])
 
     event_counts: Counter[str] = Counter()
@@ -738,6 +810,15 @@ def make_solver(
     config: Mapping[str, Any],
     base_solver_kwargs: Mapping[str, Any] | None = None,
 ) -> BacktrackSolver:
+    """Perform the make solver operation.
+
+    :param config: Value for ``config``.
+    :type config: Mapping[str, Any]
+    :param base_solver_kwargs: Value for ``base_solver_kwargs``.
+    :type base_solver_kwargs: Mapping[str, Any] | None
+    :return: Result of the operation.
+    :rtype: BacktrackSolver
+    """
     shared_solver_kwargs = dict(
         DEFAULT_BASE_SOLVER_KWARGS if base_solver_kwargs is None else base_solver_kwargs
     )
@@ -769,6 +850,31 @@ def run_once(
     random_seed: int = 0,
     timeout_sec: float | None = DEFAULT_RUN_TIMEOUT_SEC,
 ) -> dict[str, Any]:
+    """Perform the run once operation.
+
+    :param network_name: Value for ``network_name``.
+    :type network_name: str
+    :param network_path: Value for ``network_path``.
+    :type network_path: str | Path
+    :param config_name: Value for ``config_name``.
+    :type config_name: str
+    :param config: Value for ``config``.
+    :type config: Mapping[str, Any]
+    :param repetition: Value for ``repetition``.
+    :type repetition: int
+    :param base_solver_kwargs: Value for ``base_solver_kwargs``.
+    :type base_solver_kwargs: Mapping[str, Any] | None
+    :param benchmark_mode: Value for ``benchmark_mode``.
+    :type benchmark_mode: str
+    :param cache_policy: Value for ``cache_policy``.
+    :type cache_policy: str
+    :param random_seed: Value for ``random_seed``.
+    :type random_seed: int
+    :param timeout_sec: Value for ``timeout_sec``.
+    :type timeout_sec: float | None
+    :return: Result of the operation.
+    :rtype: dict[str, Any]
+    """
     benchmark_mode = normalize_benchmark_mode(benchmark_mode)
     cache_policy = normalize_cache_policy(cache_policy)
     collect_traces = benchmark_mode == "diagnostic"
@@ -875,6 +981,27 @@ def make_failed_row(
     benchmark_mode: str = "performance",
     random_seed: int = 0,
 ) -> dict[str, Any]:
+    """Perform the make failed row operation.
+
+    :param network_name: Value for ``network_name``.
+    :type network_name: str
+    :param network_path: Value for ``network_path``.
+    :type network_path: str | Path
+    :param config_name: Value for ``config_name``.
+    :type config_name: str
+    :param config: Value for ``config``.
+    :type config: Mapping[str, Any]
+    :param repetition: Value for ``repetition``.
+    :type repetition: int
+    :param exception: Value for ``exception``.
+    :type exception: Exception
+    :param benchmark_mode: Value for ``benchmark_mode``.
+    :type benchmark_mode: str
+    :param random_seed: Value for ``random_seed``.
+    :type random_seed: int
+    :return: Result of the operation.
+    :rtype: dict[str, Any]
+    """
     row = {
         "Network": network_name,
         "Network size": infer_network_size(network_name, network_path),
@@ -976,7 +1103,15 @@ def matching_existing_runs(
     config_match = run_rows_df["Config."].astype(str) == str(config_name)
 
     if config is not None:
+
         def stored_bool(value: Any) -> bool:
+            """Perform the stored bool operation.
+
+            :param value: Value for ``value``.
+            :type value: Any
+            :return: Result of the operation.
+            :rtype: bool
+            """
             if pd.isna(value):
                 return False
             if isinstance(value, str):
@@ -995,9 +1130,8 @@ def matching_existing_runs(
     if random_seed is None:
         seed_match = True
     else:
-        seed_match = (
-            pd.to_numeric(run_rows_df["Random seed"], errors="coerce")
-            == int(random_seed)
+        seed_match = pd.to_numeric(run_rows_df["Random seed"], errors="coerce") == int(
+            random_seed
         )
 
     if "Data path" in run_rows_df.columns:
@@ -1064,6 +1198,25 @@ def next_run_number(
     benchmark_mode: str = "performance",
     random_seed: int | None = None,
 ) -> int:
+    """Perform the next run number operation.
+
+    :param run_rows_df: Value for ``run_rows_df``.
+    :type run_rows_df: pd.DataFrame
+    :param network_name: Value for ``network_name``.
+    :type network_name: str
+    :param network_path: Value for ``network_path``.
+    :type network_path: str | Path
+    :param config_name: Value for ``config_name``.
+    :type config_name: str
+    :param config: Value for ``config``.
+    :type config: Mapping[str, Any] | None
+    :param benchmark_mode: Value for ``benchmark_mode``.
+    :type benchmark_mode: str
+    :param random_seed: Value for ``random_seed``.
+    :type random_seed: int | None
+    :return: Result of the operation.
+    :rtype: int
+    """
     matched = matching_existing_runs(
         run_rows_df,
         network_name=network_name,
@@ -1090,7 +1243,7 @@ def next_run_number(
 # =============================================================================
 
 
-def make_summary_rows(
+def make_summary_rows(  # noqa: C901
     run_rows_df: pd.DataFrame,
     *,
     summary_grouping: str = "network",
@@ -1108,10 +1261,7 @@ def make_summary_rows(
 
     successful_runs = run_rows_df.loc[
         (run_rows_df["Status"].astype(str).str.lower() == "ok")
-        & (
-            run_rows_df["Benchmark mode"].astype(str).str.lower()
-            == "performance"
-        )
+        & (run_rows_df["Benchmark mode"].astype(str).str.lower() == "performance")
     ].copy()
 
     if successful_runs.empty:
@@ -1255,6 +1405,19 @@ def sort_combined_results(
     config_order: Sequence[str],
     summary_grouping: str = "network",
 ) -> pd.DataFrame:
+    """Perform the sort combined results operation.
+
+    :param combined_df: Value for ``combined_df``.
+    :type combined_df: pd.DataFrame
+    :param network_order: Value for ``network_order``.
+    :type network_order: Sequence[str]
+    :param config_order: Value for ``config_order``.
+    :type config_order: Sequence[str]
+    :param summary_grouping: Value for ``summary_grouping``.
+    :type summary_grouping: str
+    :return: Result of the operation.
+    :rtype: pd.DataFrame
+    """
     result = combined_df.copy()
 
     network_rank = {name: index for index, name in enumerate(network_order)}
@@ -1291,6 +1454,13 @@ def sort_combined_results(
     )
 
     def run_sort_key(row: pd.Series) -> int:
+        """Perform the run sort key operation.
+
+        :param row: Value for ``row``.
+        :type row: pd.Series
+        :return: Result of the operation.
+        :rtype: int
+        """
         if str(row["Row type"]).lower() != "run":
             return 999_999
 
@@ -1356,6 +1526,19 @@ def build_combined_results(
     config_order: Sequence[str],
     summary_grouping: str = "network",
 ) -> pd.DataFrame:
+    """Perform the build combined results operation.
+
+    :param run_rows_df: Value for ``run_rows_df``.
+    :type run_rows_df: pd.DataFrame
+    :param network_order: Value for ``network_order``.
+    :type network_order: Sequence[str]
+    :param config_order: Value for ``config_order``.
+    :type config_order: Sequence[str]
+    :param summary_grouping: Value for ``summary_grouping``.
+    :type summary_grouping: str
+    :return: Result of the operation.
+    :rtype: pd.DataFrame
+    """
     run_rows_df = ensure_result_columns(run_rows_df)
 
     summary_df = make_summary_rows(
@@ -1384,7 +1567,7 @@ def build_combined_results(
 # =============================================================================
 
 
-def run_ablation_benchmark(
+def run_ablation_benchmark(  # noqa: C901
     *,
     data_paths: str | Path | Sequence[str | Path] | Mapping[str, str | Path],
     output_csv: str | Path,

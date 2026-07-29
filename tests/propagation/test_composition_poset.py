@@ -2,7 +2,10 @@ from types import SimpleNamespace
 
 from syndoku.chem.formula import HillFormula
 from syndoku.chem.reaction import Reaction
-from syndoku.propagation.composition_poset import CompositionPoset, CompositionPosetPruner
+from syndoku.propagation.composition_poset import (
+    CompositionPoset,
+    CompositionPosetPruner,
+)
 from syndoku.models.domain import Domain
 from syndoku.propagation.domain_pruner import DomainPruner
 

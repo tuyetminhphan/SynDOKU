@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 """Reaction-pattern utilities built on :mod:`syndoku.chem.reaction`.
 
 Pattern classification is intentionally delegated to ``Reaction.pattern``
@@ -7,11 +5,12 @@ and sorting to ``ReactionNetwork.sorted_by_pattern``. This module only adds
 ratio allocation, input normalization, analysis, and quota tracking.
 """
 
+from __future__ import annotations
+
 from collections import Counter
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping, Sequence
 from syndoku.chem.reaction import Reaction, ReactionNetwork
-
 
 
 REACTION_PATTERN_ORDER: tuple[str, ...] = (
@@ -54,9 +53,7 @@ def sort_reactions_by_pattern(
     all_strings = all(isinstance(value, str) for value in values)
 
     if not (all_objects or all_strings):
-        raise TypeError(
-            "reactions must contain only strings or only Reaction objects"
-        )
+        raise TypeError("reactions must contain only strings or only Reaction objects")
 
     network = (
         ReactionNetwork.from_rxn(values)
@@ -76,8 +73,7 @@ def normalize_pattern_ratios(
     """Normalize ``(1, 1, 2)`` or a pattern-name mapping."""
     if isinstance(ratios, Mapping):
         normalized = {
-            name: float(ratios.get(name, 0.0))
-            for name in REACTION_PATTERN_ORDER
+            name: float(ratios.get(name, 0.0)) for name in REACTION_PATTERN_ORDER
         }
     else:
         values = tuple(float(value) for value in ratios)
@@ -112,10 +108,7 @@ def pattern_target_counts(
         name: total_reactions * normalized[name] / total_weight
         for name in REACTION_PATTERN_ORDER
     }
-    counts = {
-        name: int(raw[name])
-        for name in REACTION_PATTERN_ORDER
-    }
+    counts = {name: int(raw[name]) for name in REACTION_PATTERN_ORDER}
 
     remaining = total_reactions - sum(counts.values())
     remainder_order = sorted(
@@ -132,7 +125,7 @@ def pattern_target_counts(
     return counts
 
 
-def _extract_reaction_strings(
+def _extract_reaction_strings(  # noqa: C901
     source: Any,
     *,
     example_index: int | None = None,
@@ -172,9 +165,7 @@ def _extract_reaction_strings(
                 example_index=None,
             )
 
-        raise ValueError(
-            "Mapping input must contain 'reactions' or 'examples'."
-        )
+        raise ValueError("Mapping input must contain 'reactions' or 'examples'.")
 
     if hasattr(source, "reactions") and not isinstance(source, (str, bytes)):
         return _extract_reaction_strings(
@@ -183,9 +174,7 @@ def _extract_reaction_strings(
         )
 
     if isinstance(source, (str, bytes)):
-        raise TypeError(
-            "Pass an iterable of reaction strings, not one bare string."
-        )
+        raise TypeError("Pass an iterable of reaction strings, not one bare string.")
 
     output: list[str] = []
     for item in source:
@@ -196,15 +185,14 @@ def _extract_reaction_strings(
         elif hasattr(item, "text") and callable(item.text):
             output.append(str(item.text()))
         else:
-            raise TypeError(
-                "Unsupported reaction item: "
-                f"{type(item).__name__}"
-            )
+            raise TypeError("Unsupported reaction item: " f"{type(item).__name__}")
     return tuple(output)
 
 
 @dataclass(frozen=True)
 class PatternAnalysis:
+    """Summarize reaction-pattern counts, fractions, and arities."""
+
     n_reactions: int
     counts: dict[str, int]
     fractions: dict[str, float]
@@ -213,15 +201,18 @@ class PatternAnalysis:
     stoichiometric_arity_counts: dict[str, int]
 
     def to_dict(self) -> dict[str, object]:
+        """Perform the to dict operation.
+
+        :return: Result of the operation.
+        :rtype: dict[str, object]
+        """
         return {
             "n_reactions": self.n_reactions,
             "counts": dict(self.counts),
             "fractions": dict(self.fractions),
             "normalized_ratio": dict(self.normalized_ratio),
             "distinct_arity_counts": dict(self.distinct_arity_counts),
-            "stoichiometric_arity_counts": dict(
-                self.stoichiometric_arity_counts
-            ),
+            "stoichiometric_arity_counts": dict(self.stoichiometric_arity_counts),
         }
 
 
@@ -241,24 +232,17 @@ def analyse_reaction_patterns(
     )
     network = ReactionNetwork.from_str(reaction_strings)
 
-    pattern_counts = Counter(
-        reaction.pattern
-        for reaction in network
-    )
+    pattern_counts = Counter(reaction.pattern for reaction in network)
     distinct_arity_counts = Counter(
         f"{reaction.distinct_arity[0]}-to-{reaction.distinct_arity[1]}"
         for reaction in network
     )
     stoichiometric_arity_counts = Counter(
-        f"{reaction.arity[0]}-to-{reaction.arity[1]}"
-        for reaction in network
+        f"{reaction.arity[0]}-to-{reaction.arity[1]}" for reaction in network
     )
 
     total = len(network)
-    counts = {
-        name: int(pattern_counts[name])
-        for name in REACTION_PATTERN_ORDER
-    }
+    counts = {name: int(pattern_counts[name]) for name in REACTION_PATTERN_ORDER}
     fractions = {
         name: (counts[name] / total if total else 0.0)
         for name in REACTION_PATTERN_ORDER
@@ -267,8 +251,7 @@ def analyse_reaction_patterns(
     positive = [count for count in counts.values() if count > 0]
     denominator = min(positive) if positive else 1
     normalized_ratio = {
-        name: counts[name] / denominator
-        for name in REACTION_PATTERN_ORDER
+        name: counts[name] / denominator for name in REACTION_PATTERN_ORDER
     }
 
     return PatternAnalysis(
@@ -277,9 +260,7 @@ def analyse_reaction_patterns(
         fractions=fractions,
         normalized_ratio=normalized_ratio,
         distinct_arity_counts=dict(sorted(distinct_arity_counts.items())),
-        stoichiometric_arity_counts=dict(
-            sorted(stoichiometric_arity_counts.items())
-        ),
+        stoichiometric_arity_counts=dict(sorted(stoichiometric_arity_counts.items())),
     )
 
 
@@ -297,21 +278,43 @@ class ReactionPatternController:
         ratios: Sequence[float] | Mapping[str, float],
         existing_reactions: Any = (),
     ) -> "ReactionPatternController":
+        """Perform the create operation.
+
+        :param total_reactions: Value for ``total_reactions``.
+        :type total_reactions: int
+        :param ratios: Value for ``ratios``.
+        :type ratios: Sequence[float] | Mapping[str, float]
+        :param existing_reactions: Value for ``existing_reactions``.
+        :type existing_reactions: Any
+        :return: Result of the operation.
+        :rtype: 'ReactionPatternController'
+        """
         targets = pattern_target_counts(total_reactions, ratios)
         strings = _extract_reaction_strings(existing_reactions)
-        current = Counter(
-            Reaction.parse(reaction).pattern
-            for reaction in strings
-        )
+        current = Counter(Reaction.parse(reaction).pattern for reaction in strings)
         return cls(target_counts=targets, current_counts=current)
 
     def remaining(self, pattern: str) -> int:
+        """Perform the remaining operation.
+
+        :param pattern: Value for ``pattern``.
+        :type pattern: str
+        :return: Result of the operation.
+        :rtype: int
+        """
         return max(
             0,
             self.target_counts[pattern] - self.current_counts[pattern],
         )
 
     def deficit_fraction(self, pattern: str) -> float:
+        """Perform the deficit fraction operation.
+
+        :param pattern: Value for ``pattern``.
+        :type pattern: str
+        :return: Result of the operation.
+        :rtype: float
+        """
         target = self.target_counts[pattern]
         return self.remaining(pattern) / target if target else 0.0
 
@@ -321,27 +324,60 @@ class ReactionPatternController:
         *,
         strict: bool = True,
     ) -> bool:
+        """Perform the can accept operation.
+
+        :param reaction: Value for ``reaction``.
+        :type reaction: str | Reaction
+        :param strict: Value for ``strict``.
+        :type strict: bool
+        :return: Result of the operation.
+        :rtype: bool
+        """
         if not strict:
             return True
         pattern = classify_reaction_pattern(reaction)
         return self.current_counts[pattern] < self.target_counts[pattern]
 
     def score(self, reaction: str | Reaction) -> float:
+        """Perform the score operation.
+
+        :param reaction: Value for ``reaction``.
+        :type reaction: str | Reaction
+        :return: Result of the operation.
+        :rtype: float
+        """
         pattern = classify_reaction_pattern(reaction)
         if self.target_counts[pattern] <= 0:
             return float("-inf")
         return self.deficit_fraction(pattern)
 
     def add(self, reaction: str | Reaction) -> None:
+        """Perform the add operation.
+
+        :param reaction: Value for ``reaction``.
+        :type reaction: str | Reaction
+        :return: Result of the operation.
+        :rtype: None
+        """
         self.current_counts[classify_reaction_pattern(reaction)] += 1
 
     def complete(self) -> bool:
+        """Perform the complete operation.
+
+        :return: Result of the operation.
+        :rtype: bool
+        """
         return all(
             self.current_counts[name] >= self.target_counts[name]
             for name in REACTION_PATTERN_ORDER
         )
 
     def summary(self) -> dict[str, dict[str, int]]:
+        """Perform the summary operation.
+
+        :return: Result of the operation.
+        :rtype: dict[str, dict[str, int]]
+        """
         return {
             name: {
                 "target": self.target_counts[name],

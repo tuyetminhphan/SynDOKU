@@ -1,7 +1,9 @@
+"""Implementation helpers for :mod:`syndoku.symmetry.base`."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, FrozenSet, Iterable, List, Mapping, Optional, Tuple
+from typing import Dict, FrozenSet, Iterable, List, Mapping, Tuple
 
 Letter = str
 Candidate = str

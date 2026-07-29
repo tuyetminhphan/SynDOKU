@@ -1,3 +1,5 @@
+"""Implementation helpers for :mod:`syndoku.templates.applicability`."""
+
 from __future__ import annotations
 
 import logging
@@ -98,27 +100,18 @@ def rxn2temp(
         ['T1', 'T2']
     """
     rxn_objs = [
-        Reaction.parse(rxn) if isinstance(rxn, str) else rxn
-        for rxn in reactions
+        Reaction.parse(rxn) if isinstance(rxn, str) else rxn for rxn in reactions
     ]
 
     templates = [
-        _template_from_tpool_item(str(tid), value)
-        for tid, value in tpool.items()
+        _template_from_tpool_item(str(tid), value) for tid, value in tpool.items()
     ]
 
     if not filter:
-        return {
-            rxn.rxn_str: list(templates)
-            for rxn in rxn_objs
-        }
+        return {rxn.rxn_str: list(templates) for rxn in rxn_objs}
 
     # Keep only templates that can be arity-matched.
-    templates = [
-        tmpl
-        for tmpl in templates
-        if tmpl.get_rule() is not None
-    ]
+    templates = [tmpl for tmpl in templates if tmpl.get_rule() is not None]
 
     if not relaxed:
         arity_index: Dict[Tuple[int, int], List[Template]] = defaultdict(list)
@@ -126,10 +119,7 @@ def rxn2temp(
         for tmpl in templates:
             arity_index[tmpl.arity].append(tmpl)
 
-        return {
-            rxn.rxn_str: list(arity_index.get(rxn.arity, []))
-            for rxn in rxn_objs
-        }
+        return {rxn.rxn_str: list(arity_index.get(rxn.arity, [])) for rxn in rxn_objs}
 
     mapping: Dict[str, List[Template]] = {}
 
@@ -371,6 +361,17 @@ class TemplateExecutionCache:
         output_permutations: bool = True,
         max_tuples: Union[int, None] = 200,
     ) -> None:
+        """Initialize the instance.
+
+        :param backend: Value for ``backend``.
+        :type backend: ReactionBackend
+        :param output_permutations: Value for ``output_permutations``.
+        :type output_permutations: bool
+        :param max_tuples: Value for ``max_tuples``.
+        :type max_tuples: Union[int, None]
+        :return: Result of the operation.
+        :rtype: None
+        """
         if max_tuples is not None and max_tuples <= 0:
             raise ValueError("max_tuples must be positive")
 
@@ -456,10 +457,7 @@ class TemplateExecutionCache:
         self._validate_direction(direction)
 
         output: Set[Tuple[str, ...]] = set()
-        canonical_values = tuple(
-            canonicalize_smiles(value)
-            for value in input_values
-        )
+        canonical_values = tuple(canonicalize_smiles(value) for value in input_values)
 
         expected_input_len = self._expected_input_arity(template, direction)
 
@@ -542,10 +540,7 @@ class TemplateExecutionCache:
             return set()
 
         for raw_tuple in raw_outputs:
-            output_tuple = tuple(
-                canonicalize_smiles(value)
-                for value in raw_tuple
-            )
+            output_tuple = tuple(canonicalize_smiles(value) for value in raw_tuple)
 
             if self.output_permutations and len(output_tuple) > 1:
                 for permuted_tuple in set(
@@ -661,6 +656,21 @@ class TemplateUseIndex:
         invert_template: bool = True,
         map_backwards: bool = False,
     ) -> None:
+        """Initialize the instance.
+
+        :param reactions: Value for ``reactions``.
+        :type reactions: Iterable[Union[Reaction, str]]
+        :param tpool: Value for ``tpool``.
+        :type tpool: Mapping[str, str]
+        :param relaxed: Value for ``relaxed``.
+        :type relaxed: bool
+        :param invert_template: Value for ``invert_template``.
+        :type invert_template: bool
+        :param map_backwards: Value for ``map_backwards``.
+        :type map_backwards: bool
+        :return: Result of the operation.
+        :rtype: None
+        """
         self._uses = {}
 
         reaction_list = [
@@ -761,9 +771,7 @@ class TemplateUseIndex:
             raise ValueError(f"Unknown side: {input_side!r}")
 
         reaction_obj = (
-            Reaction.parse(reaction)
-            if isinstance(reaction, str)
-            else reaction
+            Reaction.parse(reaction) if isinstance(reaction, str) else reaction
         )
 
         return self._uses.get((reaction_obj.rxn_str, input_side), [])

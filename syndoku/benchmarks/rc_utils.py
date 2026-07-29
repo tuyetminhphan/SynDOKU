@@ -1,3 +1,5 @@
+"""Implementation helpers for :mod:`syndoku.benchmarks.rc_utils`."""
+
 from __future__ import annotations
 
 import json
@@ -246,7 +248,7 @@ def problem_from_abstract_file(
     *,
     example_index: int = 0,
     detect_symmetry: bool = True,
-):
+) -> Any:
     """
     Load an abstract network file and build a Problem from one example.
     """

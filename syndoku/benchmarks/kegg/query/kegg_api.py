@@ -1,3 +1,5 @@
+"""Implementation helpers for :mod:`syndoku.benchmarks.kegg.query.kegg_api`."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass

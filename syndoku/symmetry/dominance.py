@@ -1,7 +1,9 @@
+"""Implementation helpers for :mod:`syndoku.symmetry.dominance`."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Callable, Dict, Mapping, Set, Tuple
+from typing import Callable, Dict, Set, Tuple
 
 from .base import Assignment, Candidate, Letter, Orbit, _default_value_key
 

@@ -1,9 +1,11 @@
+"""Implementation helpers for :mod:`syndoku.models.problem`."""
+
 from __future__ import annotations
 
 import logging
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import Any, Dict, FrozenSet, Iterable, Optional, Set, Tuple
+from typing import TYPE_CHECKING, Any, Dict, FrozenSet, Iterable, Optional, Set, Tuple
 
 import networkx as nx
 
@@ -11,6 +13,9 @@ from ..chem.conservation_law import ConservationLaw, ConservationLawFinder
 from ..chem.formula import HillFormula
 from ..chem.pool import FormulaPool, StructurePool
 from ..chem.reaction import Reaction, ReactionNetwork
+
+if TYPE_CHECKING:
+    from .domain import Domain
 
 
 logger = logging.getLogger(__name__)
@@ -94,6 +99,13 @@ class Problem:
         first, second = swap or ("", "")
 
         def mapped(letter: str) -> str:
+            """Perform the mapped operation.
+
+            :param letter: Value for ``letter``.
+            :type letter: str
+            :return: Result of the operation.
+            :rtype: str
+            """
             if swap is None:
                 return letter
             if letter == first:
@@ -103,6 +115,13 @@ class Problem:
             return letter
 
         def side_signature(side: Iterable[Any]) -> Tuple[Tuple[str, int], ...]:
+            """Perform the side signature operation.
+
+            :param side: Value for ``side``.
+            :type side: Iterable[Any]
+            :return: Result of the operation.
+            :rtype: Tuple[Tuple[str, int], ...]
+            """
             counts: Counter[str] = Counter()
             for term in side:
                 counts[mapped(str(term.letter))] += int(term.coeff)
@@ -156,6 +175,13 @@ class Problem:
                     blocks.add(frozenset(component))
 
         def block_key(block: FrozenSet[str]) -> Tuple[str, int, Tuple[str, ...]]:
+            """Perform the block key operation.
+
+            :param block: Value for ``block``.
+            :type block: FrozenSet[str]
+            :return: Result of the operation.
+            :rtype: Tuple[str, int, Tuple[str, ...]]
+            """
             ordered = tuple(sorted(block))
             return ordered[0], len(ordered), ordered
 
@@ -276,6 +302,13 @@ class Problem:
                 group_orbits.add(frozenset(orbit_letters))
 
         def orbit_key(orbit: FrozenSet[str]) -> Tuple[str, int, Tuple[str, ...]]:
+            """Perform the orbit key operation.
+
+            :param orbit: Value for ``orbit``.
+            :type orbit: FrozenSet[str]
+            :return: Result of the operation.
+            :rtype: Tuple[str, int, Tuple[str, ...]]
+            """
             ordered = tuple(sorted(orbit))
             return ordered[0], len(ordered), ordered
 
