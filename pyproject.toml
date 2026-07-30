@@ -7,21 +7,20 @@ name = "syndoku"
 version = "0.1.0"
 description = "Constraint-based reconstruction of species assignments in reaction networks"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = { file = "LICENSE" }
 dependencies = [
-    "graphviz==0.21",
     "networkx==3.5",
     "pandas>=2.0",
-    "pulp>=3.3.0",
     "rdkit>=2024.3",
     "sympy==1.14.0",
     "synkit==1.6.1b1",
-    "synrbl>=1.0.1",
-    "syntemp>=1.0.3",
 ]
 
 [project.optional-dependencies]
+milp = [
+    "pulp>=3.3.0",
+]
 test = [
     "flake8>=7",
     "pytest>=8",

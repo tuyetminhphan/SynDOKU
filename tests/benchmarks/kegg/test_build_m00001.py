@@ -163,7 +163,10 @@ class TestBuildM00001(unittest.TestCase):
                 json.dumps({"meta": {}, "examples": []}),
                 encoding="utf-8",
             )
-            with self.assertRaises(ValueError):
+            with (
+                patch.object(subject, "RCCluster", Mock()),
+                self.assertRaises(ValueError),
+            ):
                 subject.build_rc(source_path, output_path)
             source_path.write_text(
                 json.dumps(
@@ -174,8 +177,19 @@ class TestBuildM00001(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            with self.assertRaisesRegex(ValueError, "r1"):
+            with (
+                patch.object(subject, "RCCluster", Mock()),
+                self.assertRaisesRegex(ValueError, "r1"),
+            ):
                 subject.build_rc(source_path, output_path)
+
+    def test_build_rc_requires_syntemp(self) -> None:
+        """Explain the optional dependency when RC clustering is requested."""
+        with (
+            patch.object(subject, "RCCluster", None),
+            self.assertRaisesRegex(RuntimeError, "SynTemp"),
+        ):
+            subject.build_rc()
 
     def test_charge_changes_and_cli(self) -> None:
         """Include charge-only atoms and dispatch both CLI execution modes."""

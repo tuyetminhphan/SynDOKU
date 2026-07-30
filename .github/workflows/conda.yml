@@ -4,6 +4,8 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+  release:
+    types: [published]
 
 permissions:
   contents: read
@@ -14,14 +16,14 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up Conda environment
-        uses: conda-incubator/setup-miniconda@v3
+        uses: conda-incubator/setup-miniconda@v4
         with:
           activate-environment: syndoku
           environment-file: environment.yml
-          auto-activate-base: false
+          auto-activate: true
           miniforge-version: latest
           use-mamba: true
 
@@ -32,3 +34,55 @@ jobs:
       - name: Test
         shell: bash -el {0}
         run: python -m pytest
+
+  publish:
+    if: github.event_name == 'release'
+    needs: test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up Conda
+        uses: conda-incubator/setup-miniconda@v4
+        with:
+          miniforge-version: latest
+          channels: conda-forge
+          activate-environment: ""
+          auto-activate: true
+
+      - name: Install publishing tools
+        shell: bash -el {0}
+        run: conda install --name base --channel conda-forge conda-build anaconda-client -y
+
+      - name: Build packages
+        shell: bash -el {0}
+        run: |
+          mkdir -p "${RUNNER_TEMP}/conda-bld"
+          conda build conda-recipe/synkit \
+            --override-channels \
+            --channel conda-forge \
+            --output-folder "${RUNNER_TEMP}/conda-bld"
+          conda index "${RUNNER_TEMP}/conda-bld"
+          conda build conda-recipe/syndoku \
+            --override-channels \
+            --channel "file://${RUNNER_TEMP}/conda-bld" \
+            --channel conda-forge \
+            --output-folder "${RUNNER_TEMP}/conda-bld"
+
+      - name: Upload packages to Anaconda.org
+        shell: bash -el {0}
+        env:
+          ANACONDA_ORG_TOKEN: ${{ secrets.ANACONDA_ORG_TOKEN }}
+        run: |
+          find "${RUNNER_TEMP}/conda-bld" \
+            -type f \( -name '*.conda' -o -name '*.tar.bz2' \) \
+            -print0 |
+            while IFS= read -r -d '' package; do
+              anaconda --token "$ANACONDA_ORG_TOKEN" upload \
+                --user tuyetminhphan \
+                --label main \
+                --skip-existing \
+                "$package"
+            done
