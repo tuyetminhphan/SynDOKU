@@ -74,23 +74,28 @@ def run_nog_ablation(
         raise FileNotFoundError(f"Missing {len(missing)} NOG input file(s):\n{preview}")
 
     destination = Path(output_csv).expanduser().resolve()
-    return run_ablation_benchmark(
-        data_paths=paths,
-        output_csv=destination,
-        configurations=DEFAULT_CONFIGURATIONS,
-        config_names=tuple(config_names),
-        repeats=repeats,
-        existing_csv=destination if destination.exists() else None,
-        base_solver_kwargs=DEFAULT_BASE_SOLVER_KWARGS,
-        benchmark_mode=benchmark_mode,
-        cache_policy=cache_policy,
-        job_order=job_order,
-        random_seed=random_seed,
-        resume=resume,
-        retry_failed=retry_failed,
-        summary_grouping=summary_grouping,
-        timeout_sec=timeout_sec,
-    )
+    previous_logging_threshold = logging.root.manager.disable
+    logging.disable(logging.INFO)
+    try:
+        return run_ablation_benchmark(
+            data_paths=paths,
+            output_csv=destination,
+            configurations=DEFAULT_CONFIGURATIONS,
+            config_names=tuple(config_names),
+            repeats=repeats,
+            existing_csv=destination if destination.exists() else None,
+            base_solver_kwargs=DEFAULT_BASE_SOLVER_KWARGS,
+            benchmark_mode=benchmark_mode,
+            cache_policy=cache_policy,
+            job_order=job_order,
+            random_seed=random_seed,
+            resume=resume,
+            retry_failed=retry_failed,
+            summary_grouping=summary_grouping,
+            timeout_sec=timeout_sec,
+        )
+    finally:
+        logging.disable(previous_logging_threshold)
 
 
 def build_parser() -> argparse.ArgumentParser:

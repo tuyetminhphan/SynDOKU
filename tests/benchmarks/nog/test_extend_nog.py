@@ -387,9 +387,7 @@ class TestExtensionConstraints(unittest.TestCase):
             swaps=({"A": "B", "B": "A"},),
         )
         self.assertEqual(sorted(len(bundle) for bundle in bundles), [1, 2])
-        retained = {
-            reaction.key for bundle in bundles for reaction in bundle
-        }
+        retained = {reaction.key for bundle in bundles for reaction in bundle}
         self.assertNotIn((("A",), ("D",)), retained)
 
     def test_exact_bundle_size_selection(self) -> None:

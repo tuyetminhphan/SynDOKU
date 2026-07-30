@@ -229,7 +229,9 @@ def build_rc(
     graphs: list[nx.Graph] = []
 
     for reaction_id, rule_record in source_rules.items():
-        rule = rule_record.get("rule") if isinstance(rule_record, Mapping) else rule_record
+        rule = (
+            rule_record.get("rule") if isinstance(rule_record, Mapping) else rule_record
+        )
         if not isinstance(rule, str) or not rule:
             raise ValueError(f"Missing mapped rule for {reaction_id}")
         reaction_center = _reaction_center_with_charge_changes(rule)
@@ -293,8 +295,7 @@ def build_rc(
         template["format"] = ITS_FORMAT
         template["rc"]["its_format"] = ITS_FORMAT
     result["examples"][0]["rules"] = [
-        {"id": class_key, **template}
-        for class_key, template in clustered_tpool.items()
+        {"id": class_key, **template} for class_key, template in clustered_tpool.items()
     ]
     save_abstract_network(result, output_path)
     return result

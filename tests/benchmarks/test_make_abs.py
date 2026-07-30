@@ -78,8 +78,7 @@ class TestMakeAbstract(unittest.TestCase):
             saved = json.loads(output.read_text())
             self.assertEqual(len(network.spool), 3)
             rules = {
-                record["id"]: record["rule"]
-                for record in saved["examples"][0]["rules"]
+                record["id"]: record["rule"] for record in saved["examples"][0]["rules"]
             }
             self.assertEqual(rules["M1:R1"], "C.N>>CN")
             self.assertEqual(network.ground_truth["A"], network.spool[0])

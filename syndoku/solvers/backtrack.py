@@ -475,9 +475,7 @@ class BacktrackSolver:
         self.symmetry = None
 
         unknown_mode = bool(self.allow_unknown)
-        unknown_token = str(
-            self.unknown_token or "__UNKNOWN__"
-        )
+        unknown_token = str(self.unknown_token or "__UNKNOWN__")
         letters: List[str] = list(problem.entities)
         search_state = SearchState.initial(
             problem,

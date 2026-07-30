@@ -20,6 +20,16 @@ dependencies = [
     "synrbl>=1.0.1",
 ]
 
+[project.optional-dependencies]
+test = [
+    "flake8>=7",
+    "pytest>=8",
+]
+docs = [
+    "sphinx>=7",
+    "sphinx-rtd-theme>=2",
+]
+
 [tool.setuptools.packages.find]
 include = ["syndoku*"]
 namespaces = true

@@ -62,9 +62,7 @@ class ProblemBuilder:
         else:
             molecules = MoleculeLibrary.empty()
 
-        rule_library = (
-            RuleLibrary.from_mapping(rules) if rules else RuleLibrary.empty()
-        )
+        rule_library = RuleLibrary.from_mapping(rules) if rules else RuleLibrary.empty()
 
         return Problem(
             network=network,

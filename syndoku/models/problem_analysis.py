@@ -96,9 +96,7 @@ class ProblemAnalyzer:
             symmetry_orbits=symmetry_orbits,
             conservation_law=conservation_law,
             stoichiometric_frequency=MappingProxyType(stoichiometric_frequency),
-            reaction_incidence_frequency=MappingProxyType(
-                reaction_incidence_frequency
-            ),
+            reaction_incidence_frequency=MappingProxyType(reaction_incidence_frequency),
         )
 
 

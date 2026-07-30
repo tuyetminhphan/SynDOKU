@@ -91,6 +91,12 @@ figs/
 profile_default/
 ipython_config.py
 
+# Keep the versioned Sphinx/Read the Docs sources.
+!docs/
+docs/*
+!docs/conf.py
+!docs/*.rst
+
 # pyenv
 #   For a library or package, you might want to ignore these files since the code is
 #   intended to run in multiple environments; otherwise, check them in:

@@ -1445,7 +1445,8 @@ class MILPSolver:
             present = {str(term.letter) for term in (*rxn.lhs, *rxn.rhs)}
 
             formula_mapping = {
-                letter: problem.molecules.formulas[assignment_str[letter]] for letter in present
+                letter: problem.molecules.formulas[assignment_str[letter]]
+                for letter in present
             }
             template_mapping = {letter: assignment_str[letter] for letter in present}
 
@@ -1629,7 +1630,9 @@ class MILPSolver:
                 continue
             out[cid] = {
                 str(element): int(count)
-                for element, count in element_counts(problem.molecules.formulas[cid]).items()
+                for element, count in element_counts(
+                    problem.molecules.formulas[cid]
+                ).items()
                 if int(count) != 0
             }
 
@@ -1705,8 +1708,7 @@ class MILPSolver:
             return tuple()
 
         reaction_strings = tuple(
-            str(getattr(reaction, "rxn_str", reaction))
-            for reaction in problem.network
+            str(getattr(reaction, "rxn_str", reaction)) for reaction in problem.network
         )
         key = (reaction_strings, raw_orbits)
         cached = self._safe_orbit_cache.get(key)

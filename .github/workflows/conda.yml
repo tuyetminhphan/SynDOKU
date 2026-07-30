@@ -1,0 +1,34 @@
+name: Conda
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Conda environment
+        uses: conda-incubator/setup-miniconda@v3
+        with:
+          activate-environment: syndoku
+          environment-file: environment.yml
+          auto-activate-base: false
+          miniforge-version: latest
+          use-mamba: true
+
+      - name: Verify installation
+        shell: bash -el {0}
+        run: python -c "import syndoku; print(syndoku.__name__)"
+
+      - name: Test
+        shell: bash -el {0}
+        run: python -m pytest
