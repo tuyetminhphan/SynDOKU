@@ -11,11 +11,7 @@ from typing import Any, Mapping
 
 import networkx as nx
 from synkit.IO import its_to_rsmi, rsmi_to_its
-
-try:
-    from syntemp.SynRule.rc_cluster import RCCluster
-except ImportError:
-    RCCluster = None
+from syntemp.SynRule.rc_cluster import RCCluster
 
 from syndoku.benchmarks.kegg.query.kegg_extract import KEGGExtractor
 from syndoku.benchmarks.kegg.query.kegg_impute import KEGGImputer
@@ -217,12 +213,6 @@ def build_rc(
     output_path: Path = DEFAULT_RC_PATH,
 ) -> dict[str, Any]:
     """Convert the mapped template pool to clustered typesGH RC graphs."""
-    if RCCluster is None:
-        raise RuntimeError(
-            "Building reaction-center clusters requires the optional "
-            "SynTemp package."
-        )
-
     source = _read_json(abs_path)
     if not source.get("examples"):
         raise ValueError(f"No examples found in {abs_path}")

@@ -1,5 +1,5 @@
 {% set name = "syndoku" %}
-{% set version = "0.1.0" %}
+{% set version = "0.1.1" %}
 
 package:
   name: {{ name|lower }}
@@ -25,6 +25,7 @@ requirements:
     - rdkit >=2024.3
     - sympy ==1.14.0
     - synkit ==1.6.1b1
+    - syntemp >=1.0.3
 
 test:
   imports:

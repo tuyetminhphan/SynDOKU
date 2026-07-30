@@ -65,6 +65,23 @@ jobs:
             --channel conda-forge \
             --output-folder "${RUNNER_TEMP}/conda-bld"
           conda index "${RUNNER_TEMP}/conda-bld"
+          conda build conda-recipe/fgutils \
+            --override-channels \
+            --channel conda-forge \
+            --output-folder "${RUNNER_TEMP}/conda-bld"
+          conda index "${RUNNER_TEMP}/conda-bld"
+          conda build conda-recipe/synrbl \
+            --override-channels \
+            --channel "file://${RUNNER_TEMP}/conda-bld" \
+            --channel conda-forge \
+            --output-folder "${RUNNER_TEMP}/conda-bld"
+          conda index "${RUNNER_TEMP}/conda-bld"
+          conda build conda-recipe/syntemp \
+            --override-channels \
+            --channel "file://${RUNNER_TEMP}/conda-bld" \
+            --channel conda-forge \
+            --output-folder "${RUNNER_TEMP}/conda-bld"
+          conda index "${RUNNER_TEMP}/conda-bld"
           conda build conda-recipe/syndoku \
             --override-channels \
             --channel "file://${RUNNER_TEMP}/conda-bld" \

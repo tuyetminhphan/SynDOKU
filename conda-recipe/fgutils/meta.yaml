@@ -1,0 +1,40 @@
+{% set name = "fgutils" %}
+{% set version = "0.2.3" %}
+
+package:
+  name: {{ name|lower }}
+  version: {{ version }}
+
+source:
+  url: https://pypi.io/packages/source/f/{{ name }}/{{ name }}-{{ version }}.tar.gz
+  sha256: 28a312c9adb9989c3d9ddaadb36ac5513f405393e3a4dbc478f1dd71db7ff2bf
+
+build:
+  noarch: python
+  number: 0
+  script: "{{ PYTHON }} -m pip install . --no-deps --no-build-isolation -vv"
+
+requirements:
+  host:
+    - python >=3.11
+    - hatchling
+    - pip
+  run:
+    - python >=3.11
+    - networkx >=3.2
+    - numpy >=1.26.3
+    - rdkit >=2023.9.4
+
+test:
+  imports:
+    - fgutils
+
+about:
+  home: https://github.com/klausweinbauer/FGUtils
+  license: MIT
+  license_file: LICENSE
+  summary: Utilities for working with molecular functional groups
+
+extra:
+  recipe-maintainers:
+    - tuyetminhphan

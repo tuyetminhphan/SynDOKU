@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "syndoku"
-version = "0.1.0"
+version = "0.1.1"
 description = "Constraint-based reconstruction of species assignments in reaction networks"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -15,6 +15,7 @@ dependencies = [
     "rdkit>=2024.3",
     "sympy==1.14.0",
     "synkit==1.6.1b1",
+    "syntemp>=1.0.3",
 ]
 
 [project.optional-dependencies]
