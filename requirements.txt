@@ -1,0 +1,6 @@
+synkit==1.6.1b1
+syntemp>=1.0.3
+networkx==3.5
+sympy==1.14.0
+pandas>=2.0
+rdkit>=2024.3

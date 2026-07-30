@@ -1,0 +1,43 @@
+{% set name = "synrbl" %}
+{% set version = "1.0.6" %}
+
+package:
+  name: {{ name|lower }}
+  version: {{ version }}
+
+source:
+  url: https://pypi.io/packages/source/s/{{ name }}/{{ name }}-{{ version }}.tar.gz
+  sha256: f3f030edbb8fcb5fd34c72762ff0a371182346c54c0682febc80b13fd9311d7d
+
+build:
+  noarch: python
+  number: 0
+  script: "{{ PYTHON }} -m pip install . --no-deps --no-build-isolation -vv"
+
+requirements:
+  host:
+    - python >=3.11
+    - hatchling
+    - pip
+  run:
+    - python >=3.11
+    - fgutils >=0.1.3,<=0.2.3
+    - imbalanced-learn >=0.14.0
+    - reportlab >=4.1.0
+    - scikit-learn ==1.7.2
+    - synkit >=1.1.2
+    - xgboost >=2.0.3,<=3.0.0
+
+test:
+  imports:
+    - synrbl
+
+about:
+  home: https://github.com/TieuLongPhan/SynRBL
+  license: MIT
+  license_file: LICENSE
+  summary: Reaction rebalancing for computational chemistry
+
+extra:
+  recipe-maintainers:
+    - tuyetminhphan

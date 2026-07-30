@@ -1,0 +1,13 @@
+name: syndoku
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - pip
+  - networkx=3.5
+  - pandas>=2.0
+  - pytest>=8
+  - rdkit>=2024.3
+  - sympy=1.14
+  - pip:
+      - -e .[test]

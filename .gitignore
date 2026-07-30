@@ -56,7 +56,7 @@ cover/
 *.pot
 
 # Django stuff:
-*.log
+# *.log
 local_settings.py
 db.sqlite3
 db.sqlite3-journal
@@ -76,11 +76,26 @@ docs/_build/
 target/
 
 # Jupyter Notebook
-.ipynb_checkpoints
+.ipynb_checkpoints/
+notebooks/
+
+# Docs & Figs
+docs/
+figs/
+
+# Generated documents
+*.html
+*.md
 
 # IPython
 profile_default/
 ipython_config.py
+
+# Keep the versioned Sphinx/Read the Docs sources.
+!docs/
+docs/*
+!docs/conf.py
+!docs/*.rst
 
 # pyenv
 #   For a library or package, you might want to ignore these files since the code is
@@ -207,4 +222,10 @@ marimo/_lsp/
 __marimo__/
 
 
-dev/*
+# Local logs and solver artifacts
+*.log
+logs/
+dev/*logs/
+*.lp
+*.mps
+*.sol

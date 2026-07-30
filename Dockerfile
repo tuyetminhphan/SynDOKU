@@ -1,0 +1,19 @@
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+WORKDIR /app
+
+COPY pyproject.toml README.md LICENSE ./
+COPY syndoku ./syndoku
+
+RUN python -m pip install --no-cache-dir --upgrade pip \
+    && python -m pip install --no-cache-dir .
+
+RUN useradd --create-home --uid 10001 syndoku \
+    && chown -R syndoku:syndoku /app
+USER syndoku
+
+ENTRYPOINT ["syndoku"]
+CMD ["--help"]
