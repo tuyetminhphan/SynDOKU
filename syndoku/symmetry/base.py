@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.symmetry.base`."""
+"""Core symmetry-orbit representations."""
 
 from __future__ import annotations
 

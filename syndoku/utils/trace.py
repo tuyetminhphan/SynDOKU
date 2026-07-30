@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.utils.trace`."""
+"""Structured tracing for pruning and solver decisions."""
 
 from __future__ import annotations
 
@@ -555,13 +555,6 @@ class PruningTrace:
 
 
 def summarize_traces(traces: Sequence[PruningTrace]) -> Dict[str, Any]:
-    """Perform the summarize traces operation.
-
-    :param traces: Value for ``traces``.
-    :type traces: Sequence[PruningTrace]
-    :return: Result of the operation.
-    :rtype: Dict[str, Any]
-    """
     event_counts = Counter()
     removed_by_event = Counter()
     exact_by_constraint = Counter()

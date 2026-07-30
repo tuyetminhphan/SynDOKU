@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.benchmarks.rc_utils`."""
+"""Reaction-center encoding and benchmark serialization utilities."""
 
 from __future__ import annotations
 

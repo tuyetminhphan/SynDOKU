@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.benchmarks.kegg.__main__`."""
+"""Command-line entry point for the KEGG M00001 benchmark."""
 
 from .run_m00001 import main
 

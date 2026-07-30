@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.chem.reaction`."""
+"""Reaction parsing, normalization, and stoichiometry."""
 
 from __future__ import annotations
 from dataclasses import dataclass
@@ -341,13 +341,6 @@ class Reaction:
         """
 
         def fmt(term: ReactionTerm) -> str:
-            """Perform the fmt operation.
-
-            :param term: Value for ``term``.
-            :type term: ReactionTerm
-            :return: Result of the operation.
-            :rtype: str
-            """
             return f"{term.coeff}{term.letter}" if term.coeff != 1 else term.letter
 
         lhs = join_by.join(fmt(term) for term in self.lhs)

@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.benchmarks.kegg.query.kegg_parse`."""
+"""Parse KEGG records into reaction and molecule representations."""
 
 from __future__ import annotations
 
@@ -345,13 +345,6 @@ def add_explicit_h_to_rsmi(rsmi: str) -> str:
     lhs, rhs = rsmi.split(">>", 1)
 
     def convert_side(side: str) -> str:
-        """Perform the convert side operation.
-
-        :param side: Value for ``side``.
-        :type side: str
-        :return: Result of the operation.
-        :rtype: str
-        """
         molecules = [part.strip() for part in side.split(".") if part.strip()]
         return ".".join(add_explicit_h_to_smiles(molecule) for molecule in molecules)
 

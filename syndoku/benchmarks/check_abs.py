@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.benchmarks.check_abs`."""
+"""Validate abstract reaction networks before benchmark execution."""
 
 from __future__ import annotations
 
@@ -48,13 +48,6 @@ def _rxn_to_rsmi_from_ground_truth(
     """
 
     def expand_side(terms: Any) -> List[str]:
-        """Perform the expand side operation.
-
-        :param terms: Value for ``terms``.
-        :type terms: Any
-        :return: Result of the operation.
-        :rtype: List[str]
-        """
         out: List[str] = []
         for t in terms:
             smi = ground_truth.get(t.letter)

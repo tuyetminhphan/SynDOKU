@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.chem.template`."""
+"""Reaction-template representations and matching."""
 
 from __future__ import annotations
 
@@ -71,11 +71,6 @@ class Template:
     rc: Optional[nx.Graph] = None
 
     def __post_init__(self) -> None:
-        """Validate and normalize the initialized instance.
-
-        :return: Result of the operation.
-        :rtype: None
-        """
         arity_rule = self.rule
 
         if arity_rule is not None:

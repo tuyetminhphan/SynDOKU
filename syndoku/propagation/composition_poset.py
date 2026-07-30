@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.propagation.composition_poset`."""
+"""Partial-order indexes for elemental-composition propagation."""
 
 from __future__ import annotations
 
@@ -43,15 +43,6 @@ class CompositionPoset:
         formula_counts: Mapping[str, Mapping[str, int]],
         element_order: Sequence[str],
     ) -> "CompositionPoset":
-        """Perform the build operation.
-
-        :param formula_counts: Value for ``formula_counts``.
-        :type formula_counts: Mapping[str, Mapping[str, int]]
-        :param element_order: Value for ``element_order``.
-        :type element_order: Sequence[str]
-        :return: Result of the operation.
-        :rtype: 'CompositionPoset'
-        """
         elements = tuple(str(x) for x in element_order)
         by_vector: Dict[Vector, List[str]] = {}
 
@@ -98,31 +89,12 @@ class CompositionPoset:
 
     @property
     def all_nodes_mask(self) -> int:
-        """Perform the all nodes mask operation.
-
-        :return: Result of the operation.
-        :rtype: int
-        """
         return (1 << len(self.vectors)) - 1
 
     def vector_from_counts(self, counts: Mapping[str, int]) -> Vector:
-        """Perform the vector from counts operation.
-
-        :param counts: Value for ``counts``.
-        :type counts: Mapping[str, int]
-        :return: Result of the operation.
-        :rtype: Vector
-        """
         return tuple(int(counts.get(element, 0)) for element in self.element_order)
 
     def nodes_for_candidates(self, candidates: Iterable[str]) -> int:
-        """Perform the nodes for candidates operation.
-
-        :param candidates: Value for ``candidates``.
-        :type candidates: Iterable[str]
-        :return: Result of the operation.
-        :rtype: int
-        """
         mask = 0
         for candidate in candidates:
             node = self.candidate_to_node.get(str(candidate))
@@ -131,15 +103,6 @@ class CompositionPoset:
         return mask
 
     def candidates_in_nodes(self, candidates: Iterable[str], nodes: int) -> List[str]:
-        """Perform the candidates in nodes operation.
-
-        :param candidates: Value for ``candidates``.
-        :type candidates: Iterable[str]
-        :param nodes: Value for ``nodes``.
-        :type nodes: int
-        :return: Result of the operation.
-        :rtype: List[str]
-        """
         return [
             str(candidate)
             for candidate in candidates
@@ -151,15 +114,6 @@ class CompositionPoset:
 
     @staticmethod
     def _union_masks(nodes: int, masks: Sequence[int]) -> int:
-        """Perform the internal union masks operation.
-
-        :param nodes: Value for ``nodes``.
-        :type nodes: int
-        :param masks: Value for ``masks``.
-        :type masks: Sequence[int]
-        :return: Result of the operation.
-        :rtype: int
-        """
         result = 0
         remaining = int(nodes)
         while remaining:
@@ -169,23 +123,9 @@ class CompositionPoset:
         return result
 
     def predecessors_of(self, nodes: int) -> int:
-        """Perform the predecessors of operation.
-
-        :param nodes: Value for ``nodes``.
-        :type nodes: int
-        :return: Result of the operation.
-        :rtype: int
-        """
         return self._union_masks(nodes, self.predecessor_masks)
 
     def successors_of(self, nodes: int) -> int:
-        """Perform the successors of operation.
-
-        :param nodes: Value for ``nodes``.
-        :type nodes: int
-        :return: Result of the operation.
-        :rtype: int
-        """
         return self._union_masks(nodes, self.successor_masks)
 
     def nodes_strictly_below(
@@ -224,15 +164,6 @@ class CompositionPosetPruner:
     def __init__(
         self, poset: CompositionPoset, *, unknown_token: str = "__UNKNOWN__"
     ) -> None:
-        """Initialize the instance.
-
-        :param poset: Value for ``poset``.
-        :type poset: CompositionPoset
-        :param unknown_token: Value for ``unknown_token``.
-        :type unknown_token: str
-        :return: Result of the operation.
-        :rtype: None
-        """
         self.poset = poset
         self.unknown_token = str(unknown_token)
         self._reaction_terms_cache: Dict[
@@ -242,13 +173,6 @@ class CompositionPosetPruner:
 
     @staticmethod
     def _collapse(terms: Iterable[Any]) -> Dict[str, int]:
-        """Perform the internal collapse operation.
-
-        :param terms: Value for ``terms``.
-        :type terms: Iterable[Any]
-        :return: Result of the operation.
-        :rtype: Dict[str, int]
-        """
         result: Dict[str, int] = Counter()
         for term in terms:
             result[str(term.letter)] += int(term.coeff)
@@ -259,13 +183,6 @@ class CompositionPosetPruner:
         cls,
         reaction: Any,
     ) -> Tuple[Dict[str, int], Dict[str, int]]:
-        """Perform the internal cancel sides operation.
-
-        :param reaction: Value for ``reaction``.
-        :type reaction: Any
-        :return: Result of the operation.
-        :rtype: Tuple[Dict[str, int], Dict[str, int]]
-        """
         lhs = cls._collapse(reaction.lhs)
         rhs = cls._collapse(reaction.rhs)
         for letter in set(lhs) & set(rhs):
@@ -284,17 +201,6 @@ class CompositionPosetPruner:
         vector: Vector,
         coefficient: int,
     ) -> None:
-        """Perform the internal add scaled operation.
-
-        :param total: Value for ``total``.
-        :type total: List[int]
-        :param vector: Value for ``vector``.
-        :type vector: Vector
-        :param coefficient: Value for ``coefficient``.
-        :type coefficient: int
-        :return: Result of the operation.
-        :rtype: None
-        """
         for idx, value in enumerate(vector):
             total[idx] += int(coefficient) * int(value)
 
@@ -303,15 +209,6 @@ class CompositionPosetPruner:
         terms: Mapping[str, int],
         assigned: Mapping[str, str],
     ) -> Optional[Vector]:
-        """Perform the internal assigned sum operation.
-
-        :param terms: Value for ``terms``.
-        :type terms: Mapping[str, int]
-        :param assigned: Value for ``assigned``.
-        :type assigned: Mapping[str, str]
-        :return: Result of the operation.
-        :rtype: Optional[Vector]
-        """
         total = [0] * len(self.poset.element_order)
         for letter, coefficient in terms.items():
             if letter not in assigned:
@@ -324,15 +221,6 @@ class CompositionPosetPruner:
 
     @staticmethod
     def _subtract(left: Vector, right: Vector) -> Vector:
-        """Perform the internal subtract operation.
-
-        :param left: Value for ``left``.
-        :type left: Vector
-        :param right: Value for ``right``.
-        :type right: Vector
-        :return: Result of the operation.
-        :rtype: Vector
-        """
         return tuple(a - b for a, b in zip(left, right))
 
     def prune(  # noqa: C901
@@ -342,17 +230,6 @@ class CompositionPosetPruner:
         working: Mapping[str, Sequence[str]],
         assigned: Mapping[str, str],
     ) -> Tuple[Dict[str, List[str]], bool]:
-        """Perform the prune operation.
-
-        :param reaction: Value for ``reaction``.
-        :type reaction: Any
-        :param working: Value for ``working``.
-        :type working: Mapping[str, Sequence[str]]
-        :param assigned: Value for ``assigned``.
-        :type assigned: Mapping[str, str]
-        :return: Result of the operation.
-        :rtype: Tuple[Dict[str, List[str]], bool]
-        """
         cached_terms = self._reaction_terms_cache.get(reaction)
         if cached_terms is None:
             cached_terms = self._cancel_sides(reaction)
@@ -373,15 +250,6 @@ class CompositionPosetPruner:
         bounds_cache: Dict[str, Optional[Tuple[Vector, Vector]]] = {}
 
         def apply_nodes(letter: str, allowed_nodes: int) -> bool:
-            """Perform the apply nodes operation.
-
-            :param letter: Value for ``letter``.
-            :type letter: str
-            :param allowed_nodes: Value for ``allowed_nodes``.
-            :type allowed_nodes: int
-            :return: Result of the operation.
-            :rtype: bool
-            """
             old = current.get(letter, [])
             if self.unknown_token in old:
                 # An unconstrained generated molecule may provide support.
@@ -486,15 +354,6 @@ class CompositionPosetPruner:
         # every composition in the upper domain. Singleton assigned domains
         # are the common case.
         def guaranteed_strict_subset(lower: str, upper: str) -> bool:
-            """Perform the guaranteed strict subset operation.
-
-            :param lower: Value for ``lower``.
-            :type lower: str
-            :param upper: Value for ``upper``.
-            :type upper: str
-            :return: Result of the operation.
-            :rtype: bool
-            """
             lower_values = current.get(lower, [])
             upper_values = current.get(upper, [])
             if (
@@ -521,15 +380,6 @@ class CompositionPosetPruner:
             return (upper_nodes & ~common_successors) == 0
 
         def enforce_strict_subset(lower: str, upper: str) -> bool:
-            """Perform the enforce strict subset operation.
-
-            :param lower: Value for ``lower``.
-            :type lower: str
-            :param upper: Value for ``upper``.
-            :type upper: str
-            :return: Result of the operation.
-            :rtype: bool
-            """
             lower_values = current.get(lower, [])
             upper_values = current.get(upper, [])
             if (
@@ -581,13 +431,6 @@ class CompositionPosetPruner:
         # so this is a sound necessary condition rather than exhaustive formula
         # enumeration. Unknown or non-pool values disable the affected check.
         def domain_bounds(letter: str) -> Optional[Tuple[Vector, Vector]]:
-            """Perform the domain bounds operation.
-
-            :param letter: Value for ``letter``.
-            :type letter: str
-            :return: Result of the operation.
-            :rtype: Optional[Tuple[Vector, Vector]]
-            """
             if letter in bounds_cache:
                 return bounds_cache[letter]
 
@@ -629,13 +472,6 @@ class CompositionPosetPruner:
         def side_bounds(
             terms: Mapping[str, int],
         ) -> Optional[Tuple[List[int], List[int]]]:
-            """Perform the side bounds operation.
-
-            :param terms: Value for ``terms``.
-            :type terms: Mapping[str, int]
-            :return: Result of the operation.
-            :rtype: Optional[Tuple[List[int], List[int]]]
-            """
             lower = [0] * len(self.poset.element_order)
             upper = [0] * len(self.poset.element_order)
 

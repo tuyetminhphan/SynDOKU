@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.chem.elements`."""
+"""Element metadata used by chemical constraints."""
 
 # Halogen elements
 HALOGENS = {"F", "Cl", "Br", "I"}

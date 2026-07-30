@@ -51,11 +51,6 @@ def analyze_m00001(
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Perform the build parser operation.
-
-    :return: Result of the operation.
-    :rtype: argparse.ArgumentParser
-    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, default=DEFAULT_INPUT)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
@@ -71,13 +66,6 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Perform the main operation.
-
-    :param argv: Value for ``argv``.
-    :type argv: Sequence[str] | None
-    :return: Result of the operation.
-    :rtype: int
-    """
     options = build_parser().parse_args(argv)
     analyze_m00001(
         input_json=options.input,

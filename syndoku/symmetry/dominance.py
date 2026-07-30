@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.symmetry.dominance`."""
+"""Dominance pruning for symmetric partial assignments."""
 
 from __future__ import annotations
 

@@ -30,6 +30,9 @@ docs = [
     "sphinx-rtd-theme>=2",
 ]
 
+[project.scripts]
+syndoku = "syndoku.cli:main"
+
 [tool.setuptools.packages.find]
 include = ["syndoku*"]
 namespaces = true

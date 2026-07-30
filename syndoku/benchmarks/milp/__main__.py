@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.benchmarks.milp.__main__`."""
+"""Command-line entry point for MILP NOG benchmarks."""
 
 from .run_nog import main
 

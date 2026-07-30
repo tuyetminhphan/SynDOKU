@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.benchmarks.kegg.run_m00001`."""
+"""Run backtracking configurations on the KEGG M00001 benchmark."""
 
 from __future__ import annotations
 
@@ -88,11 +88,6 @@ def run_m00001_backtrack(
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Perform the build parser operation.
-
-    :return: Result of the operation.
-    :rtype: argparse.ArgumentParser
-    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, default=DEFAULT_INPUT)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
@@ -134,13 +129,6 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Perform the main operation.
-
-    :param argv: Value for ``argv``.
-    :type argv: Sequence[str] | None
-    :return: Result of the operation.
-    :rtype: int
-    """
     parser = build_parser()
     options = parser.parse_args(argv)
     if options.repeats <= 0:

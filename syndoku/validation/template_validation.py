@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.validation.template_validation`."""
+"""Validate assignments against reaction transformation rules."""
 
 from __future__ import annotations
 import logging

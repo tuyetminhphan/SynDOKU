@@ -11,7 +11,7 @@ Solve one of the bundled examples:
 
 .. code-block:: console
 
-   python run_backtrack.py data/toy_instances.json --example-id ex_9
+   syndoku data/toy_instances.json --example-id ex_9
 
 The Python interface exposes problem builders, validation constraints, and
 solver factories:

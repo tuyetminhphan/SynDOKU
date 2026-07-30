@@ -99,11 +99,6 @@ def run_nog_ablation(
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Perform the build parser operation.
-
-    :return: Result of the operation.
-    :rtype: argparse.ArgumentParser
-    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT_CSV)
@@ -159,13 +154,6 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Perform the main operation.
-
-    :param argv: Value for ``argv``.
-    :type argv: Sequence[str] | None
-    :return: Result of the operation.
-    :rtype: int
-    """
     parser = build_parser()
     options = parser.parse_args(argv)
     logging.basicConfig(

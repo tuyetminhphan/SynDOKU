@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.chem.utils`."""
+"""Chemical normalization and conversion utilities."""
 
 from __future__ import annotations
 

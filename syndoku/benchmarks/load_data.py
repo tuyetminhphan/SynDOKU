@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.benchmarks.load_data`."""
+"""Load benchmark JSON and construct solver-ready problems."""
 
 from __future__ import annotations
 from typing import Dict, Tuple, Optional

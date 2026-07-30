@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.propagation.formula_pruning`."""
+"""Prune candidate domains using elemental compositions."""
 
 from __future__ import annotations
 
@@ -426,13 +426,6 @@ class IOGroupPruner:
         def apply_local_updates(
             updates: Mapping[str, List[str]],
         ) -> Set[str]:
-            """Perform the apply local updates operation.
-
-            :param updates: Value for ``updates``.
-            :type updates: Mapping[str, List[str]]
-            :return: Result of the operation.
-            :rtype: Set[str]
-            """
             changed: Set[str] = set()
 
             for letter, new_values in updates.items():

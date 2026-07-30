@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.benchmarks.kegg.query.kegg_impute`."""
+"""Impute missing structures in extracted KEGG networks."""
 
 from __future__ import annotations
 
@@ -62,11 +62,6 @@ class KEGGImputer:
     extractor: Optional[KEGGExtractor] = None
 
     def __post_init__(self) -> None:
-        """Validate and normalize the initialized instance.
-
-        :return: Result of the operation.
-        :rtype: None
-        """
         if self.extractor is None:
             self.extractor = KEGGExtractor()
 

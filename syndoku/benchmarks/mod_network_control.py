@@ -1077,13 +1077,6 @@ def _relation_density_percent(
 
 
 def _pattern_counts(reactions: Iterable[ConcreteReaction]) -> Counter[str]:
-    """Perform the internal pattern counts operation.
-
-    :param reactions: Value for ``reactions``.
-    :type reactions: Iterable[ConcreteReaction]
-    :return: Result of the operation.
-    :rtype: Counter[str]
-    """
     return Counter(
         concrete_reaction_to_reaction(reaction).pattern for reaction in reactions
     )

@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.benchmarks.kegg.query.kegg_api`."""
+"""Small client for the KEGG REST API."""
 
 from __future__ import annotations
 

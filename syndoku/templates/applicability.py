@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.templates.applicability`."""
+"""Determine whether reaction templates apply to assignments."""
 
 from __future__ import annotations
 
@@ -361,17 +361,6 @@ class TemplateExecutionCache:
         output_permutations: bool = True,
         max_tuples: Union[int, None] = 200,
     ) -> None:
-        """Initialize the instance.
-
-        :param backend: Value for ``backend``.
-        :type backend: ReactionBackend
-        :param output_permutations: Value for ``output_permutations``.
-        :type output_permutations: bool
-        :param max_tuples: Value for ``max_tuples``.
-        :type max_tuples: Union[int, None]
-        :return: Result of the operation.
-        :rtype: None
-        """
         if max_tuples is not None and max_tuples <= 0:
             raise ValueError("max_tuples must be positive")
 
@@ -656,21 +645,6 @@ class TemplateUseIndex:
         invert_template: bool = True,
         map_backwards: bool = False,
     ) -> None:
-        """Initialize the instance.
-
-        :param reactions: Value for ``reactions``.
-        :type reactions: Iterable[Union[Reaction, str]]
-        :param tpool: Value for ``tpool``.
-        :type tpool: Mapping[str, str]
-        :param relaxed: Value for ``relaxed``.
-        :type relaxed: bool
-        :param invert_template: Value for ``invert_template``.
-        :type invert_template: bool
-        :param map_backwards: Value for ``map_backwards``.
-        :type map_backwards: bool
-        :return: Result of the operation.
-        :rtype: None
-        """
         self._uses = {}
 
         reaction_list = [

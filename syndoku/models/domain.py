@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.models.domain`."""
+"""Mutable candidate domains for abstract species."""
 
 from __future__ import annotations
 

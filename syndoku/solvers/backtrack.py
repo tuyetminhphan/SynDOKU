@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.solvers.backtrack`."""
+"""Constraint-propagating backtracking solver."""
 
 from __future__ import annotations
 
@@ -554,13 +554,6 @@ class BacktrackSolver:
                         value_keys[candidate_id] = (1, candidate_id)
 
                 def value_key(cid: str) -> Tuple:
-                    """Perform the value key operation.
-
-                    :param cid: Value for ``cid``.
-                    :type cid: str
-                    :return: Result of the operation.
-                    :rtype: Tuple
-                    """
                     return value_keys.get(cid, (1, cid))
 
                 self.symmetry = SymmetryBreaking.from_orbits(
@@ -598,11 +591,6 @@ class BacktrackSolver:
         )
 
         def select_unassigned() -> Optional[str]:
-            """Perform the select unassigned operation.
-
-            :return: Result of the operation.
-            :rtype: Optional[str]
-            """
             unassigned = [letter for letter in letters if letter not in assigned]
 
             if unknown_mode:
@@ -626,13 +614,6 @@ class BacktrackSolver:
             return selector.next_letter(set(unassigned))
 
         def order_values(letter: str) -> List[str]:
-            """Perform the order values operation.
-
-            :param letter: Value for ``letter``.
-            :type letter: str
-            :return: Result of the operation.
-            :rtype: List[str]
-            """
             score = {}
 
             for value in domains[letter]:
@@ -656,17 +637,6 @@ class BacktrackSolver:
             *args: Any,
             **kwargs: Any,
         ) -> bool:
-            """Perform the call constraint check operation.
-
-            :param constraint: Value for ``constraint``.
-            :type constraint: Constraint
-            :param args: Additional positional values.
-            :type args: Any
-            :param kwargs: Additional keyword values.
-            :type kwargs: Any
-            :return: Result of the operation.
-            :rtype: bool
-            """
             cname = str(getattr(constraint, "name", constraint.__class__.__name__))
 
             stats["constraint_checks"][cname] += 1
@@ -691,13 +661,6 @@ class BacktrackSolver:
         )
 
         def check_full_reaction(rxn: Reaction) -> bool:
-            """Perform the check full reaction operation.
-
-            :param rxn: Value for ``rxn``.
-            :type rxn: Reaction
-            :return: Result of the operation.
-            :rtype: bool
-            """
             stats["full_reaction_checks"] += 1
 
             present = {term.letter for term in (*rxn.lhs, *rxn.rhs)}
@@ -754,15 +717,6 @@ class BacktrackSolver:
             before: Mapping[str, Sequence[str]],
             after: Mapping[str, Sequence[str]],
         ) -> Set[str]:
-            """Perform the changed letters from snapshot operation.
-
-            :param before: Value for ``before``.
-            :type before: Mapping[str, Sequence[str]]
-            :param after: Value for ``after``.
-            :type after: Mapping[str, Sequence[str]]
-            :return: Result of the operation.
-            :rtype: Set[str]
-            """
             changed: Set[str] = set()
 
             for letter in letters:
@@ -780,23 +734,6 @@ class BacktrackSolver:
             reason: Optional[str] = None,
             focus_letter: Optional[str] = None,
         ) -> None:
-            """Perform the append domain trace operation.
-
-            :param event: Value for ``event``.
-            :type event: str
-            :param before: Value for ``before``.
-            :type before: Mapping[str, List[str]]
-            :param after: Value for ``after``.
-            :type after: Mapping[str, List[str]]
-            :param result: Value for ``result``.
-            :type result: Optional[bool]
-            :param reason: Value for ``reason``.
-            :type reason: Optional[str]
-            :param focus_letter: Value for ``focus_letter``.
-            :type focus_letter: Optional[str]
-            :return: Result of the operation.
-            :rtype: None
-            """
             if not trace_enabled:
                 return
 
@@ -869,15 +806,6 @@ class BacktrackSolver:
         permit_generated_values = bool(unknown_mode and self.allow_generated)
 
         def side_letters(rxn: Reaction, side: str) -> Tuple[str, ...]:
-            """Perform the side letters operation.
-
-            :param rxn: Value for ``rxn``.
-            :type rxn: Reaction
-            :param side: Value for ``side``.
-            :type side: str
-            :return: Result of the operation.
-            :rtype: Tuple[str, ...]
-            """
             terms = rxn.lhs if side == "lhs" else rxn.rhs
             expanded: List[str] = []
 
@@ -887,13 +815,6 @@ class BacktrackSolver:
             return tuple(expanded)
 
         def side_complete_known(side: Sequence[str]) -> bool:
-            """Perform the side complete known operation.
-
-            :param side: Value for ``side``.
-            :type side: Sequence[str]
-            :return: Result of the operation.
-            :rtype: bool
-            """
             return all(
                 letter in assigned and assigned[letter] != unknown_token
                 for letter in side
@@ -903,15 +824,6 @@ class BacktrackSolver:
             output_letters: Sequence[str],
             output_values: Sequence[str],
         ) -> bool:
-            """Perform the tuple respects repeated letters operation.
-
-            :param output_letters: Value for ``output_letters``.
-            :type output_letters: Sequence[str]
-            :param output_values: Value for ``output_values``.
-            :type output_values: Sequence[str]
-            :return: Result of the operation.
-            :rtype: bool
-            """
             seen: Dict[str, str] = {}
 
             for letter, value in zip(output_letters, output_values):
@@ -928,15 +840,6 @@ class BacktrackSolver:
             output_letters: Sequence[str],
             output_values: Sequence[str],
         ) -> Tuple[Tuple[str, ...], Tuple[str, ...]]:
-            """Perform the unique output tuple operation.
-
-            :param output_letters: Value for ``output_letters``.
-            :type output_letters: Sequence[str]
-            :param output_values: Value for ``output_values``.
-            :type output_values: Sequence[str]
-            :return: Result of the operation.
-            :rtype: Tuple[Tuple[str, ...], Tuple[str, ...]]
-            """
             seen_letters: List[str] = []
             value_by_letter: Dict[str, str] = {}
 
@@ -956,23 +859,6 @@ class BacktrackSolver:
             reason: Optional[str] = None,
             meta: Optional[Mapping[str, Any]] = None,
         ) -> None:
-            """Perform the append rule trace operation.
-
-            :param event: Value for ``event``.
-            :type event: str
-            :param rxn: Value for ``rxn``.
-            :type rxn: Reaction
-            :param letters_in_event: Value for ``letters_in_event``.
-            :type letters_in_event: Sequence[str]
-            :param result: Value for ``result``.
-            :type result: Optional[bool]
-            :param reason: Value for ``reason``.
-            :type reason: Optional[str]
-            :param meta: Value for ``meta``.
-            :type meta: Optional[Mapping[str, Any]]
-            :return: Result of the operation.
-            :rtype: None
-            """
             if not trace_enabled:
                 return
 
@@ -999,23 +885,6 @@ class BacktrackSolver:
             *,
             meta: Optional[Mapping[str, Any]] = None,
         ) -> None:
-            """Perform the record rule gap operation.
-
-            :param rxn: Value for ``rxn``.
-            :type rxn: Reaction
-            :param input_side: Value for ``input_side``.
-            :type input_side: str
-            :param input_values: Value for ``input_values``.
-            :type input_values: Tuple[str, ...]
-            :param event: Value for ``event``.
-            :type event: str
-            :param reason: Value for ``reason``.
-            :type reason: str
-            :param meta: Value for ``meta``.
-            :type meta: Optional[Mapping[str, Any]]
-            :return: Result of the operation.
-            :rtype: None
-            """
             key = (rxn.rxn_str, input_side, input_values)
 
             if key in rule_gaps:
@@ -1037,11 +906,6 @@ class BacktrackSolver:
             )
 
         def enforce_tuple_constraints() -> Tuple[bool, bool, Set[str]]:
-            """Perform the enforce tuple constraints operation.
-
-            :return: Result of the operation.
-            :rtype: Tuple[bool, bool, Set[str]]
-            """
             nonlocal tuple_constraints
 
             if not tuple_constraints:
@@ -1125,17 +989,6 @@ class BacktrackSolver:
             supported: Set[str],
             rxn: Reaction,
         ) -> Tuple[bool, bool]:
-            """Perform the domain add generated then intersect operation.
-
-            :param letter: Value for ``letter``.
-            :type letter: str
-            :param supported: Value for ``supported``.
-            :type supported: Set[str]
-            :param rxn: Value for ``rxn``.
-            :type rxn: Reaction
-            :return: Result of the operation.
-            :rtype: Tuple[bool, bool]
-            """
             current = list(domains.get(letter, []))
             expanded = list(current)
 
@@ -1183,17 +1036,6 @@ class BacktrackSolver:
             input_side: str,
             applied: Set[Tuple[str, str, Tuple[str, ...]]],
         ) -> Tuple[bool, bool, Set[str]]:
-            """Perform the generate for complete side operation.
-
-            :param rxn: Value for ``rxn``.
-            :type rxn: Reaction
-            :param input_side: Value for ``input_side``.
-            :type input_side: str
-            :param applied: Value for ``applied``.
-            :type applied: Set[Tuple[str, str, Tuple[str, ...]]]
-            :return: Result of the operation.
-            :rtype: Tuple[bool, bool, Set[str]]
-            """
             if template_use_index is None or template_cache is None:
                 return True, False, set()
 
@@ -1456,11 +1298,6 @@ class BacktrackSolver:
             return True, affected_total
 
         def frontier_exhausted() -> bool:
-            """Perform the frontier exhausted operation.
-
-            :return: Result of the operation.
-            :rtype: bool
-            """
             if not unknown_mode:
                 return False
 
@@ -1473,38 +1310,17 @@ class BacktrackSolver:
         def used_input_molecules(
             assignment: Optional[Mapping[str, str]] = None,
         ) -> Set[str]:
-            """Perform the used input molecules operation.
-
-            :param assignment: Value for ``assignment``.
-            :type assignment: Optional[Mapping[str, str]]
-            :return: Result of the operation.
-            :rtype: Set[str]
-            """
             current = assigned if assignment is None else assignment
             return {value for value in current.values() if value in pool_set}
 
         def missing_input_molecules(
             assignment: Optional[Mapping[str, str]] = None,
         ) -> Set[str]:
-            """Perform the missing input molecules operation.
-
-            :param assignment: Value for ``assignment``.
-            :type assignment: Optional[Mapping[str, str]]
-            :return: Result of the operation.
-            :rtype: Set[str]
-            """
             return set(pool_set) - used_input_molecules(assignment)
 
         def input_pool_covered(
             assignment: Optional[Mapping[str, str]] = None,
         ) -> bool:
-            """Perform the input pool covered operation.
-
-            :param assignment: Value for ``assignment``.
-            :type assignment: Optional[Mapping[str, str]]
-            :return: Result of the operation.
-            :rtype: bool
-            """
             return not missing_input_molecules(assignment)
 
         def input_pool_coverage_possible() -> bool:
@@ -1548,13 +1364,6 @@ class BacktrackSolver:
             used_letters: Set[str] = set()
 
             def match(idx: int) -> bool:
-                """Perform the match operation.
-
-                :param idx: Value for ``idx``.
-                :type idx: int
-                :return: Result of the operation.
-                :rtype: bool
-                """
                 if idx == len(ordered_missing):
                     return True
 
@@ -1576,13 +1385,6 @@ class BacktrackSolver:
             return match(0)
 
         def reject_input_coverage(reason: str) -> None:
-            """Perform the reject input coverage operation.
-
-            :param reason: Value for ``reason``.
-            :type reason: str
-            :return: Result of the operation.
-            :rtype: None
-            """
             stats["input_coverage_failures"] += 1
 
             if trace_enabled:
@@ -1603,13 +1405,6 @@ class BacktrackSolver:
                 )
 
         def accept_unknown_solution(reason: str) -> bool:
-            """Perform the accept unknown solution operation.
-
-            :param reason: Value for ``reason``.
-            :type reason: str
-            :return: Result of the operation.
-            :rtype: bool
-            """
             sol = {letter: assigned.get(letter, unknown_token) for letter in letters}
 
             if not input_pool_covered(sol):
@@ -1677,11 +1472,6 @@ class BacktrackSolver:
             return stop_at_first
 
         def recurse() -> bool:
-            """Perform the recurse operation.
-
-            :return: Result of the operation.
-            :rtype: bool
-            """
             nonlocal domains
             nonlocal depth
             nonlocal max_assigned_species
@@ -1786,11 +1576,6 @@ class BacktrackSolver:
                 orig_propagated_rule_inputs = set(propagated_rule_inputs)
 
                 def restore_branch_state() -> None:
-                    """Perform the restore branch state operation.
-
-                    :return: Result of the operation.
-                    :rtype: None
-                    """
                     nonlocal tuple_constraints
                     nonlocal rule_support
                     nonlocal generated_by

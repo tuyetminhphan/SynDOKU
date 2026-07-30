@@ -74,55 +74,6 @@ class MILPSolver:
         gap_rel: Optional[float] = None,
         pulp_solver: Any = None,
     ) -> None:
-        """Initialize the instance.
-
-        :param atom: Value for ``atom``.
-        :type atom: Optional[Constraint]
-        :param temp: Value for ``temp``.
-        :type temp: Optional[Constraint]
-        :param mass: Value for ``mass``.
-        :type mass: bool
-        :param decimals: Value for ``decimals``.
-        :type decimals: int
-        :param io: Value for ``io``.
-        :type io: bool
-        :param composition: Value for ``composition``.
-        :type composition: bool
-        :param lex_leader: Value for ``lex_leader``.
-        :type lex_leader: bool
-        :param use_orbit_invariant_nogoods: Value for ``use_orbit_invariant_nogoods``.
-        :type use_orbit_invariant_nogoods: bool
-        :param sbdd: Value for ``sbdd``.
-        :type sbdd: bool
-        :param exact_reaction_ordering: Value for ``exact_reaction_ordering``.
-        :type exact_reaction_ordering: bool
-        :param encode_atom_balance: Value for ``encode_atom_balance``.
-        :type encode_atom_balance: Optional[bool]
-        :param encode_mass_balance: Value for ``encode_mass_balance``.
-        :type encode_mass_balance: Optional[bool]
-        :param cache_exact_checks: Value for ``cache_exact_checks``.
-        :type cache_exact_checks: bool
-        :param skip_encoded_linear_exact_checks: Value for ``skip_encoded_linear_exact_checks``.
-        :type skip_encoded_linear_exact_checks: bool
-        :param auto_fallback_on_solver_error: Value for ``auto_fallback_on_solver_error``.
-        :type auto_fallback_on_solver_error: bool
-        :param forbid_unknown: Value for ``forbid_unknown``.
-        :type forbid_unknown: bool
-        :param unique_unknown: Value for ``unique_unknown``.
-        :type unique_unknown: bool
-        :param objective: Value for ``objective``.
-        :type objective: str
-        :param mip_msg: Value for ``mip_msg``.
-        :type mip_msg: bool
-        :param time_limit: Value for ``time_limit``.
-        :type time_limit: Optional[float]
-        :param gap_rel: Value for ``gap_rel``.
-        :type gap_rel: Optional[float]
-        :param pulp_solver: Value for ``pulp_solver``.
-        :type pulp_solver: Any
-        :return: Result of the operation.
-        :rtype: None
-        """
         self.atom = atom
         self.temp = temp
         self.validations: Tuple[Constraint, ...] = tuple(
@@ -182,19 +133,6 @@ class MILPSolver:
         max_solutions: Optional[int] = None,
         traces: bool = False,
     ) -> SolveResult:
-        """Perform the solve operation.
-
-        :param problem: Value for ``problem``.
-        :type problem: Problem
-        :param stop_at_first: Value for ``stop_at_first``.
-        :type stop_at_first: bool
-        :param max_solutions: Value for ``max_solutions``.
-        :type max_solutions: Optional[int]
-        :param traces: Value for ``traces``.
-        :type traces: bool
-        :return: Result of the operation.
-        :rtype: SolveResult
-        """
         self.last_traces = []
         # Template validity depends on the problem's template pool/backend, not
         # only on the reaction text and assignment stored in the cache key.
@@ -260,21 +198,6 @@ class MILPSolver:
         traces: bool,
         log_tag: str = "",
     ) -> SolveResult:
-        """Perform the internal solve problem operation.
-
-        :param problem: Value for ``problem``.
-        :type problem: Problem
-        :param stop_at_first: Value for ``stop_at_first``.
-        :type stop_at_first: bool
-        :param max_solutions: Value for ``max_solutions``.
-        :type max_solutions: Optional[int]
-        :param traces: Value for ``traces``.
-        :type traces: bool
-        :param log_tag: Value for ``log_tag``.
-        :type log_tag: str
-        :return: Result of the operation.
-        :rtype: SolveResult
-        """
         start = perf_counter()
         trace_events: List[PruningTrace] = []
         trace_enabled = bool(traces)
@@ -729,17 +652,6 @@ class MILPSolver:
         trace_events: List[PruningTrace],
         trace_enabled: bool,
     ) -> Dict[str, List[str]]:
-        """Perform the internal initial pruned domains operation.
-
-        :param problem: Value for ``problem``.
-        :type problem: Problem
-        :param trace_events: Value for ``trace_events``.
-        :type trace_events: List[PruningTrace]
-        :param trace_enabled: Value for ``trace_enabled``.
-        :type trace_enabled: bool
-        :return: Result of the operation.
-        :rtype: Dict[str, List[str]]
-        """
         domains = SearchState.initial(problem).domains.as_dict()
         unknown_token = "__UNKNOWN__"
 
@@ -793,17 +705,6 @@ class MILPSolver:
         *,
         nogood_cuts: Sequence[Mapping[str, str]],
     ) -> Tuple[Any, Dict[Tuple[str, str], Any], Dict[str, Any]]:
-        """Perform the internal build model operation.
-
-        :param problem: Value for ``problem``.
-        :type problem: Problem
-        :param domains: Value for ``domains``.
-        :type domains: Mapping[str, Sequence[str]]
-        :param nogood_cuts: Value for ``nogood_cuts``.
-        :type nogood_cuts: Sequence[Mapping[str, str]]
-        :return: Result of the operation.
-        :rtype: Tuple[Any, Dict[Tuple[str, str], Any], Dict[str, Any]]
-        """
         pulp = self._require_pulp()
 
         model = pulp.LpProblem("SynDOKU_MILP", pulp.LpMinimize)
@@ -940,25 +841,6 @@ class MILPSolver:
         *,
         pulp: Any,
     ) -> int:
-        """Perform the internal add atom balance constraints operation.
-
-        :param model: Value for ``model``.
-        :type model: Any
-        :param x: Value for ``x``.
-        :type x: Mapping[Tuple[str, str], Any]
-        :param problem: Value for ``problem``.
-        :type problem: Problem
-        :param domains: Value for ``domains``.
-        :type domains: Mapping[str, Sequence[str]]
-        :param counts: Value for ``counts``.
-        :type counts: Mapping[str, Mapping[str, int]]
-        :param elements: Value for ``elements``.
-        :type elements: Sequence[str]
-        :param pulp: Value for ``pulp``.
-        :type pulp: Any
-        :return: Result of the operation.
-        :rtype: int
-        """
         added = 0
         for rxn_idx, rxn in enumerate(problem.network):
             for element in elements:
@@ -1002,19 +884,6 @@ class MILPSolver:
         *,
         pulp: Any,
     ) -> Dict[str, Optional[Any]]:
-        """Perform the internal letter mass expressions operation.
-
-        :param x: Value for ``x``.
-        :type x: Mapping[Tuple[str, str], Any]
-        :param domains: Value for ``domains``.
-        :type domains: Mapping[str, Sequence[str]]
-        :param candidate_mass: Value for ``candidate_mass``.
-        :type candidate_mass: Mapping[str, Optional[int]]
-        :param pulp: Value for ``pulp``.
-        :type pulp: Any
-        :return: Result of the operation.
-        :rtype: Dict[str, Optional[Any]]
-        """
         out: Dict[str, Optional[Any]] = {}
 
         for letter, values in domains.items():
@@ -1043,19 +912,6 @@ class MILPSolver:
         *,
         pulp: Any,
     ) -> int:
-        """Perform the internal add mass balance constraints operation.
-
-        :param model: Value for ``model``.
-        :type model: Any
-        :param mass_expr: Value for ``mass_expr``.
-        :type mass_expr: Mapping[str, Optional[Any]]
-        :param problem: Value for ``problem``.
-        :type problem: Problem
-        :param pulp: Value for ``pulp``.
-        :type pulp: Any
-        :return: Result of the operation.
-        :rtype: int
-        """
         added = 0
 
         for rxn_idx, rxn in enumerate(problem.network):
@@ -1087,21 +943,6 @@ class MILPSolver:
         *,
         pulp: Any,
     ) -> int:
-        """Perform the internal add orbit order constraints operation.
-
-        :param model: Value for ``model``.
-        :type model: Any
-        :param x: Value for ``x``.
-        :type x: Mapping[Tuple[str, str], Any]
-        :param problem: Value for ``problem``.
-        :type problem: Problem
-        :param domains: Value for ``domains``.
-        :type domains: Mapping[str, Sequence[str]]
-        :param pulp: Value for ``pulp``.
-        :type pulp: Any
-        :return: Result of the operation.
-        :rtype: int
-        """
         orbits = self._safe_symmetry_orbits(problem)
         if not orbits:
             return 0
@@ -1153,21 +994,6 @@ class MILPSolver:
         cut_idx: int,
         pulp: Any,
     ) -> None:
-        """Perform the internal add nogood cut operation.
-
-        :param model: Value for ``model``.
-        :type model: Any
-        :param x: Value for ``x``.
-        :type x: Mapping[Tuple[str, str], Any]
-        :param assignment: Value for ``assignment``.
-        :type assignment: Mapping[str, str]
-        :param cut_idx: Value for ``cut_idx``.
-        :type cut_idx: int
-        :param pulp: Value for ``pulp``.
-        :type pulp: Any
-        :return: Result of the operation.
-        :rtype: None
-        """
         terms = [
             x[(str(letter), str(cid))]
             for letter, cid in assignment.items()
@@ -1348,19 +1174,6 @@ class MILPSolver:
         *,
         pulp: Any,
     ) -> Any:
-        """Perform the internal objective expr operation.
-
-        :param x: Value for ``x``.
-        :type x: Mapping[Tuple[str, str], Any]
-        :param domains: Value for ``domains``.
-        :type domains: Mapping[str, Sequence[str]]
-        :param problem: Value for ``problem``.
-        :type problem: Problem
-        :param pulp: Value for ``pulp``.
-        :type pulp: Any
-        :return: Result of the operation.
-        :rtype: Any
-        """
         if self.objective == "zero":
             return 0
 
@@ -1399,13 +1212,6 @@ class MILPSolver:
             return rxns
 
         def key(rxn: Reaction) -> Tuple[int, int, str]:
-            """Perform the key operation.
-
-            :param rxn: Value for ``rxn``.
-            :type rxn: Reaction
-            :return: Result of the operation.
-            :rtype: Tuple[int, int, str]
-            """
             n_templates = len(map_rxn2temp.get(rxn.rxn_str, []))
             arity = sum(int(x) for x in rxn.arity)
             return (n_templates, arity, str(rxn.rxn_str))
@@ -1422,23 +1228,6 @@ class MILPSolver:
         depth: int,
         map_rxn2temp: Optional[Mapping[str, List[Any]]] = None,
     ) -> _ExactValidationOutcome:
-        """Perform the internal check full assignment operation.
-
-        :param problem: Value for ``problem``.
-        :type problem: Problem
-        :param assignment: Value for ``assignment``.
-        :type assignment: Mapping[str, str]
-        :param trace_events: Value for ``trace_events``.
-        :type trace_events: List[PruningTrace]
-        :param trace_enabled: Value for ``trace_enabled``.
-        :type trace_enabled: bool
-        :param depth: Value for ``depth``.
-        :type depth: int
-        :param map_rxn2temp: Value for ``map_rxn2temp``.
-        :type map_rxn2temp: Optional[Mapping[str, List[Any]]]
-        :return: Result of the operation.
-        :rtype: _ExactValidationOutcome
-        """
         assignment_str = {str(k): str(v) for k, v in assignment.items()}
 
         for rxn in self._ordered_reactions_for_exact(problem, map_rxn2temp):
@@ -1551,13 +1340,6 @@ class MILPSolver:
     # ------------------------------------------------------------------
 
     def _solve_model(self, model: Any) -> str:
-        """Perform the internal solve model operation.
-
-        :param model: Value for ``model``.
-        :type model: Any
-        :return: Result of the operation.
-        :rtype: str
-        """
         pulp = self._require_pulp()
 
         if self.pulp_solver is not None:
@@ -1578,15 +1360,6 @@ class MILPSolver:
         x: Mapping[Tuple[str, str], Any],
         domains: Mapping[str, Sequence[str]],
     ) -> Optional[Dict[str, str]]:
-        """Perform the internal extract assignment operation.
-
-        :param x: Value for ``x``.
-        :type x: Mapping[Tuple[str, str], Any]
-        :param domains: Value for ``domains``.
-        :type domains: Mapping[str, Sequence[str]]
-        :return: Result of the operation.
-        :rtype: Optional[Dict[str, str]]
-        """
         assignment: Dict[str, str] = {}
 
         for letter, values in domains.items():
@@ -1614,15 +1387,6 @@ class MILPSolver:
         problem: Problem,
         domains: Mapping[str, Sequence[str]],
     ) -> Dict[str, Dict[str, int]]:
-        """Perform the internal candidate element counts operation.
-
-        :param problem: Value for ``problem``.
-        :type problem: Problem
-        :param domains: Value for ``domains``.
-        :type domains: Mapping[str, Sequence[str]]
-        :return: Result of the operation.
-        :rtype: Dict[str, Dict[str, int]]
-        """
         out: Dict[str, Dict[str, int]] = {}
 
         for cid in sorted({str(c) for values in domains.values() for c in values}):
@@ -1639,11 +1403,6 @@ class MILPSolver:
         return out
 
     def _should_encode_atom_balance(self) -> bool:
-        """Perform the internal should encode atom balance operation.
-
-        :return: Result of the operation.
-        :rtype: bool
-        """
         if self.encode_atom_balance is not None:
             return bool(self.encode_atom_balance)
 
@@ -1657,11 +1416,6 @@ class MILPSolver:
         return False
 
     def _should_encode_mass_balance(self) -> bool:
-        """Perform the internal should encode mass balance operation.
-
-        :return: Result of the operation.
-        :rtype: bool
-        """
         if self.encode_mass_balance is not None:
             return bool(self.encode_mass_balance)
 
@@ -1669,13 +1423,6 @@ class MILPSolver:
         return bool(self.mass and not self._should_encode_atom_balance())
 
     def _is_skippable_encoded_constraint(self, constraint_name: str) -> bool:
-        """Perform the internal is skippable encoded constraint operation.
-
-        :param constraint_name: Value for ``constraint_name``.
-        :type constraint_name: str
-        :return: Result of the operation.
-        :rtype: bool
-        """
         name = str(constraint_name).lower()
 
         if self._should_encode_atom_balance() and "atom" in name and "balance" in name:
@@ -1728,15 +1475,6 @@ class MILPSolver:
 
     @staticmethod
     def _accepts_kwarg(fn: Any, name: str) -> bool:
-        """Perform the internal accepts kwarg operation.
-
-        :param fn: Value for ``fn``.
-        :type fn: Any
-        :param name: Value for ``name``.
-        :type name: str
-        :return: Result of the operation.
-        :rtype: bool
-        """
         try:
             params = signature(fn).parameters
         except Exception:
@@ -1753,17 +1491,6 @@ class MILPSolver:
         out: List[PruningTrace],
         enabled: bool,
     ) -> None:
-        """Perform the internal collect last traces operation.
-
-        :param obj: Value for ``obj``.
-        :type obj: Any
-        :param out: Value for ``out``.
-        :type out: List[PruningTrace]
-        :param enabled: Value for ``enabled``.
-        :type enabled: bool
-        :return: Result of the operation.
-        :rtype: None
-        """
         if not enabled:
             return
 
@@ -1781,25 +1508,6 @@ class MILPSolver:
         *args: Any,
         **kwargs: Any,
     ) -> Any:
-        """Perform the internal call traced method operation.
-
-        :param obj: Value for ``obj``.
-        :type obj: Any
-        :param method_name: Value for ``method_name``.
-        :type method_name: str
-        :param trace_events: Value for ``trace_events``.
-        :type trace_events: List[PruningTrace]
-        :param trace_enabled: Value for ``trace_enabled``.
-        :type trace_enabled: bool
-        :param depth: Value for ``depth``.
-        :type depth: Optional[int]
-        :param args: Additional positional values.
-        :type args: Any
-        :param kwargs: Additional keyword values.
-        :type kwargs: Any
-        :return: Result of the operation.
-        :rtype: Any
-        """
         method = getattr(obj, method_name)
 
         if trace_enabled and self._accepts_kwarg(method, "traces"):
@@ -1817,17 +1525,6 @@ class MILPSolver:
         trace_events: List[PruningTrace],
         trace_enabled: bool,
     ) -> Dict[str, List[str]]:
-        """Perform the internal unpack prune result operation.
-
-        :param result: Value for ``result``.
-        :type result: Any
-        :param trace_events: Value for ``trace_events``.
-        :type trace_events: List[PruningTrace]
-        :param trace_enabled: Value for ``trace_enabled``.
-        :type trace_enabled: bool
-        :return: Result of the operation.
-        :rtype: Dict[str, List[str]]
-        """
         if isinstance(result, tuple) and len(result) == 2:
             domains, traces = result
             if trace_enabled and traces:
@@ -1842,11 +1539,6 @@ class MILPSolver:
 
     @staticmethod
     def _require_pulp() -> Any:
-        """Perform the internal require pulp operation.
-
-        :return: Result of the operation.
-        :rtype: Any
-        """
         try:
             import pulp
         except ImportError as exc:
@@ -1857,13 +1549,6 @@ class MILPSolver:
 
     @staticmethod
     def _var_name(*parts: str) -> str:
-        """Perform the internal var name operation.
-
-        :param parts: Additional positional values.
-        :type parts: str
-        :return: Result of the operation.
-        :rtype: str
-        """
         raw = "__".join(str(part) for part in parts)
         text = re.sub(r"[^0-9A-Za-z_]+", "_", raw)
         text = re.sub(r"_+", "_", text).strip("_")

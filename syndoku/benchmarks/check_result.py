@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.benchmarks.check_result`."""
+"""Assess benchmark solutions against known assignments."""
 
 from __future__ import annotations
 

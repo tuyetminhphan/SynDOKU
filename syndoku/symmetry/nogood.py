@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.symmetry.nogood`."""
+"""Symmetry-aware no-good recording and lookup."""
 
 from __future__ import annotations
 

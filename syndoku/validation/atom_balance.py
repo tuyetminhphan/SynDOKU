@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.validation.atom_balance`."""
+"""Validate elemental balance in concrete reactions."""
 
 from __future__ import annotations
 
@@ -38,26 +38,12 @@ class AtomBalance(Constraint):
     name = "AtomBalance"
 
     def __init__(self) -> None:
-        """Initialize the instance.
-
-        :return: Result of the operation.
-        :rtype: None
-        """
         self.last_traces: List[PruningTrace] = []
 
     @staticmethod
     def _sum_side(
         side: Sequence[ReactionTerm], assignment: Mapping[str, HillFormula]
     ) -> dict[str, int]:
-        """Perform the internal sum side operation.
-
-        :param side: Value for ``side``.
-        :type side: Sequence[ReactionTerm]
-        :param assignment: Value for ``assignment``.
-        :type assignment: Mapping[str, HillFormula]
-        :return: Result of the operation.
-        :rtype: dict[str, int]
-        """
         totals: dict[str, int] = {}
         for t in side:
             f = assignment[t.letter]
@@ -73,19 +59,6 @@ class AtomBalance(Constraint):
         traces: bool = False,
         depth: Optional[int] = None,
     ) -> bool:
-        """Perform the check operation.
-
-        :param reaction: Value for ``reaction``.
-        :type reaction: Reaction
-        :param assignment: Value for ``assignment``.
-        :type assignment: Mapping[str, HillFormula]
-        :param traces: Value for ``traces``.
-        :type traces: bool
-        :param depth: Value for ``depth``.
-        :type depth: Optional[int]
-        :return: Result of the operation.
-        :rtype: bool
-        """
         if traces:
             self.last_traces = []
 

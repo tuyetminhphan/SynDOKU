@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.symmetry.symmetry_breaking`."""
+"""Coordinate symmetry-breaking strategies during search."""
 
 from __future__ import annotations
 

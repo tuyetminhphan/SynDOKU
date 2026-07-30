@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.search.letter_selector`."""
+"""Select the next abstract species during backtracking."""
 
 from __future__ import annotations
 

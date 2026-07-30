@@ -1,5 +1,4 @@
-#!/usr/bin/env python3
-"""Load a SynDOKU problem and solve it with backtracking."""
+"""Command-line interface for solving SynDOKU JSON problems."""
 
 from __future__ import annotations
 
@@ -37,6 +36,7 @@ def solve_problem(
 def build_parser() -> argparse.ArgumentParser:
     """Create the command-line parser."""
     parser = argparse.ArgumentParser(
+        prog="syndoku",
         description="Solve a SynDOKU JSON problem with the backtracking solver.",
     )
     parser.add_argument(
@@ -81,7 +81,3 @@ def main(argv: Sequence[str] | None = None) -> int:
     }
     print(json.dumps(output, indent=2))
     return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

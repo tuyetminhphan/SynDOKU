@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.benchmarks.make_abs`."""
+"""Convert concrete reaction networks into abstract SynDOKU problems."""
 
 from __future__ import annotations
 
@@ -110,13 +110,6 @@ def get_molecule_set(side_string: str) -> List[str]:
 
 
 def process_reactions(reaction_list: List[str]) -> List[str]:
-    """Perform the process reactions operation.
-
-    :param reaction_list: Value for ``reaction_list``.
-    :type reaction_list: List[str]
-    :return: Result of the operation.
-    :rtype: List[str]
-    """
     seen = set()
     final_reactions: List[str] = []
 

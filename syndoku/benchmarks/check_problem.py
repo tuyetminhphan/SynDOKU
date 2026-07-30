@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.benchmarks.check_problem`."""
+"""Validate concrete SynDOKU problems and their reaction templates."""
 
 from __future__ import annotations
 
@@ -82,13 +82,6 @@ def _rxn_to_rsmi_from_smiles_assignment(
     """
 
     def expand_side(terms: Any) -> List[str]:
-        """Perform the expand side operation.
-
-        :param terms: Value for ``terms``.
-        :type terms: Any
-        :return: Result of the operation.
-        :rtype: List[str]
-        """
         out: List[str] = []
 
         for term in terms:

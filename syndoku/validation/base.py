@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.validation.base`."""
+"""Interfaces shared by assignment validators."""
 
 from __future__ import annotations
 from typing import Mapping

@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.symmetry.orbits`."""
+"""Detect and manipulate symmetry orbits."""
 
 from __future__ import annotations
 

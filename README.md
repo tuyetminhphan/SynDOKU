@@ -75,8 +75,8 @@ If you have reaction templates, pass them to `ProblemBuilder.from_strings`
 through `rules=...` and construct the solver with `temp=TemplateValidation()`
 as well.
 
-For command-line use, save the same problem as JSON. The included
-[`run_backtrack.py`](run_backtrack.py) script accepts this schema:
+For command-line use, install the package and save the same problem as JSON.
+The ``syndoku`` command accepts this schema:
 
 ```json
 {
@@ -104,15 +104,15 @@ Save this as `prob.json`, then run it from the repository root. By default,
 the command stops at the first valid assignment:
 
 ```bash
-python run_backtrack.py prob.json
+syndoku prob.json
 ```
 
 Use `--all-solutions` to enumerate every assignment. A JSON file containing
 multiple examples additionally requires `--example-id`:
 
 ```bash
-python run_backtrack.py prob.json --all-solutions
-python run_backtrack.py data/toy_instances.json --example-id ex_9
+syndoku prob.json --all-solutions
+syndoku data/toy_instances.json --example-id ex_9
 ```
 
 The command automatically enables template validation when the JSON contains

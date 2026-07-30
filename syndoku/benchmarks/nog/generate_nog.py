@@ -294,11 +294,6 @@ def generate_experiment(
 
 
 def _parse_args() -> argparse.Namespace:
-    """Perform the internal parse args operation.
-
-    :return: Result of the operation.
-    :rtype: argparse.Namespace
-    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sizes", nargs="+", type=int, default=DEFAULT_SIZES)
     parser.add_argument("--seeds", nargs="+", type=int, default=DEFAULT_SEEDS)
@@ -338,11 +333,6 @@ def _parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
-    """Perform the main operation.
-
-    :return: Result of the operation.
-    :rtype: None
-    """
     args = _parse_args()
     generate_experiment(
         sizes=args.sizes,

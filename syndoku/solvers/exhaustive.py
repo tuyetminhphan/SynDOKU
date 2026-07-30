@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.solvers.exhaustive`."""
+"""Exhaustive reference solver for small problems."""
 
 from __future__ import annotations
 from itertools import permutations
@@ -41,15 +41,6 @@ class ExhaustiveSolver:
         atom: Optional[Constraint] = None,
         temp: Optional[Constraint] = None,
     ) -> None:
-        """Initialize the instance.
-
-        :param atom: Value for ``atom``.
-        :type atom: Optional[Constraint]
-        :param temp: Value for ``temp``.
-        :type temp: Optional[Constraint]
-        :return: Result of the operation.
-        :rtype: None
-        """
         self.atom = atom
         self.temp = temp
         self.validations: Tuple[Constraint, ...] = tuple(
@@ -61,15 +52,6 @@ class ExhaustiveSolver:
         reaction: Reaction,
         mapping: Mapping[str, HillFormula],
     ) -> bool:
-        """Perform the internal passes constraints operation.
-
-        :param reaction: Value for ``reaction``.
-        :type reaction: Reaction
-        :param mapping: Value for ``mapping``.
-        :type mapping: Mapping[str, HillFormula]
-        :return: Result of the operation.
-        :rtype: bool
-        """
         if not self.validations:
             # legacy minimal C/H balance check
             lC = sum(t.coeff * mapping[t.letter].count("C") for t in reaction.lhs)

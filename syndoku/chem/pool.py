@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.chem.pool`."""
+"""Molecule-pool indexing and candidate lookup."""
 
 from __future__ import annotations
 from typing import Mapping, Optional, Union, Iterable, Tuple
@@ -19,13 +19,6 @@ class FormulaPool(dict):
     """
 
     def __init__(self, mapping: Optional[Mapping[str, HillFormula]] = None) -> None:
-        """Initialize the instance.
-
-        :param mapping: Value for ``mapping``.
-        :type mapping: Optional[Mapping[str, HillFormula]]
-        :return: Result of the operation.
-        :rtype: None
-        """
         super().__init__()
         if mapping:
             for k, v in mapping.items():
@@ -155,13 +148,6 @@ class StructurePool(dict):
         self,
         mapping: Optional[Mapping[str, str]] = None,
     ) -> None:
-        """Initialize the instance.
-
-        :param mapping: Value for ``mapping``.
-        :type mapping: Optional[Mapping[str, str]]
-        :return: Result of the operation.
-        :rtype: None
-        """
         super().__init__()
         if mapping:
             for k, v in mapping.items():

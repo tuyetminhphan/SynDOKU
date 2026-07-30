@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.benchmarks.analyse`."""
+"""Measure structural properties of SynDOKU benchmark networks."""
 
 from __future__ import annotations
 

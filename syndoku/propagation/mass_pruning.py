@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.propagation.mass_pruning`."""
+"""Prune candidate domains using molecular-mass bounds."""
 
 from __future__ import annotations
 
@@ -131,15 +131,6 @@ class MassConstraintPropagator:
             side: Dict[str, int],
             exclude: str,
         ) -> Tuple[Optional[int], Optional[int]]:
-            """Perform the sum excluding operation.
-
-            :param side: Value for ``side``.
-            :type side: Dict[str, int]
-            :param exclude: Value for ``exclude``.
-            :type exclude: str
-            :return: Result of the operation.
-            :rtype: Tuple[Optional[int], Optional[int]]
-            """
             side2 = {k: v for k, v in side.items() if k != exclude}
             return range_sum_min_max(
                 side2,

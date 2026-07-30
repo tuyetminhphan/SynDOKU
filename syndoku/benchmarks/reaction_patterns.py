@@ -202,11 +202,6 @@ class PatternAnalysis:
     stoichiometric_arity_counts: dict[str, int]
 
     def to_dict(self) -> dict[str, object]:
-        """Perform the to dict operation.
-
-        :return: Result of the operation.
-        :rtype: dict[str, object]
-        """
         return {
             "n_reactions": self.n_reactions,
             "counts": dict(self.counts),
@@ -279,43 +274,18 @@ class ReactionPatternController:
         ratios: Sequence[float] | Mapping[str, float],
         existing_reactions: Any = (),
     ) -> "ReactionPatternController":
-        """Perform the create operation.
-
-        :param total_reactions: Value for ``total_reactions``.
-        :type total_reactions: int
-        :param ratios: Value for ``ratios``.
-        :type ratios: Sequence[float] | Mapping[str, float]
-        :param existing_reactions: Value for ``existing_reactions``.
-        :type existing_reactions: Any
-        :return: Result of the operation.
-        :rtype: 'ReactionPatternController'
-        """
         targets = pattern_target_counts(total_reactions, ratios)
         strings = _extract_reaction_strings(existing_reactions)
         current = Counter(Reaction.parse(reaction).pattern for reaction in strings)
         return cls(target_counts=targets, current_counts=current)
 
     def remaining(self, pattern: str) -> int:
-        """Perform the remaining operation.
-
-        :param pattern: Value for ``pattern``.
-        :type pattern: str
-        :return: Result of the operation.
-        :rtype: int
-        """
         return max(
             0,
             self.target_counts[pattern] - self.current_counts[pattern],
         )
 
     def deficit_fraction(self, pattern: str) -> float:
-        """Perform the deficit fraction operation.
-
-        :param pattern: Value for ``pattern``.
-        :type pattern: str
-        :return: Result of the operation.
-        :rtype: float
-        """
         target = self.target_counts[pattern]
         return self.remaining(pattern) / target if target else 0.0
 
@@ -325,60 +295,27 @@ class ReactionPatternController:
         *,
         strict: bool = True,
     ) -> bool:
-        """Perform the can accept operation.
-
-        :param reaction: Value for ``reaction``.
-        :type reaction: str | Reaction
-        :param strict: Value for ``strict``.
-        :type strict: bool
-        :return: Result of the operation.
-        :rtype: bool
-        """
         if not strict:
             return True
         pattern = classify_reaction_pattern(reaction)
         return self.current_counts[pattern] < self.target_counts[pattern]
 
     def score(self, reaction: str | Reaction) -> float:
-        """Perform the score operation.
-
-        :param reaction: Value for ``reaction``.
-        :type reaction: str | Reaction
-        :return: Result of the operation.
-        :rtype: float
-        """
         pattern = classify_reaction_pattern(reaction)
         if self.target_counts[pattern] <= 0:
             return float("-inf")
         return self.deficit_fraction(pattern)
 
     def add(self, reaction: str | Reaction) -> None:
-        """Perform the add operation.
-
-        :param reaction: Value for ``reaction``.
-        :type reaction: str | Reaction
-        :return: Result of the operation.
-        :rtype: None
-        """
         self.current_counts[classify_reaction_pattern(reaction)] += 1
 
     def complete(self) -> bool:
-        """Perform the complete operation.
-
-        :return: Result of the operation.
-        :rtype: bool
-        """
         return all(
             self.current_counts[name] >= self.target_counts[name]
             for name in REACTION_PATTERN_ORDER
         )
 
     def summary(self) -> dict[str, dict[str, int]]:
-        """Perform the summary operation.
-
-        :return: Result of the operation.
-        :rtype: dict[str, dict[str, int]]
-        """
         return {
             name: {
                 "target": self.target_counts[name],

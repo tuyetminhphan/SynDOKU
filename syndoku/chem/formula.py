@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.chem.formula`."""
+"""Molecular formula parsing and arithmetic."""
 
 from __future__ import annotations
 from dataclasses import dataclass
@@ -391,15 +391,6 @@ def parse_hill(s: str) -> HillFormula:
 # module-level helpers
 # ------------------------------
 def _fmt(el: str, n: int) -> str:
-    """Perform the internal fmt operation.
-
-    :param el: Value for ``el``.
-    :type el: str
-    :param n: Value for ``n``.
-    :type n: int
-    :return: Result of the operation.
-    :rtype: str
-    """
     return f"{el}{n if n != 1 else ''}"
 
 

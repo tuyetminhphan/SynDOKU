@@ -158,11 +158,6 @@ def compare_results(
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Perform the build parser operation.
-
-    :return: Result of the operation.
-    :rtype: argparse.ArgumentParser
-    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--backtrack-csv", type=Path, default=DEFAULT_BACKTRACK_CSV)
     parser.add_argument("--milp-csv", type=Path, default=DEFAULT_MILP_CSV)
@@ -171,13 +166,6 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Perform the main operation.
-
-    :param argv: Value for ``argv``.
-    :type argv: Sequence[str] | None
-    :return: Result of the operation.
-    :rtype: int
-    """
     options = build_parser().parse_args(argv)
     compare_results(
         backtrack_csv=options.backtrack_csv,

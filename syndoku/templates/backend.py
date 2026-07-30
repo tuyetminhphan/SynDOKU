@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.templates.backend`."""
+"""Backend adapters for reaction-template application."""
 
 from __future__ import annotations
 from abc import ABC, abstractmethod
@@ -58,13 +58,6 @@ class CompositeReactionBackend(ReactionBackend):
     """
 
     def __init__(self, backends: Sequence[ReactionBackend]) -> None:
-        """Initialize the instance.
-
-        :param backends: Value for ``backends``.
-        :type backends: Sequence[ReactionBackend]
-        :return: Result of the operation.
-        :rtype: None
-        """
         self.backends = tuple(backends)
         if not self.backends:
             raise ValueError("CompositeReactionBackend requires at least one backend")
@@ -140,23 +133,6 @@ class SynReactorBackend:
         suppress_info: bool = True,
         serialization_errors: str = "skip",
     ) -> None:
-        """Initialize the instance.
-
-        :param explicit_h: Value for ``explicit_h``.
-        :type explicit_h: bool
-        :param implicit_temp: Value for ``implicit_temp``.
-        :type implicit_temp: bool
-        :param strategy: Value for ``strategy``.
-        :type strategy: str
-        :param strict: Value for ``strict``.
-        :type strict: bool
-        :param suppress_info: Value for ``suppress_info``.
-        :type suppress_info: bool
-        :param serialization_errors: Raw ITS serialization failure policy.
-        :type serialization_errors: str
-        :return: Result of the operation.
-        :rtype: None
-        """
         self.explicit_h = explicit_h
         self.implicit_temp = implicit_temp
         self.strategy = strategy
@@ -447,13 +423,6 @@ class SynReactorBackend:
         out: Set[Tuple[str, ...]] = set()
 
         def visit(obj: Any) -> None:
-            """Perform the visit operation.
-
-            :param obj: Value for ``obj``.
-            :type obj: Any
-            :return: Result of the operation.
-            :rtype: None
-            """
             if obj is None:
                 return
 

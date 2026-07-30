@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.utils.log_helpers`."""
+"""Logging helpers shared by solver and benchmark code."""
 
 from __future__ import annotations
 

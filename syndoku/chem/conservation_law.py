@@ -1,4 +1,4 @@
-"""Implementation helpers for :mod:`syndoku.chem.conservation_law`."""
+"""Element-conservation constraints for reaction networks."""
 
 from __future__ import annotations
 
