@@ -1,0 +1,45 @@
+{% set name = "synkit" %}
+{% set version = "1.6.1b1" %}
+
+package:
+  name: {{ name|lower }}
+  version: {{ version }}
+
+source:
+  url: https://pypi.io/packages/source/s/{{ name }}/{{ name }}-{{ version }}.tar.gz
+  sha256: 2bd045d6d5a2f74e4514c31c2286e0c7bad55ccd8f7bf53dda4659b7f9c46eac
+
+build:
+  noarch: python
+  number: 0
+  script: "{{ PYTHON }} -m pip install . --no-deps --no-build-isolation -vv"
+
+requirements:
+  host:
+    - python >=3.11
+    - hatchling
+    - pip
+  run:
+    - python >=3.11
+    - networkx >=3.3
+    - pandas >=1.5.3
+    - rdkit >=2025.3.1
+    - regex >=2024.11.6
+    - requests >=2.32.3
+    - scikit-learn >=1.4.0
+    - scipy >=1.14.0
+    - seaborn >=0.13.2
+
+test:
+  imports:
+    - synkit
+
+about:
+  home: https://github.com/TieuLongPhan/SynKit
+  license: MIT
+  license_file: LICENSE
+  summary: Utilities for reaction modeling using graph grammar
+
+extra:
+  recipe-maintainers:
+    - tuyetminhphan

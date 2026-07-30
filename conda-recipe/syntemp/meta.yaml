@@ -1,0 +1,40 @@
+{% set name = "syntemp" %}
+{% set version = "1.0.3" %}
+
+package:
+  name: {{ name|lower }}
+  version: {{ version }}
+
+source:
+  url: https://pypi.io/packages/source/s/{{ name }}/{{ name }}-{{ version }}.tar.gz
+  sha256: 4e0736df304f477e49e8abda31e9dde8c5217a525b0e28fbbc614893a82bf9ce
+
+build:
+  noarch: python
+  number: 0
+  script: "{{ PYTHON }} -m pip install . --no-deps --no-build-isolation -vv"
+
+requirements:
+  host:
+    - python >=3.11
+    - hatchling
+    - pip
+  run:
+    - python >=3.11
+    - synkit >=0.0.10
+    - synrbl >=1.0.1
+
+test:
+  imports:
+    - syntemp
+    - syntemp.SynRule.rc_cluster
+
+about:
+  home: https://github.com/TieuLongPhan/SynTemp
+  license: MIT
+  license_file: LICENSE
+  summary: Graph-based reaction template extraction
+
+extra:
+  recipe-maintainers:
+    - tuyetminhphan
