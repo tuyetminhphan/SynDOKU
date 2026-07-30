@@ -1,8 +1,9 @@
-synkit>=1.0.1
+synkit==1.6.1b1
 pulp>=3.3.0
 networkx==3.5
 graphviz==0.21
 synrbl>=1.0.1
+syntemp>=1.0.3
 sympy==1.14.0
 pandas>=2.0
 rdkit>=2024.3

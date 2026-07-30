@@ -633,13 +633,57 @@ network_84_seed1,84,/home/minh/Documents/Workspace/SynDOKU/data/nog/mod_network_
 network_84_seed3,84,/home/minh/Documents/Workspace/SynDOKU/data/nog/mod_network_control/original_networks/network_84_seed3.json,B2,performance,42.0,run,1,False,True,False,False,False,27.1302484809994,4.0,4.0,3262.0,6628.0,5992.0,,ok,
 network_84_seed4,84,/home/minh/Documents/Workspace/SynDOKU/data/nog/mod_network_control/original_networks/network_84_seed4.json,B2,performance,42.0,run,1,False,True,False,False,False,9.163297093999972,4.0,4.0,447.0,1614.0,1008.0,,ok,
 network_84_seed5,84,/home/minh/Documents/Workspace/SynDOKU/data/nog/mod_network_control/original_networks/network_84_seed5.json,B2,performance,42.0,run,1,False,True,False,False,False,151.77481085,4.0,4.0,25005.0,46992.0,45260.0,,ok,
+network_84_seed9,84,/home/minh/Documents/Workspace/SynDOKU/data/nog/mod_network_control/original_networks/network_84_seed9.json,B2,performance,42.0,run,1,False,True,False,False,False,9.324555404999955,4.0,1.0,759.0,3538.0,1666.0,,ok,
 network_84_seed2,84,/home/minh/Documents/Workspace/SynDOKU/data/nog/mod_network_control/original_networks/network_84_seed2.json,B2,performance,42.0,run,1,False,True,False,False,False,438.5807288870001,4.0,4.0,27833.0,58022.0,35114.0,,ok,
+network_84_seed6,84,/home/minh/Documents/Workspace/SynDOKU/data/nog/mod_network_control/original_networks/network_84_seed6.json,B2,performance,42.0,run,1,False,True,False,False,False,469.6706922530002,4.0,1.0,18513.0,153796.0,35680.0,,ok,
 network_84_seed7,84,/home/minh/Documents/Workspace/SynDOKU/data/nog/mod_network_control/original_networks/network_84_seed7.json,B2,performance,42.0,run,1,False,True,False,False,False,644.4952366839998,4.0,4.0,35983.0,166506.0,60386.0,,ok,
+network_84_seed8,84,/home/minh/Documents/Workspace/SynDOKU/data/nog/mod_network_control/original_networks/network_84_seed8.json,B2,performance,42.0,run,1,False,True,False,False,False,,,,,,,,failed,"BenchmarkTimeoutError('Benchmark solve exceeded 900 seconds.')
+Traceback (most recent call last):
+  File ""/home/minh/Documents/Workspace/SynDOKU/syndoku/benchmarks/experiment_setting.py"", line 1624, in run_ablation_benchmark
+    row = run_once(
+          ^^^^^^^^^
+  File ""/home/minh/Documents/Workspace/SynDOKU/syndoku/benchmarks/experiment_setting.py"", line 790, in run_once
+    result = call_with_timeout(
+             ^^^^^^^^^^^^^^^^^^
+  File ""/home/minh/Documents/Workspace/SynDOKU/syndoku/benchmarks/experiment_setting.py"", line 76, in call_with_timeout
+    return function()
+           ^^^^^^^^^^
+  File ""/home/minh/Documents/Workspace/SynDOKU/syndoku/benchmarks/experiment_setting.py"", line 791, in <lambda>
+    lambda: solver.solve(
+            ^^^^^^^^^^^^^
+  File ""/home/minh/Documents/Workspace/SynDOKU/syndoku/solvers/backtrack.py"", line 405, in solve
+    return self._solve_problem(
+           ^^^^^^^^^^^^^^^^^^^^
+  File ""/home/minh/Documents/Workspace/SynDOKU/syndoku/solvers/backtrack.py"", line 1858, in _solve_problem
+    recurse()
+  File ""/home/minh/Documents/Workspace/SynDOKU/syndoku/solvers/backtrack.py"", line 1815, in recurse
+    stop = recurse()
+           ^^^^^^^^^
+  File ""/home/minh/Documents/Workspace/SynDOKU/syndoku/solvers/backtrack.py"", line 1815, in recurse
+    stop = recurse()
+           ^^^^^^^^^
+  File ""/home/minh/Documents/Workspace/SynDOKU/syndoku/solvers/backtrack.py"", line 1815, in recurse
+    stop = recurse()
+           ^^^^^^^^^
+  [Previous line repeated 22 more times]
+  File ""/home/minh/Documents/Workspace/SynDOKU/syndoku/solvers/backtrack.py"", line 1718, in recurse
+    domains = pruner.iterative_prune(
+              ^^^^^^^^^^^^^^^^^^^^^^^
+  File ""/home/minh/Documents/Workspace/SynDOKU/syndoku/propagation/domain_pruner.py"", line 652, in iterative_prune
+    ""levels"": [
+              ^
+  File ""/home/minh/Documents/Workspace/SynDOKU/syndoku/propagation/domain_pruner.py"", line 652, in <listcomp>
+    ""levels"": [
+              ^
+  File ""/home/minh/Documents/Workspace/SynDOKU/syndoku/benchmarks/experiment_setting.py"", line 70, in raise_timeout
+    raise BenchmarkTimeoutError(f""Benchmark solve exceeded {seconds:g} seconds."")
+syndoku.benchmarks.experiment_setting.BenchmarkTimeoutError: Benchmark solve exceeded 900 seconds.
+"
 network_84_seed0,84,/home/minh/Documents/Workspace/SynDOKU/data/nog/mod_network_control/original_networks/network_84_seed0.json,B2,performance,42.0,run,1,False,True,False,False,False,47.68474615299965,4.0,4.0,1313.0,12765.0,1819.0,,ok,
-NOG-84,84,,B2,performance,,mean,mean,False,True,False,False,False,189.73845433057133,4.0,4.0,13493.42857142857,42056.0,21552.571428571428,,summary,
-NOG-84,84,,B2,performance,,std,std,False,True,False,False,False,252.30242461937578,0.0,0.0,15454.943350021731,59345.11698811734,24893.863553475334,,summary,
+NOG-84,84,,B2,performance,,mean,mean,False,True,False,False,False,200.79604755244438,4.0,3.3333333333333335,12636.222222222223,50191.77777777778,20912.666666666668,,summary,
+NOG-84,84,,B2,performance,,std,std,False,True,False,False,False,247.9288910796644,0.0,1.3228756555322954,14203.345501833166,65674.19914391378,23209.915214192402,,summary,
 NOG-84,84,,B2,performance,,median,median,False,True,False,False,False,47.68474615299965,4.0,4.0,3262.0,12765.0,5992.0,,summary,
-NOG-84,84,,B2,performance,,iqr,iqr,False,True,False,False,False,276.94258954550014,0.0,0.0,25457.0,48260.5,38633.0,,summary,
+NOG-84,84,,B2,performance,,iqr,iqr,False,True,False,False,False,429.2406167219997,0.0,0.0,24246.0,54484.0,34014.0,,summary,
 network_84_seed1,84,/home/minh/Documents/Workspace/SynDOKU/data/nog/mod_network_control/original_networks/network_84_seed1.json,B13,performance,42.0,run,1,False,False,True,True,True,8.006910488002177,1.0,1.0,810.0,1614.0,1614.0,,ok,
 network_84_seed3,84,/home/minh/Documents/Workspace/SynDOKU/data/nog/mod_network_control/original_networks/network_84_seed3.json,B13,performance,42.0,run,1,False,False,True,True,True,6.010830995997821,1.0,1.0,377.0,884.0,884.0,,ok,
 network_84_seed4,84,/home/minh/Documents/Workspace/SynDOKU/data/nog/mod_network_control/original_networks/network_84_seed4.json,B13,performance,42.0,run,1,False,False,True,True,True,19.90362885599825,1.0,1.0,2860.0,7339.0,7339.0,,ok,

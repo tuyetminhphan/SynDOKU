@@ -16,8 +16,9 @@ dependencies = [
     "pulp>=3.3.0",
     "rdkit>=2024.3",
     "sympy==1.14.0",
-    "synkit>=1.0.1",
+    "synkit==1.6.1b1",
     "synrbl>=1.0.1",
+    "syntemp>=1.0.3",
 ]
 
 [project.optional-dependencies]
