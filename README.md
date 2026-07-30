@@ -1,5 +1,17 @@
 # SynDOKU
 
+[![PyPI version](https://img.shields.io/pypi/v/syndoku.svg)](https://pypi.org/project/syndoku/)
+[![Conda version](https://img.shields.io/conda/vn/tuyetminhphan/syndoku.svg)](https://anaconda.org/tuyetminhphan/syndoku)
+[![Docker Pulls](https://img.shields.io/docker/pulls/tuyetminhphan/syndoku.svg)](https://hub.docker.com/r/tuyetminhphan/syndoku)
+[![Docker Image Version](https://img.shields.io/docker/v/tuyetminhphan/syndoku/latest?label=container)](https://hub.docker.com/r/tuyetminhphan/syndoku)
+[![License](https://img.shields.io/github/license/tuyetminhphan/SynDOKU.svg)](https://github.com/tuyetminhphan/SynDOKU/blob/main/LICENSE)
+[![Release](https://img.shields.io/github/v/release/tuyetminhphan/SynDOKU.svg)](https://github.com/tuyetminhphan/SynDOKU/releases)
+[![Last Commit](https://img.shields.io/github/last-commit/tuyetminhphan/SynDOKU.svg)](https://github.com/tuyetminhphan/SynDOKU/commits)
+[![CI](https://github.com/tuyetminhphan/SynDOKU/actions/workflows/test-and-lint.yml/badge.svg?branch=main)](https://github.com/tuyetminhphan/SynDOKU/actions/workflows/test-and-lint.yml)
+[![Documentation Status](https://readthedocs.org/projects/syndoku/badge/?version=latest)](https://syndoku.readthedocs.io/en/latest/)
+[![Dependency PRs](https://img.shields.io/github/issues-pr-raw/tuyetminhphan/SynDOKU?label=dependency%20PRs)](https://github.com/tuyetminhphan/SynDOKU/pulls?q=is%3Apr+label%3Adependencies)
+[![Stars](https://img.shields.io/github/stars/tuyetminhphan/SynDOKU.svg?style=social&label=Star)](https://github.com/tuyetminhphan/SynDOKU/stargazers)
+
 SynDOKU addresses the constrained realizability of abstract reaction
 networks. Given an abstract network and a set of known molecules, it finds a
 bijection from abstract entities to molecules such that every assigned
@@ -135,3 +147,25 @@ python -m syndoku.benchmarks.nog.run_ablation
 
 The runner checkpoints to `results/nog_ablation/ablation.csv` and resumes by
 default. Use `--configs`, `--sizes`, or `--seeds` to run a subset.
+
+## Contributing
+
+- [Tuyet-Minh Phan](https://github.com/tuyetminhphan)
+- [Tieu-Long Phan](https://tieulongphan.github.io/)
+
+## Publication
+
+**On the realizability of abstract reaction networks with real molecules and
+reactions**
+
+## License
+
+This project is licensed under the Apache License 2.0. See
+[LICENSE](LICENSE) for details.
+
+## Acknowledgments
+
+This project has received funding from the European Union's Horizon Europe
+Doctoral Network programme under the Marie Skłodowska-Curie grant agreement
+No. 101072930 ([TACsy](https://tacsy.eu/) -- Training Alliance for
+Computational Systems Chemistry).
