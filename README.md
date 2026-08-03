@@ -100,17 +100,28 @@ The ``syndoku`` command accepts this schema:
     ]
   },
   "molecules": [
-    {"id": "C#C", "formula": "C2H2", "smiles": "C#C"},
-    {"id": "[H][H]", "formula": "H2", "smiles": "[H][H]"},
-    {"id": "C=C", "formula": "C2H4", "smiles": "C=C"},
-    {"id": "[H]C#N", "formula": "CHN", "smiles": "[H]C#N"},
-    {"id": "CCC#N", "formula": "C3H5N", "smiles": "CCC#N"},
-    {"id": "O", "formula": "H2O", "smiles": "O"},
-    {"id": "CCC(=O)N", "formula": "C3H7NO", "smiles": "CCC(=O)N"}
+    "C#C",
+    "[H][H]",
+    "C=C",
+    "[H]C#N",
+    "CCC#N",
+    "O",
+    "CCC(=O)N"
   ],
   "rules": []
 }
 ```
+
+For a plain SMILES list, SynDOKU derives each molecular formula and uses the
+canonical SMILES as its candidate ID. Formula-only records are also supported:
+
+```json
+"molecules": ["C2H2", "H2", "C2H4"]
+```
+
+The explicit `{"id": ..., "formula": ..., "smiles": ...}` representation
+remains available when custom candidate IDs are needed. Do not mix plain
+SMILES and formula strings in one list.
 
 Save this as `prob.json`, then run it from the repository root. By default,
 the command stops at the first valid assignment:

@@ -1,5 +1,6 @@
-"""Tests for the immutable scientific problem model."""
+"""Tests for the immutable problem model."""
 
+import inspect
 import unittest
 from dataclasses import FrozenInstanceError
 
@@ -15,7 +16,7 @@ from syndoku.symmetry.detection import (
 
 
 class TestProblem(unittest.TestCase):
-    def test_scientific_core_and_derived_analysis(self) -> None:
+    def test_core_and_derived_analysis(self) -> None:
         problem = ProblemBuilder.from_strings(
             reactions=["2A>>B"],
             entities=["A", "B"],
@@ -95,14 +96,20 @@ class TestProblem(unittest.TestCase):
         swapped = reaction_multiset_signature(parsed, swap=("A", "B"))
         self.assertEqual(signature, swapped)
 
-    def test_transitional_parse_aliases_reject_ambiguity(self) -> None:
-        with self.assertRaises(ValueError):
-            Problem.parse(
-                reactions=["A>>B"],
-                entities=["A", "B"],
-                letters=["A", "B"],
-                molecular_formulas=["H2", "H4"],
-            )
+    def test_parse_does_not_expose_legacy_parameters(self) -> None:
+        parameters = inspect.signature(Problem.parse).parameters
+        for name in (
+            "abstract_entities",
+            "letters",
+            "spool",
+            "fpool",
+            "tpool",
+            "reaction_templates",
+        ):
+            self.assertNotIn(name, parameters)
+
+        for name in ("letters", "reactions", "spool", "fpool", "tpool"):
+            self.assertFalse(hasattr(Problem, name))
 
 
 if __name__ == "__main__":

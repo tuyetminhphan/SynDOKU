@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True)
 class ProblemAnalysis:
-    """Derived facts that are not part of the scientific problem input."""
+    """Derived facts that are not part of the problem input."""
 
     symmetry_orbits: tuple[frozenset[str], ...] = tuple()
     conservation_law: Optional[ConservationLaw] = None

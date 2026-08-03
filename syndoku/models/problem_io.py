@@ -83,7 +83,14 @@ def _encode_reaction_center(graph: Optional[nx.Graph]) -> Any:
 
 
 class ProblemJSON:
-    """Read and write the scientific problem schema."""
+    """Read and write the problem schema.
+
+    Molecules may be full records, records containing only ``smiles`` or
+    ``formula``, a plain list of SMILES strings, or a plain list of molecular
+    formula strings. SMILES-only inputs have their formulas derived
+    automatically. Records without an ``id`` use their SMILES or formula as
+    the candidate identifier.
+    """
 
     @classmethod
     def load(
@@ -144,19 +151,7 @@ class ProblemJSON:
         if reactions is None:
             raise ValueError("JSON problem is missing `network.reactions`.")
 
-        candidates = []
-        for record in example.get("molecules") or []:
-            candidate_id = record.get("id")
-            formula = record.get("formula")
-            if candidate_id is None or formula is None:
-                raise ValueError("Each molecule requires `id` and `formula`.")
-            candidates.append(
-                MoleculeCandidate(
-                    id=str(candidate_id),
-                    formula=parse_hill(str(formula)),
-                    smiles=record.get("smiles"),
-                )
-            )
+        molecules = cls._decode_molecules(example.get("molecules") or [])
 
         decoded_rules = decode_rule_records(example.get("rules") or [])
 
@@ -167,12 +162,70 @@ class ProblemJSON:
         )
         return Problem(
             network=network,
-            molecules=MoleculeLibrary(tuple(candidates)),
+            molecules=molecules,
             rules=(
                 RuleLibrary.from_mapping(decoded_rules)
                 if decoded_rules
                 else RuleLibrary.empty()
             ),
+        )
+
+    @staticmethod
+    def _decode_molecules(records: Any) -> MoleculeLibrary:
+        if not isinstance(records, list):
+            raise TypeError("`molecules` must be a JSON array.")
+        if not records:
+            return MoleculeLibrary.empty()
+
+        if all(isinstance(record, str) for record in records):
+            return ProblemJSON._decode_molecule_strings(records)
+
+        candidates = tuple(
+            ProblemJSON._decode_molecule_record(record) for record in records
+        )
+        return MoleculeLibrary(candidates)
+
+    @staticmethod
+    def _decode_molecule_strings(records: list[str]) -> MoleculeLibrary:
+        values = [str(record) for record in records]
+        try:
+            return MoleculeLibrary.from_smiles(values, strict=True)
+        except (TypeError, ValueError):
+            try:
+                return MoleculeLibrary.from_formulas(values)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(
+                    "String molecule entries must all be valid SMILES or all "
+                    "be valid molecular formulas."
+                ) from exc
+
+    @staticmethod
+    def _decode_molecule_record(record: Any) -> MoleculeCandidate:
+        if not isinstance(record, Mapping):
+            raise TypeError("Each molecule must be a string or a JSON object.")
+
+        formula = record.get("formula")
+        smiles = record.get("smiles")
+        if formula is None and smiles is None:
+            raise ValueError("Each molecule requires `formula` or `smiles`.")
+
+        if formula is None:
+            derived = MoleculeLibrary.from_smiles([str(smiles)], strict=True)
+            candidate = derived.candidates[0]
+            formula_value = candidate.formula
+            smiles_value = candidate.smiles
+        else:
+            formula_value = parse_hill(str(formula))
+            smiles_value = str(smiles) if smiles is not None else None
+
+        candidate_id = record.get("id")
+        if candidate_id is None:
+            candidate_id = smiles_value if smiles_value is not None else str(formula)
+
+        return MoleculeCandidate(
+            id=str(candidate_id),
+            formula=formula_value,
+            smiles=smiles_value,
         )
 
     @classmethod

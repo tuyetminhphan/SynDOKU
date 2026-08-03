@@ -10,7 +10,7 @@ from .rule import RuleLibrary
 
 
 class ProblemView(Protocol):
-    """Read-only scientific data required by a solver."""
+    """Read-only problem data required by a solver."""
 
     network: ReactionNetwork
     molecules: MoleculeLibrary

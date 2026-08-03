@@ -51,6 +51,54 @@ class TestProblemJSON(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "network.reactions"):
                 ProblemJSON.load(path)
 
+    def test_loads_smiles_only_records(self) -> None:
+        problem, _ = ProblemJSON.from_dict(
+            {
+                "network": {"reactions": ["A>>B"]},
+                "molecules": [{"smiles": "C"}, {"smiles": "O"}],
+            }
+        )
+
+        self.assertEqual(tuple(problem.molecules), ("C", "O"))
+        self.assertEqual(
+            [candidate.formula.to_hill() for candidate in problem.molecules.values()],
+            ["CH4", "H2O"],
+        )
+        self.assertEqual(
+            [candidate.smiles for candidate in problem.molecules.values()],
+            ["C", "O"],
+        )
+
+    def test_loads_formula_only_records(self) -> None:
+        problem, _ = ProblemJSON.from_dict(
+            {
+                "network": {"reactions": ["A>>B"]},
+                "molecules": [{"formula": "H2"}, {"formula": "H4"}],
+            }
+        )
+
+        self.assertEqual(tuple(problem.molecules), ("H2", "H4"))
+        self.assertTrue(
+            all(candidate.smiles is None for candidate in problem.molecules.values())
+        )
+
+    def test_loads_plain_smiles_or_formula_lists(self) -> None:
+        smiles_problem, _ = ProblemJSON.from_dict(
+            {
+                "network": {"reactions": ["A>>B"]},
+                "molecules": ["C", "O"],
+            }
+        )
+        formula_problem, _ = ProblemJSON.from_dict(
+            {
+                "network": {"reactions": ["A>>B"]},
+                "molecules": ["H2", "H4"],
+            }
+        )
+
+        self.assertEqual(tuple(smiles_problem.molecules), ("C", "O"))
+        self.assertEqual(tuple(formula_problem.molecules), ("H2", "H4"))
+
 
 if __name__ == "__main__":
     unittest.main()

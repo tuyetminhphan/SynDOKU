@@ -46,7 +46,7 @@ class TestModuleImport(unittest.TestCase):
 
 
 class TestKEGGM00001Defaults(unittest.TestCase):
-    """Test the scientific defaults used for the M00001 benchmark."""
+    """Test the default settings used for the M00001 benchmark."""
 
     def test_runners_target_requested_dataset(self) -> None:
         """Use the reaction-corrected M00001 input for both entry points."""

@@ -125,7 +125,7 @@ class LetterSelector:
         Return the conservation law associated with the current problem.
 
         Reuse the supplied analysis when available; otherwise compute the law
-        locally without mutating the scientific problem.
+        locally without mutating the problem specification.
         """
         law = self._conservation_law
 
