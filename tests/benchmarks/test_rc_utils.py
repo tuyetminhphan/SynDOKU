@@ -90,7 +90,7 @@ class TestReactionCenterJSON(unittest.TestCase):
             loaded = load_abstract_network(path)
             self.assertEqual(loaded["meta"]["name"], "test")
             problem = problem_from_abstract_file(path, detect_symmetry=False)
-            self.assertEqual(problem.letters, ("A",))
+            self.assertEqual(problem.entities, ("A",))
 
 
 if __name__ == "__main__":

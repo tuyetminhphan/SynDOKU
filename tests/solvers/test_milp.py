@@ -146,7 +146,7 @@ class TestMILPSolver(unittest.TestCase):
             if calls == 1:
                 return _ExactValidationOutcome(
                     valid=False,
-                    failed_reaction=self.problem.reactions[0],
+                    failed_reaction=self.problem.network[0],
                 )
             return original_check(*args, **kwargs)
 

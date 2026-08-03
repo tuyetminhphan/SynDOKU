@@ -58,22 +58,22 @@ class TestBacktrackSolver(unittest.TestCase):
         self.assertGreaterEqual(res.info["solution_count"], 1)
         self.assertGreaterEqual(len(res.solutions), 1)
 
-        # Each solution must map each letter to a pool key present in fpool.
-        pool_keys = set(self.problem.fpool.keys())
+        # Each solution maps every entity to a molecule candidate ID.
+        pool_keys = set(self.problem.molecules)
         for sol in res.solutions:
-            self.assertEqual(set(sol.keys()), set(self.problem.letters))
+            self.assertEqual(set(sol.keys()), set(self.problem.entities))
             for v in sol.values():
                 self.assertIn(v, pool_keys)
 
-        # Ensure that one of the found solutions matches the provided ground-truth assignment.
+        # One solution must match the provided ground-truth assignment.
         self.assertIn(self.ground_truth, res.solutions)
         self.assertEqual(
             res.info["max_assigned_species"],
-            len(self.problem.letters),
+            len(self.problem.entities),
         )
         self.assertEqual(
             res.info["stats"]["max_assigned_species"],
-            len(self.problem.letters),
+            len(self.problem.entities),
         )
 
     def test_logs_assigned_species_progress(self):

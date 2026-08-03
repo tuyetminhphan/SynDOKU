@@ -12,7 +12,7 @@ class TestLetterSelector(unittest.TestCase):
             molecular_structures=["C", "CC", "CCC", "CCCC", "CCCCC"],
         )
         self.domain = Domain(
-            {letter: ("C", "CC", "CCC") for letter in self.problem.letters}
+            {entity: ("C", "CC", "CCC") for entity in self.problem.entities}
         )
         self.selector = LetterSelector(
             self.problem,
@@ -22,7 +22,7 @@ class TestLetterSelector(unittest.TestCase):
 
     def test_alphabetical_order_breaks_equal_completion_scores(self):
         self.assertEqual(
-            self.selector.next_letter(set(self.problem.letters)),
+            self.selector.next_letter(set(self.problem.entities)),
             "B",
         )
 
@@ -36,7 +36,7 @@ class TestLetterSelector(unittest.TestCase):
         domain = Domain(
             {
                 letter: (("C",) if letter == "A" else ("C", "CC"))
-                for letter in self.problem.letters
+                for letter in self.problem.entities
             }
         )
         selector = LetterSelector(
@@ -46,7 +46,7 @@ class TestLetterSelector(unittest.TestCase):
         )
 
         self.assertEqual(
-            selector.next_letter(set(self.problem.letters)),
+            selector.next_letter(set(self.problem.entities)),
             "A",
         )
 

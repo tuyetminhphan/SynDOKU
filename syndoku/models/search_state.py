@@ -1,4 +1,4 @@
-"""Mutable solver state kept separate from the scientific problem."""
+"""Mutable solver state kept separate from the problem specification."""
 
 from __future__ import annotations
 

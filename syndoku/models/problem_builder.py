@@ -1,4 +1,4 @@
-"""Construction and validation of scientific :class:`Problem` objects."""
+"""Construction and validation of :class:`Problem` objects."""
 
 from __future__ import annotations
 
