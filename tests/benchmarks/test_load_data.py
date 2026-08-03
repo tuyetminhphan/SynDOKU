@@ -39,7 +39,7 @@ class TestLoadData(unittest.TestCase):
             with self.assertRaises(ValueError):
                 from_json(str(path), detect_symmetry=False)
             problem, truth = from_json(str(path), "b", detect_symmetry=False)
-            self.assertEqual(problem.letters, ("A",))
+            self.assertEqual(problem.entities, ("A",))
             self.assertIsNone(truth)
             with self.assertRaises(KeyError):
                 from_json(str(path), "missing", detect_symmetry=False)
@@ -56,7 +56,7 @@ class TestLoadData(unittest.TestCase):
             save_as=None,
         )
         problem, truth = from_abstract(network)
-        self.assertEqual(problem.letters, ("A",))
+        self.assertEqual(problem.entities, ("A",))
         self.assertEqual(truth, {"A": "C"})
 
 

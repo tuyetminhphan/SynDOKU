@@ -73,7 +73,7 @@ class Domain:
 
         Each abstract entity is initially allowed to take any molecule
         candidate. Unknown-value handling is an explicit search option rather
-        than scientific problem data.
+        than problem data.
 
         :param problem: Problem instance.
         :type problem: Problem
