@@ -3,7 +3,7 @@
 from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
-from typing import Any, Dict, Mapping, Tuple, List, Optional
+from typing import Any, Dict, Mapping, Tuple, List, Optional, Sequence
 from collections import Counter
 from functools import lru_cache
 from inspect import signature
@@ -35,11 +35,19 @@ def _legacy_typesgh_rule(rule: str) -> str | SynRule:
 
 
 def clear_template_validation_caches() -> None:
-    """Clear the process-global legacy rule-conversion cache.
-
+    """
+    Clear the process-global legacy rule-conversion cache.
     Execution and signature caches already start empty on every new
     :class:`TemplateValidation` instance. This resets the remaining cache that
     otherwise persists across benchmark configurations.
+
+    **Example**
+
+    .. code-block:: pycon
+
+        >>> from syndoku.validation.template_validation import clear_template_validation_caches
+        >>> clear_template_validation_caches() is None
+        True
     """
     _legacy_typesgh_rule.cache_clear()
 
@@ -48,15 +56,14 @@ def clear_template_validation_caches() -> None:
 class TemplateValidation(Constraint):
     """
     Validate that a fully assigned reaction is realizable by at least one
-    candidate Template provided by :func:`rxn2temp`.
+    candidate Template provided by
+    :func:`~syndoku.templates.applicability.rxn2temp`.
 
     The validation uses SynReactor to apply each candidate template to the
     assigned reaction substrate, then uses Standardize to compare generated
     reactions against the expected reaction.
 
-    Behavior
-    --------
-    - If any letter in the reaction is unassigned, return ``True``.
+    - If any entity label in the reaction is unassigned, return ``True``.
     - If fully assigned:
 
       * Build expected reaction SMILES, using ``LHS>>RHS``.
@@ -70,28 +77,35 @@ class TemplateValidation(Constraint):
           + Compare LHS and RHS multisets.
           + Accept on the first match.
 
-    :param name: Constraint name.
-    :type name: str
+    :param name: Constraint name shown in validation traces.
+    :param explicit_h: Override SynReactor's explicit-hydrogen mode.
+    :param implicit_temp: Override SynReactor's implicit-template mode.
+    :param automorphism: Enable SynReactor's automorphism handling during execution.
+    :param dedup_its: Request ITS deduplication when supported by the SynReactor version.
     :param suppress_synkit_info: Suppress SynReactor INFO output while a
         template is executed.
-    :type suppress_synkit_info: bool
     :param serialization_errors: SynReactor raw ITS serialization failure
         policy. The default ``"skip"`` ignores unserializable applications.
-    :type serialization_errors: str
+    :param last_traces: Storage for trace events from the latest traced check.
+    :param execution_cache: Cached outputs from previous template applications.
+    :param signature_cache: Cached reactant and product signatures for reaction strings.
+    :param cache_hits: Mutable counter for execution cache hits.
+    :param cache_misses: Mutable counter for execution cache misses.
 
     **Example**
 
-    .. code-block:: python
+    .. code-block:: pycon
 
-        >>> validation = TemplateValidation()
-        >>> rxn = Reaction.parse("A+B>>C")
-        >>> assignment = {
-        ...     "A": "CCO",
-        ...     "B": "O",
-        ...     "C": "CC=O",
-        ... }
-        >>> candidates = rxn2temp([rxn], tpool)
-        >>> validation.check(rxn, assignment, candidates)
+        >>> from syndoku.models import ProblemBuilder
+        >>> from syndoku.templates.applicability import rxn2temp
+        >>> problem = ProblemBuilder.from_strings(
+        ...     reactions=["A>>A"],
+        ...     molecular_structures=["C"],
+        ...     rules={"T1": "[C:1]>>[C:1]"},
+        ... )
+        >>> candidates = rxn2temp(problem.network, problem.rules)
+        >>> reaction = problem.network.reactions[0]
+        >>> TemplateValidation().check(reaction, {"A": "C"}, candidates)
         True
     """
 
@@ -135,38 +149,41 @@ class TemplateValidation(Constraint):
         self,
         reaction: Reaction,
         assignment: Mapping[str, str],
-        rxn2temp: Mapping[Reaction, List[Template]],
+        rxn2temp: Mapping[str, Sequence[Template]],
         *,
         traces: bool = False,
         depth: Optional[int] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> bool:
         """
         Check whether a reaction assignment is compatible with at least one
         candidate template.
 
         :param reaction: Reaction to validate.
-        :type reaction: Reaction
-        :param assignment: Mapping from reaction letters to concrete SMILES.
-        :type assignment: Mapping[str, str]
-        :param rxn2temp: Mapping from ``Reaction.rxn_str`` to candidate Templates.
-        :type rxn2temp: Mapping[str, List[Template]]
+        :param assignment: Mapping from reaction entity labels to concrete SMILES.
+        :param rxn2temp: Candidate templates keyed by ``Reaction.rxn_str``.
         :param traces: Whether to record pruning trace events.
-        :type traces: bool
         :param depth: Optional search depth for trace events.
-        :type depth: Optional[int]
         :param kwargs: Additional options passed to SynReactor.
-        :type kwargs: Any
         :return: ``True`` if the reaction is valid or not fully assigned.
-        :rtype: bool
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> template = Template.from_rule("T1", "[C:1]>>[C:1]")
+            >>> reaction = Reaction.parse("A>>A")
+            >>> candidates = {reaction.rxn_str: [template]}
+            >>> TemplateValidation().check(reaction, {"A": "C"}, candidates)
+            True
         """
         if traces:
             self.last_traces.clear()
 
-        # If any letter in the reaction is unassigned -> non-restrictive
+        # If any entity_label in the reaction is unassigned -> non-restrictive
         # (guard in case caller passes partial assignments)
         for term in (*reaction.lhs, *reaction.rhs):
-            if term.letter not in assignment:
+            if term.entity_label not in assignment:
                 if traces:
                     self.last_traces.append(
                         PruningTrace.exact(
@@ -174,14 +191,15 @@ class TemplateValidation(Constraint):
                             reaction=reaction,
                             constraint=self.name,
                             assignment={
-                                str(letter): str(value)
-                                for letter, value in assignment.items()
+                                str(entity_label): str(value)
+                                for entity_label, value in assignment.items()
                             },
                             result=True,
                             depth=depth,
                             reason="reaction is not fully assigned",
                             meta={
-                                "missing_letter": str(term.letter),
+                                "missing_entity_label": str(term.entity_label),
+                                "missing_letter": str(term.entity_label),
                             },
                         )
                     )
@@ -201,8 +219,8 @@ class TemplateValidation(Constraint):
                         reaction=reaction,
                         constraint=self.name,
                         assignment={
-                            str(letter): str(value)
-                            for letter, value in assignment.items()
+                            str(entity_label): str(value)
+                            for entity_label, value in assignment.items()
                         },
                         result=False,
                         depth=depth,
@@ -326,8 +344,8 @@ class TemplateValidation(Constraint):
                                     reaction=reaction,
                                     constraint=self.name,
                                     assignment={
-                                        str(letter): str(value)
-                                        for letter, value in assignment.items()
+                                        str(entity_label): str(value)
+                                        for entity_label, value in assignment.items()
                                     },
                                     result=True,
                                     depth=depth,
@@ -362,7 +380,7 @@ class TemplateValidation(Constraint):
                     reaction=reaction,
                     constraint=self.name,
                     assignment={
-                        str(letter): str(value) for letter, value in assignment.items()
+                        str(label): str(value) for label, value in assignment.items()
                     },
                     result=False,
                     depth=depth,
@@ -404,16 +422,13 @@ class TemplateValidation(Constraint):
         Expand a reaction side by stoichiometric coefficients.
 
         :param side: Reaction side.
-        :type side: Tuple[ReactionTerm, ...]
-        :param assignment: Mapping from letters to SMILES.
-        :type assignment: Mapping[str, str]
+        :param assignment: Mapping from entity labels to SMILES.
         :return: Expanded list of SMILES.
-        :rtype: List[str]
         """
         out: List[str] = []
 
         for term in side:
-            smi = assignment[term.letter]
+            smi = assignment[term.entity_label]
             out.extend([smi] * term.coeff)
 
         return out
@@ -427,11 +442,8 @@ class TemplateValidation(Constraint):
         Build the expected reaction SMILES from a Reaction and assignment.
 
         :param reaction: Reaction to expand.
-        :type reaction: Reaction
-        :param assignment: Mapping from letters to SMILES.
-        :type assignment: Mapping[str, str]
+        :param assignment: Mapping from entity labels to SMILES.
         :return: Expected reaction SMILES.
-        :rtype: str
         """
         lhs = ".".join(self._expand_side(reaction.lhs, assignment))
         rhs = ".".join(self._expand_side(reaction.rhs, assignment))
@@ -451,9 +463,7 @@ class TemplateValidation(Constraint):
         5. raw string fallback
 
         :param tmpl: Template-like object.
-        :type tmpl: Any
         :return: NetworkX graph or rule string.
-        :rtype: Optional[Any]
         """
         if tmpl is None:
             return None
@@ -494,9 +504,7 @@ class TemplateValidation(Constraint):
         Convert one side of a reaction SMILES into a canonical molecule multiset.
 
         :param side: Dot-separated reaction side string.
-        :type side: str
         :return: Canonical molecule counter.
-        :rtype: Counter
         """
         return Counter(
             canonicalize_smiles(m.strip()) for m in str(side).split(".") if m.strip()
@@ -511,9 +519,7 @@ class TemplateValidation(Constraint):
         SynReactor, RDKit, or the input pool.
 
         :param rsmi: Reaction SMILES string.
-        :type rsmi: str
         :return: Canonical LHS and RHS molecule counters.
-        :rtype: Tuple[Counter, Counter]
         """
         cached = self.signature_cache.get(rsmi)
         if cached is not None:
@@ -533,11 +539,8 @@ class TemplateValidation(Constraint):
         Check whether expected and generated reaction SMILES are equivalent.
 
         :param exp_rsmi: Expected reaction SMILES.
-        :type exp_rsmi: str
         :param gen_rsmi: Generated reaction SMILES.
-        :type gen_rsmi: str
         :return: ``True`` if equivalent.
-        :rtype: bool
         """
         lhs_exp, rhs_exp = self._rxn_counter(exp_rsmi)
         lhs_gen, rhs_gen = self._rxn_counter(gen_rsmi)

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import re
 from math import gcd
 from functools import reduce
-from typing import Dict, Tuple, Optional, List, Union
+from typing import Dict, Tuple, Optional, List, Literal, Union, overload
 from rdkit import Chem
 from rdkit.Chem import rdMolDescriptors
 
@@ -21,14 +21,12 @@ class HillFormula:
     Canonical formula container supporting Hill-format conventions and more.
 
     :param elements: mapping element symbol -> nonnegative integer count.
-    :type elements: Dict[str, int]
     :param charge: optional integer net charge (positive for cations).
-    :type charge: Optional[int]
 
 
     **Example**
 
-    .. code-block:: python
+    .. code-block:: pycon
 
         >>> from syndoku.chem.formula import HillFormula
         >>> hf = HillFormula.parse("C6H6Cl2")
@@ -39,7 +37,7 @@ class HillFormula:
         {'C': 6, 'H': 6, 'Cl': 2}
 
         >>> hf.dbe
-        3
+        3.0
 
         >>> hf.count("C")
         6
@@ -77,19 +75,25 @@ class HillFormula:
     @staticmethod
     def parse(s: str) -> "HillFormula":
         """
-        Parse a formula string into a HillFormula. Supports:
-          - element tokens (C, H, Cl, etc.)
-          - integer multipliers after elements or groups: Fe2, (NO3)3
-          - parentheses nesting (simple stack-based)
-          - dot '.' separators for hydrates / adducts (e.g. CoCl2.6H2O)
-          - trailing charges like 'NH4+' or 'SO4-2'
-        (captures charge, but doesn't affect DBE/mass by default)
+        Parse a molecular formula string.
+
+        Supported syntax includes element symbols, integer multipliers after
+        elements or parenthesized groups, nested parentheses, and dot-separated
+        hydrates or adducts such as ``CoCl2.6H2O``. Trailing charges such as
+        ``NH4+`` and ``SO4-2`` are stored separately.
 
         :param s: formula string (e.g. 'C6H6', '(NH4)2SO4', 'CoCl2.6H2O', 'NH4+').
-        :type s: str
         :return: HillFormula instance.
-        :rtype: HillFormula
         :raises ValueError: when parsing fails.
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.chem.formula import HillFormula
+            >>> formula = HillFormula.parse("H2O")
+            >>> formula.elements
+            {'H': 2, 'O': 1}
         """
 
         if not s or not s.strip():
@@ -148,9 +152,14 @@ class HillFormula:
         Return the atom count for element `el`.
 
         :param el: Element symbol, e.g., "C".
-        :type el: str
         :return: integer count (0 if absent).
-        :rtype: int
+
+        **Example**
+
+        .. code-block:: python
+
+            formula = HillFormula.parse("H2O")
+            formula.count("O")
         """
         return int(self.elements.get(el, 0))
 
@@ -159,7 +168,13 @@ class HillFormula:
         Return a shallow copy of the elements mapping.
 
         :return: dict element->count
-        :rtype: Dict[str,int]
+
+        **Example**
+
+        .. code-block:: python
+
+            formula = HillFormula.parse("H2O")
+            formula.to_dict()
         """
         return dict(self.elements)
 
@@ -168,7 +183,13 @@ class HillFormula:
         Return elements as a sorted tuple of (element, count) pairs.
 
         :return: tuple of pairs.
-        :rtype: Tuple[Tuple[str,int], ...]
+
+        **Example**
+
+        .. code-block:: python
+
+            formula = HillFormula.parse("H2O")
+            formula.to_tuple()
         """
         return tuple(sorted((el, cnt) for el, cnt in self.elements.items() if cnt > 0))
 
@@ -177,7 +198,13 @@ class HillFormula:
         Return a HillFormula canonicalized to Hill ordering (C, H, then alpha).
 
         :return: HillFormula with same counts but canonical ordering in `to_hill()`.
-        :rtype: HillFormula
+
+        **Example**
+
+        .. code-block:: python
+
+            formula = HillFormula.parse("H2O")
+            formula.with_sorted()
         """
         # ordering is handled by to_hill(), keep same elements dict
         return HillFormula(elements=dict(self.elements), charge=self.charge)
@@ -187,7 +214,15 @@ class HillFormula:
         Render formula in Hill format string (canonicalized ordering).
 
         :return: Hill-format string (e.g., 'C6H6', 'H2O', 'C2H5Cl', 'Cl2').
-        :rtype: str
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.chem.formula import HillFormula
+            >>> formula = HillFormula.parse("H2O")
+            >>> formula.to_hill()
+            'H2O'
         """
         c = self.count("C")
         h = self.count("H")
@@ -219,17 +254,38 @@ class HillFormula:
         return s
 
     @staticmethod
-    def from_smiles(smiles: str, sum_comp: bool = True) -> "HillFormula":
-        """
-        Build a HillFormula from a SMILES string.
+    @overload
+    def from_smiles(smiles: str, sum_comp: Literal[True] = True) -> HillFormula: ...
 
-        :param smiles: SMILES (may contain '.' separators for salts/mixtures).
-        :param sum_comp: if True, sum all components into a single formula.
-                            if False, components are still summed into one
-                            HillFormula instance, but use `smiles_to_hill`
-                            if you need per-component strings.
-        :raises RuntimeError: if RDKit is not available.
-        :raises ValueError: if a component cannot be parsed.
+    @staticmethod
+    @overload
+    def from_smiles(smiles: str, sum_comp: Literal[False]) -> List[HillFormula]: ...
+
+    @staticmethod
+    @overload
+    def from_smiles(smiles: str, sum_comp: bool) -> HillFormula | List[HillFormula]: ...
+
+    @staticmethod
+    def from_smiles(
+        smiles: str, sum_comp: bool = True
+    ) -> HillFormula | List[HillFormula]:
+        """
+        Build molecular formulas from a SMILES string.
+
+        :param smiles: SMILES with an optional dot between components.
+        :param sum_comp: Whether to sum component formulas and charges.
+        :return: One combined formula when ``sum_comp=True``, or a list of
+            component formulas in input order when ``sum_comp=False``.
+        :raises ValueError: If a component cannot be parsed.
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> HillFormula.from_smiles("CCO.O").to_hill()
+            'C2H8O2'
+            >>> [formula.to_hill() for formula in HillFormula.from_smiles("CCO.O", False)]
+            ['C2H6O', 'H2O']
         """
 
         comps = [c.strip() for c in (smiles or "").split(".") if c.strip()]
@@ -281,7 +337,14 @@ class HillFormula:
         :param smiles: SMILES string.
         :param sum_comp: if True, return a single Hill string (summed across components).
                                if False, return a list of per-component Hill strings.
-        :raises RuntimeError: if RDKit is not available.
+        :raises ValueError: If a component cannot be parsed.
+        :return: Hill-format string(s) for the given SMILES.
+
+        **Example**
+
+        .. code-block:: python
+
+            formula_text = HillFormula.s2h("CCO")
         """
         result = HillFormula.from_smiles(smiles, sum_comp=sum_comp)
         if isinstance(result, list):
@@ -294,13 +357,16 @@ class HillFormula:
     @property
     def dbe(self) -> float:
         """
-        Compute Double Bond Equivalent (DBE) / degree of unsaturation.
+        Compute the charge-aware double bond equivalent (DBE).
 
-        Uses DBE = 1 + C - H/2 - X/2 + N/2,
-        where X is total halogens (F,Cl,Br,I).  O, S, Si, P do not change DBE.
+        :return: Degree of unsaturation calculated by :func:`dbe`. The value
+            may be fractional or negative, depending on composition and charge.
 
-        :return: integer DBE (may be negative if formula odd/chemically nonsensical).
-        :rtype: int
+        **Example**
+
+        .. code-block:: python
+
+            unsaturation = HillFormula.parse("C2H4").dbe
         """
         return dbe(self)
 
@@ -309,6 +375,12 @@ class HillFormula:
         True if formula contains only C and H (no heteroatoms).
 
         :return: bool
+
+        **Example**
+
+        .. code-block:: python
+
+            is_hydrocarbon = HillFormula.parse("C2H6").is_hydrocarbon()
         """
         return set(self.elements.keys()).issubset({"C", "H"})
 
@@ -319,10 +391,15 @@ class HillFormula:
 
         :param fallback: value to use when an element's mass not found (if None,
                          KeyError is raised).
-        :type fallback: Optional[float]
         :return: monoisotopic mass (float).
-        :rtype: float
         :raises KeyError: if element mass missing and fallback is None.
+
+        **Example**
+
+        .. code-block:: python
+
+            formula = HillFormula.parse("H2O")
+            formula.monoisotopic_mass()
         """
         total = 0.0
         for el, n in self.elements.items():
@@ -340,7 +417,12 @@ class HillFormula:
         Return the empirical (reduced) formula, dividing element counts by the GCD.
 
         :return: HillFormula with reduced integer counts (gcd=1).
-        :rtype: HillFormula
+
+        **Example**
+
+        .. code-block:: python
+
+            formula = HillFormula.parse("C6H12O6").empirical_formula()
         """
         vals = [v for v in self.elements.values() if v > 0]
         if not vals:
@@ -358,13 +440,11 @@ def parse_hill(s: str) -> HillFormula:
     Convenience wrapper for HillFormula.parse for backwards compatibility.
 
     :param s: formula string
-    :type s: str
     :return: HillFormula
-    :rtype: HillFormula
 
     **Example**
 
-    .. code-block:: python
+    .. code-block:: pycon
 
         >>> from syndoku.chem.formula import parse_hill
         >>> hf2 = parse_hill('(CH3)2CO')
@@ -450,14 +530,23 @@ def dbe(formula: HillFormula) -> float:
     """
     Generalized DBE computation (charge-aware).
 
-    DBE = (2C + 2 + N + P - H - X - q) / 2
+    DBE = (2C + 2 + N - H - X - q) / 2
       - C: carbon count
       - H: hydrogen count
       - X: halogens (F,Cl,Br,I)
       - N: nitrogen count
       - q: net charge (e.g., -1 for an anion)
 
-    Returns float because charged species can, in principle, yield half-integers.
+    Returns float because charged entities can, in principle, yield half-integers.
+
+    :param formula: Molecular formula to inspect.
+    :return: Charge-aware degree of unsaturation.
+
+    **Example**
+
+    .. code-block:: python
+
+        unsaturation = dbe(HillFormula.parse("C2H4"))
     """
     C = formula.count("C")
     H = formula.count("H")

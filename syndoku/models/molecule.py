@@ -1,23 +1,34 @@
-"""Candidate-molecule models used by realizability problems."""
+"""Candidate records and input normalization for realizability problems."""
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Optional, Union
+from typing import TypeAlias
 
-from ..chem.formula import HillFormula
-from ..chem.pool import FormulaPool, StructurePool
+from ..chem.formula import HillFormula, parse_hill
+from ..chem.utils import canonicalize_smiles
+
+
+FormulaInput: TypeAlias = (
+    Mapping[str, str | HillFormula]
+    | Iterable[str | HillFormula | tuple[str, str | HillFormula] | list[str | HillFormula]]
+)
 
 
 @dataclass(frozen=True, slots=True)
 class MoleculeCandidate:
-    """One candidate molecule that may realize an abstract entity."""
+    """One candidate molecule that may realize an abstract entity.
+
+    :param id: Candidate identifier used in assignments.
+    :param formula: Molecular composition used for balance and propagation.
+    :param smiles: Optional molecular structure used for template validation.
+    """
 
     id: str
     formula: HillFormula
-    smiles: Optional[str] = None
+    smiles: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "id", str(self.id))
@@ -27,7 +38,13 @@ class MoleculeCandidate:
 
 @dataclass(frozen=True, slots=True)
 class MoleculeLibrary(Mapping[str, MoleculeCandidate]):
-    """Immutable, identifier-indexed library of candidate molecules."""
+    """Immutable candidate collection used by a SynDOKU problem.
+
+    Build the library from formulas or SMILES. Look up a full candidate by ID
+    or use the read-only :attr:`formulas` and :attr:`structures` mappings.
+
+    :param candidates: Candidate molecules in input order, with unique IDs.
+    """
 
     candidates: tuple[MoleculeCandidate, ...]
     _by_id: Mapping[str, MoleculeCandidate] = field(
@@ -77,21 +94,70 @@ class MoleculeLibrary(Mapping[str, MoleculeCandidate]):
 
     @classmethod
     def empty(cls) -> "MoleculeLibrary":
+        """
+        Create an empty candidate library.
+
+        :return: A library with no candidates.
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.models.molecule import MoleculeLibrary
+            >>> library = MoleculeLibrary.empty()
+            >>> len(library)
+            0
+        """
         return cls(tuple())
 
     @classmethod
     def from_formulas(
         cls,
-        formulas: Union[
-            Mapping[str, Union[str, HillFormula]],
-            Iterable[Union[str, tuple[str, Union[str, HillFormula]]]],
-        ],
+        formulas: FormulaInput,
     ) -> "MoleculeLibrary":
-        pool = FormulaPool.parse(formulas)
+        """
+        Build a candidate library from molecular formulas.
+
+        Formula strings use the input text as their ID. Bare
+        :class:`HillFormula` objects use their Hill-format string.
+
+        :param formulas: An iterable of formulas or ID–formula pairs, or a
+            mapping from candidate IDs to formulas. Repeated IDs keep the last formula.
+        :return: Library of formula-only candidates.
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.models.molecule import MoleculeLibrary
+            >>> molecules = MoleculeLibrary.from_formulas({"light": "H2", "heavy": "H4"})
+            >>> tuple(molecules)
+            ('light', 'heavy')
+        """
+        entries = formulas.items() if isinstance(formulas, Mapping) else formulas
+        by_id: dict[str, HillFormula] = {}
+        for entry in entries:
+            if isinstance(entry, str):
+                candidate_id, formula = entry, entry
+            elif isinstance(entry, HillFormula):
+                candidate_id = entry.to_hill()
+                if not candidate_id:
+                    raise ValueError("Cannot derive a candidate ID from an empty formula.")
+                formula = entry
+            elif isinstance(entry, (tuple, list)) and len(entry) == 2:
+                candidate_id, formula = entry
+            else:
+                raise TypeError(
+                    "Each formula entry must be a formula string, a HillFormula, "
+                    "or a (candidate ID, formula) pair."
+                )
+            by_id[str(candidate_id)] = (
+                formula if isinstance(formula, HillFormula) else parse_hill(str(formula))
+            )
         return cls(
             tuple(
                 MoleculeCandidate(id=candidate_id, formula=formula)
-                for candidate_id, formula in pool.items()
+                for candidate_id, formula in by_id.items()
             )
         )
 
@@ -102,27 +168,76 @@ class MoleculeLibrary(Mapping[str, MoleculeCandidate]):
         *,
         strict: bool = True,
     ) -> "MoleculeLibrary":
-        structure_pool = StructurePool.s2h(structures, strict=strict)
-        formula_pool = structure_pool.to_fpool(key="smiles")
+        """
+        Build a candidate library from molecular structures.
+
+        :param structures: Candidate molecules represented as SMILES.
+        :param strict: Raise if a structure cannot be parsed. Otherwise, skip it.
+        :return: Library keyed by canonical SMILES, with one candidate per structure.
+        :raises ValueError: If an input SMILES is empty or cannot be parsed in strict mode.
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.models.molecule import MoleculeLibrary
+            >>> molecules = MoleculeLibrary.from_smiles(["CCO", "COC"])
+            >>> molecules.structures['CCO']
+            'CCO'
+        """
+        formulas: dict[str, HillFormula] = {}
+        for structure in structures:
+            smiles = canonicalize_smiles(str(structure))
+            try:
+                formula = HillFormula.from_smiles(smiles)
+            except Exception:
+                if strict:
+                    raise
+                continue
+            if not formula.elements and formula.charge is None:
+                raise ValueError("Empty formula string")
+            formulas[smiles] = formula
         return cls(
             tuple(
-                MoleculeCandidate(
-                    id=smiles,
-                    formula=formula_pool[smiles],
-                    smiles=smiles,
-                )
-                for smiles in structure_pool
+                MoleculeCandidate(id=smiles, formula=formula, smiles=smiles)
+                for smiles, formula in formulas.items()
             )
         )
 
     @property
     def formulas(self) -> Mapping[str, HillFormula]:
-        """Candidate identifier to molecular formula."""
+        """
+        Candidate identifier to molecular formula.
+
+        :return: Read-only mapping of IDs to formula objects.
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.models.molecule import MoleculeLibrary
+            >>> molecules = MoleculeLibrary.from_formulas({"water": "H2O"})
+            >>> molecules.formulas["water"].to_hill()
+            'H2O'
+        """
         return self._formulas
 
     @property
     def structures(self) -> Mapping[str, str]:
-        """Candidate identifier to canonical SMILES for structured candidates."""
+        """
+        Candidate identifier to canonical SMILES for structured candidates.
+
+        :return: Read-only mapping of structured candidate IDs to SMILES.
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.models.molecule import MoleculeLibrary
+            >>> molecules = MoleculeLibrary.from_smiles(["CCO"])
+            >>> molecules.structures["CCO"]
+            'CCO'
+        """
         return self._structures
 
     def __getitem__(self, candidate_id: str) -> MoleculeCandidate:

@@ -128,8 +128,6 @@ class TestBuildM00001(unittest.TestCase):
                 ],
             }
             source_path.write_text(json.dumps(source), encoding="utf-8")
-            clusterer = Mock()
-            clusterer.fit_graphs.return_value = [0, 0]
             tpool = {
                 "class:0": {
                     "rc": {},
@@ -142,7 +140,7 @@ class TestBuildM00001(unittest.TestCase):
                     return_value=graph,
                 ),
                 patch.object(subject, "its_to_rsmi", return_value="rule"),
-                patch.object(subject, "RCCluster", return_value=clusterer),
+                patch.object(subject, "_cluster_reaction_centers", return_value=[0, 0]) as cluster,
                 patch.object(
                     subject,
                     "records_to_tpool",
@@ -152,6 +150,7 @@ class TestBuildM00001(unittest.TestCase):
                 patch.object(subject, "save_abstract_network") as save,
             ):
                 result = subject.build_rc(source_path, output_path)
+            cluster.assert_called_once_with([graph, graph])
             self.assertEqual(result["meta"]["clustering"]["class_count"], 1)
             self.assertEqual(
                 result["examples"][0]["rules"][0]["format"],

@@ -1,8 +1,8 @@
 """Public package interface for :mod:`syndoku.chem`."""
 
+from .. import __version__ as __version__
 from .formula import HillFormula, parse_hill, dbe
 from .reaction import ReactionTerm, Reaction
-from .pool import FormulaPool, StructurePool
 
 __all__ = [
     "HillFormula",
@@ -10,7 +10,4 @@ __all__ = [
     "dbe",
     "ReactionTerm",
     "Reaction",
-    "FormulaPool",
-    "StructurePool",
 ]
-__version__ = "0.3.0"

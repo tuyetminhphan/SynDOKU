@@ -20,10 +20,8 @@ def formula_assignment_from_smiles(
     """
     Build a formula assignment from a SMILES assignment.
 
-    :param smiles_assignment: Mapping from abstract letter to concrete SMILES.
-    :type smiles_assignment: Mapping[str, str]
-    :return: Mapping from abstract letter to HillFormula.
-    :rtype: Dict[str, HillFormula]
+    :param smiles_assignment: Mapping from abstract entity label to concrete SMILES.
+    :return: Mapping from abstract entity label to HillFormula.
 
     **Example**
 
@@ -35,8 +33,8 @@ def formula_assignment_from_smiles(
         })
     """
     return {
-        str(letter): HillFormula.from_smiles(smiles, sum_comp=True)
-        for letter, smiles in smiles_assignment.items()
+        str(entity_label): HillFormula.from_smiles(smiles, sum_comp=True)
+        for entity_label, smiles in smiles_assignment.items()
     }
 
 
@@ -48,9 +46,7 @@ def _iter_problem_reactions(problem: Problem) -> Tuple[Reaction, ...]:
     iterable reaction containers.
 
     :param problem: SynDOKU problem.
-    :type problem: Problem
     :return: Tuple of Reaction objects.
-    :rtype: Tuple[Reaction, ...]
     """
     rxns = problem.network
 
@@ -72,22 +68,18 @@ def _rxn_to_rsmi_from_smiles_assignment(
     Stoichiometric coefficients are expanded.
 
     :param rxn: Abstract reaction.
-    :type rxn: Reaction
-    :param smiles_assignment: Mapping from letter to concrete SMILES.
-    :type smiles_assignment: Mapping[str, str]
+    :param smiles_assignment: Mapping from entity label to concrete SMILES.
     :param mol_join: Molecule separator.
-    :type mol_join: str
     :return: Concrete reaction SMILES.
-    :rtype: str
     """
 
     def expand_side(terms: Any) -> List[str]:
         out: List[str] = []
 
         for term in terms:
-            smi = smiles_assignment.get(term.letter)
+            smi = smiles_assignment.get(term.entity_label)
             if smi is None:
-                raise KeyError(f"Missing SMILES assignment for letter {term.letter!r}")
+                raise KeyError(f"Missing SMILES assignment for entity {term.entity_label!r}")
 
             out.extend([smi] * int(term.coeff))
 
@@ -109,13 +101,9 @@ def _reaction_key(
     Build a stable result key for one reaction.
 
     :param rxn: Reaction object.
-    :type rxn: Reaction
     :param return_rsmi: Whether to use reconstructed reaction SMILES as key.
-    :type return_rsmi: bool
     :param smiles_assignment: Required when ``return_rsmi=True``.
-    :type smiles_assignment: Optional[Mapping[str, str]]
     :return: Reaction key.
-    :rtype: str
     """
     if return_rsmi:
         if smiles_assignment is None:
@@ -140,17 +128,22 @@ def check_atom_conservation_problem(
     Check atom balance for each reaction in a Problem.
 
     :param problem: SynDOKU Problem.
-    :type problem: Problem
-    :param formula_assignment: Mapping from letter to HillFormula.
-    :type formula_assignment: Mapping[str, HillFormula]
-    :param smiles_assignment: Optional mapping from letter to SMILES, required
+    :param formula_assignment: Mapping from entity label to HillFormula.
+    :param smiles_assignment: Optional mapping from entity label to SMILES, required
         only when ``return_rsmi=True``.
-    :type smiles_assignment: Optional[Mapping[str, str]]
     :param return_rsmi: If True, use concrete reaction SMILES as result keys.
         Otherwise use abstract reaction strings.
-    :type return_rsmi: bool
     :return: ``(result, not_pass)``.
-    :rtype: Tuple[Dict[str, bool], List[str]]
+
+    **Example**
+
+    .. code-block:: python
+
+        formulas = formula_assignment_from_smiles({"A": "CCO", "B": "COC"})
+        balanced, failures = check_atom_conservation_problem(
+            problem,
+            formula_assignment=formulas,
+        )
     """
     ab = AtomBalance()
     assign = dict(formula_assignment)
@@ -192,24 +185,25 @@ def check_template_match_problem(
     Returns ``None`` for reactions with no compatible candidate templates.
 
     :param problem: SynDOKU Problem.
-    :type problem: Problem
-    :param smiles_assignment: Mapping from letter to concrete SMILES.
-    :type smiles_assignment: Mapping[str, str]
+    :param smiles_assignment: Mapping from entity label to concrete SMILES.
     :param map_rxn2temp: Optional precomputed mapping from reaction string to
         candidate Templates. If omitted, computed from ``problem.rules``.
-    :type map_rxn2temp: Optional[Mapping[str, List[Template]]]
     :param explicit_h: Optional SynReactor ``explicit_h`` override.
-    :type explicit_h: Optional[bool]
     :param implicit_temp: Optional SynReactor ``implicit_temp`` override.
-    :type implicit_temp: Optional[bool]
     :param relaxed: Whether to use relaxed arity matching in ``rxn2temp``.
-    :type relaxed: bool
     :param return_rsmi: If True, use concrete reaction SMILES as result keys.
-    :type return_rsmi: bool
     :param kwargs: Extra keyword arguments passed to TemplateValidation.check.
-    :type kwargs: Any
     :return: ``(result, not_pass)``.
-    :rtype: Tuple[Dict[str, Optional[bool]], List[str]]
+    :param filter: Whether to filter templates by compatibility before checking.
+
+    **Example**
+
+    .. code-block:: python
+
+        matches, failures = check_template_match_problem(
+            problem,
+            smiles_assignment={"A": "CCO", "B": "COC"},
+        )
     """
     assign = dict(smiles_assignment)
 
@@ -277,26 +271,26 @@ def check_all_problem(
     Check atom balance and optionally template validation.
 
     :param problem: SynDOKU Problem.
-    :type problem: Problem
-    :param smiles_assignment: Mapping from letter to concrete SMILES.
-    :type smiles_assignment: Mapping[str, str]
-    :param formula_assignment: Optional mapping from letter to HillFormula. If
+    :param smiles_assignment: Mapping from entity label to concrete SMILES.
+    :param formula_assignment: Optional mapping from entity label to HillFormula. If
         omitted, it is built from ``smiles_assignment``.
-    :type formula_assignment: Optional[Mapping[str, HillFormula]]
     :param do_template: Whether to run template validation.
-    :type do_template: bool
     :param explicit_h: Optional SynReactor ``explicit_h`` override.
-    :type explicit_h: Optional[bool]
     :param implicit_temp: Optional SynReactor ``implicit_temp`` override.
-    :type implicit_temp: Optional[bool]
     :param relaxed: Whether to use relaxed template arity matching.
-    :type relaxed: bool
     :param template_kwargs: Extra keyword arguments for template validation.
-    :type template_kwargs: Optional[dict]
     :param return_rsmi: If True, use concrete reaction SMILES as result keys.
-    :type return_rsmi: bool
     :return: Mapping from reaction key to check results.
-    :rtype: Dict[str, Dict[str, Optional[bool]]]
+
+    **Example**
+
+    .. code-block:: python
+
+        checks = check_all_problem(
+            problem,
+            smiles_assignment={"A": "CCO", "B": "COC"},
+            do_template=False,
+        )
     """
     if formula_assignment is None:
         formula_assignment = formula_assignment_from_smiles(smiles_assignment)

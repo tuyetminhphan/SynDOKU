@@ -23,9 +23,7 @@ def _canonicalize_molecule(smiles: str) -> str:
     Canonicalize one molecule SMILES.
 
     :param smiles: Input molecule SMILES.
-    :type smiles: str
     :return: Canonical SMILES.
-    :rtype: str
     """
     smiles = str(smiles).strip()
     canonical_smiles = canonicalize_smiles(smiles)
@@ -41,14 +39,11 @@ def _split_rsmi(
     Split a reaction SMILES string into reactant and product molecule lists.
 
     Molecules are canonicalized by default, so equivalent SMILES spellings map
-    to the same abstract letter.
+    to the same abstract entity label.
 
     :param rsmi: Reaction SMILES string using ``">>"``.
-    :type rsmi: str
     :param canonicalize: Whether to canonicalize each molecule SMILES.
-    :type canonicalize: bool
     :return: Reactant and product molecule lists.
-    :rtype: Tuple[List[str], List[str]]
     """
     rsmi = rsmi.strip()
 
@@ -69,7 +64,7 @@ def _split_rsmi(
     return reactants, products
 
 
-def _excel_letters(i: int) -> str:
+def _excel_entity_labels(i: int) -> str:
     """
     0 -> A, 1 -> B, ..., 25 -> Z, 26 -> AA, ...
     """
@@ -93,7 +88,21 @@ def problem_example(
     rules: Optional[Dict[str, Any]] = None,
     ground_truth: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
-    """Build one JSON-ready problem using the canonical public schema."""
+    """
+    Build one JSON-ready problem using the canonical public schema.
+
+    :param reactions: Reactions to process.
+    :param molecular_structures: Candidate structures written as SMILES strings.
+    :param rules: Allowed reaction rules or templates.
+    :param ground_truth: Known assignment keyed by abstract entity label.
+    :return: A JSON-ready problem example.
+
+    **Example**
+
+    .. code-block:: python
+
+        payload = problem_example(reactions=["A>>B"], molecular_structures=["CCO", "COC"])
+    """
     problem = ProblemBuilder.from_strings(
         reactions=reactions,
         molecular_structures=molecular_structures,
@@ -105,11 +114,32 @@ def problem_example(
 def get_molecule_set(side_string: str) -> List[str]:
     """
     Helper to get a sorted, clean list of molecules from one side of a reaction.
+
+    :param side_string: Dot-separated molecules on one reaction side.
+    :return: Sorted nonempty components of the reaction side.
+
+    **Example**
+
+    .. code-block:: python
+
+        get_molecule_set("B + A")
     """
     return sorted(m.strip() for m in side_string.split("+") if m.strip())
 
 
 def process_reactions(reaction_list: List[str]) -> List[str]:
+    """
+    Clean and deduplicate reaction SMILES.
+
+    :param reaction_list: Reaction strings to process.
+    :return: Unique nonidentity reactions in input order.
+
+    **Example**
+
+    .. code-block:: python
+
+        process_reactions(["A+B>>C", "B+A>>C", "C>>C"])
+    """
     seen = set()
     final_reactions: List[str] = []
 
@@ -141,10 +171,20 @@ def sort_reactions_by_pattern(
     *,
     order: str = "ascending",
 ) -> List[str]:
-    """Sort abstract reactions using :class:`ReactionNetwork`.
-
+    """
+    Sort abstract reactions using :class:`ReactionNetwork`.
     Ascending order is ``one_to_one``, ``one_to_many``, then
     ``many_to_many``. Sorting is stable within each pattern class.
+
+    :param reaction_list: Reaction strings to process.
+    :param order: Ordering policy for the result.
+    :return: Reactions in the requested pattern order.
+
+    **Example**
+
+    .. code-block:: python
+
+        sort_reactions_by_pattern(["A+B>>C", "A>>B"])
     """
     network = ReactionNetwork.from_str(reaction_list)
     return list(network.sorted_by_pattern(order).text())
@@ -226,13 +266,13 @@ def _extract_rxn_and_temp(
 
 @dataclass(frozen=True)
 class AbstractedNetwork:
-    """Store a molecule-letter abstraction and its concrete ground truth."""
+    """Store a molecule-entity label abstraction and its concrete ground truth."""
 
     spool: List[str]
     reactions: List[str]
     tpool: Dict[str, str]
     ground_truth: Dict[str, str]
-    mol_to_letter: Dict[str, str]
+    mol_to_entity_label: Dict[str, str]
 
 
 def abstract_reactions(
@@ -251,39 +291,32 @@ def abstract_reactions(
     save_as: Optional[str] = "data",
 ) -> AbstractedNetwork:
     """
-    Convert full reaction SMILES into abstract-letter reactions.
+    Convert full reaction SMILES into abstract-entity label reactions.
 
-    Molecules are canonicalized before assigning letters by default. Therefore,
-    equivalent SMILES spellings receive the same abstract letter.
+    Molecules are canonicalized before assigning entity labels by default. Therefore,
+    equivalent SMILES spellings receive the same abstract entity label.
 
     :param full_reactions: Optional list of reaction SMILES.
-    :type full_reactions: Optional[List[str]]
     :param data: Optional KEGG/module/pathway-style data dictionary.
-    :type data: Optional[Dict[str, Any]]
     :param drop_missing_smiles_reactions: Whether to skip records without SMILES.
-    :type drop_missing_smiles_reactions: bool
     :param clean_and_dedup: Whether to remove identity/duplicate abstract reactions.
-    :type clean_and_dedup: bool
     :param reaction_pattern_order: Reaction ordering: ``"ascending"`` puts
         one-to-one first, then one-to-many, then many-to-many;
         ``"descending"`` reverses this; ``"none"`` preserves current order.
-    :type reaction_pattern_order: str
     :param tpool: Optional external template pool.
-    :type tpool: Optional[Dict[str, str]]
     :param order: Molecule ordering strategy, either ``"appearance"`` or ``"sorted"``.
-    :type order: str
     :param reactant_join: Joiner for abstract reactants.
-    :type reactant_join: str
     :param product_join: Joiner for abstract products.
-    :type product_join: str
     :param prefix_module_in_rid: Whether pathway reaction IDs include module prefix.
-    :type prefix_module_in_rid: bool
     :param canonicalize: Whether to canonicalize molecule SMILES.
-    :type canonicalize: bool
     :param save_as: Optional JSON output path. If ``None``, no file is written.
-    :type save_as: Optional[str]
     :return: Abstracted network.
-    :rtype: AbstractedNetwork
+
+    **Example**
+
+    .. code-block:: python
+
+        abstracted = abstract_reactions(["CCO>>COC", "COC>>CCO"], save_as=None)
     """
     full_reactions, tpool_out = _extract_rxn_and_temp(
         full_reactions,
@@ -323,21 +356,21 @@ def abstract_reactions(
     else:
         raise ValueError("order must be 'appearance' or 'sorted'")
 
-    # 3) Assign letters to canonical molecules.
-    mol_to_letter: Dict[str, str] = {
-        mol: _excel_letters(i) for i, mol in enumerate(spool)
+    # 3) Assign entity_labels to canonical molecules.
+    mol_to_entity_label: Dict[str, str] = {
+        mol: _excel_entity_labels(i) for i, mol in enumerate(spool)
     }
 
     ground_truth: Dict[str, str] = {
-        letter: mol for mol, letter in mol_to_letter.items()
+        entity_label: mol for mol, entity_label in mol_to_entity_label.items()
     }
 
-    # 4) Convert each reaction into abstract-letter form.
+    # 4) Convert each reaction into abstract-entity_label form.
     abstracted: List[str] = []
 
     for rcts, prods in parsed:
-        left = reactant_join.join(mol_to_letter[mol] for mol in rcts) if rcts else ""
-        right = product_join.join(mol_to_letter[mol] for mol in prods) if prods else ""
+        left = reactant_join.join(mol_to_entity_label[mol] for mol in rcts) if rcts else ""
+        right = product_join.join(mol_to_entity_label[mol] for mol in prods) if prods else ""
         abstracted.append(f"{left}>>{right}")
 
     if clean_and_dedup:
@@ -373,5 +406,5 @@ def abstract_reactions(
         reactions=abstracted,
         tpool=tpool_out or {},
         ground_truth=ground_truth,
-        mol_to_letter=mol_to_letter,
+        mol_to_entity_label=mol_to_entity_label,
     )

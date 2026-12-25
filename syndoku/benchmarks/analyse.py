@@ -45,34 +45,21 @@ class NetworkMetrics:
     ``A``, ``B``, and ``C``.
 
     :param n_entities: Number of entities in the network.
-    :type n_entities: int
     :param n_reactions: Number of unique non-identity reactions.
-    :type n_reactions: int
     :param dR: Average number of reactions involving an entity.
-    :type dR: float
     :param dRmax: Maximum number of reactions involving one entity.
-    :type dRmax: int
     :param participation: Reaction-participation count by entity.
-    :type participation: Dict[str, int]
     :param connected: Whether the molecule-reaction incidence network is
         connected.
-    :type connected: bool
     :param n_components: Number of connected entity components.
-    :type n_components: int
     :param components: Connected components represented by entity names.
-    :type components: Tuple[Tuple[str, ...], ...]
     :param all_entities_used: Whether every declared entity occurs in at least
         one retained reaction.
-    :type all_entities_used: bool
     :param unused_entities: Declared entities that occur in no retained
         reaction.
-    :type unused_entities: Tuple[str, ...]
     :param input_reaction_count: Number of reactions before cleaning.
-    :type input_reaction_count: int
     :param identity_reactions_removed: Number of identity reactions removed.
-    :type identity_reactions_removed: int
     :param duplicate_reactions_removed: Number of duplicate reactions removed.
-    :type duplicate_reactions_removed: int
     """
 
     n_entities: int
@@ -98,7 +85,13 @@ class NetworkMetrics:
         Convert the metrics to a JSON-compatible dictionary.
 
         :return: Metrics dictionary.
-        :rtype: Dict[str, object]
+
+        **Example**
+
+        .. code-block:: python
+
+            metrics = analyze_abstract_network(["A>>B"])
+            metrics.to_dict()
         """
         return asdict(self)
 
@@ -118,9 +111,7 @@ def _parse_abstract_side(side: str) -> CounterType[str]:
     ``2A`` have the same normalized representation.
 
     :param side: Abstract reaction side.
-    :type side: str
     :return: Stoichiometric coefficient by entity.
-    :rtype: Counter[str]
     :raises ValueError: If a reaction term cannot be parsed.
     """
     counts: CounterType[str] = Counter()
@@ -156,9 +147,7 @@ def _normalize_side(side: str) -> StoichiometricSide:
     Entity order is ignored, but stoichiometric coefficients are retained.
 
     :param side: Abstract reaction side.
-    :type side: str
     :return: Sorted ``(entity, coefficient)`` tuples.
-    :rtype: StoichiometricSide
     """
     counts = _parse_abstract_side(side)
 
@@ -184,10 +173,14 @@ def normalize_abstract_reaction(reaction: str) -> NormalizedReaction:
     different reactions.
 
     :param reaction: Abstract reaction string using ``">>"``.
-    :type reaction: str
     :return: Normalized left and right sides.
-    :rtype: NormalizedReaction
     :raises ValueError: If the reaction does not contain ``">>"``.
+
+    **Example**
+
+    .. code-block:: python
+
+        normalize_abstract_reaction("C + A >> B")
     """
     text = str(reaction).strip()
 
@@ -209,9 +202,7 @@ def _reaction_entities(
     than one or occurs on both sides.
 
     :param reaction: Normalized reaction.
-    :type reaction: NormalizedReaction
     :return: Involved entity set.
-    :rtype: Set[str]
     """
     left, right = reaction
 
@@ -237,7 +228,6 @@ def clean_abstract_reactions(
     4. Removes duplicated directed reactions.
 
     :param reactions: Abstract reaction strings.
-    :type reactions: Iterable[str]
     :return: Tuple containing:
 
         - retained normalized reactions;
@@ -245,7 +235,12 @@ def clean_abstract_reactions(
         - number of removed identity reactions;
         - number of removed duplicate reactions.
 
-    :rtype: Tuple[List[NormalizedReaction], int, int, int]
+
+    **Example**
+
+    .. code-block:: python
+
+        clean_abstract_reactions(["A>>B", "A >> B"])
     """
     reaction_list = [str(reaction) for reaction in reactions]
 
@@ -293,11 +288,8 @@ def _entity_components(
     Declared entities that occur in no reaction form singleton components.
 
     :param entities: All entities that should be included.
-    :type entities: Set[str]
     :param reactions: Unique non-identity reactions.
-    :type reactions: Sequence[NormalizedReaction]
     :return: Connected entity components.
-    :rtype: Tuple[Tuple[str, ...], ...]
     """
     reaction_entities: List[Set[str]] = [
         _reaction_entities(reaction) for reaction in reactions
@@ -382,13 +374,16 @@ def analyze_abstract_network(
     - ``A+A>>B`` and ``2A>>B`` count as one reaction.
 
     :param reactions: Abstract reaction strings.
-    :type reactions: Iterable[str]
     :param declared_entities: Optional complete entity collection. Use this when
         isolated or unused entities should influence density and connectivity.
         If omitted, entities are inferred from retained reactions.
-    :type declared_entities: Optional[Iterable[str]]
     :return: Network metrics.
-    :rtype: NetworkMetrics
+
+    **Example**
+
+    .. code-block:: python
+
+        analyze_abstract_network(["A>>B", "B>>C"])
     """
     (
         normalized_reactions,
@@ -499,7 +494,18 @@ OUTPUT_COLUMNS = [
 
 
 def normalize_path(path: str | Path) -> str:
-    """Return an absolute normalized path."""
+    """
+    Return an absolute normalized path.
+
+    :param path: Filesystem path for the input or output file.
+    :return: Absolute normalized path as text.
+
+    **Example**
+
+    .. code-block:: python
+
+        normalize_path("problem.json")
+    """
     return str(Path(path).expanduser().resolve())
 
 
@@ -507,11 +513,20 @@ def infer_network_name(path: str | Path) -> str:
     """
     Infer a display name from the filename.
 
+    :param path: Filesystem path for the input or output file.
+    :return: Display name inferred from the file name.
+
     Examples
     --------
     network_21.json -> NOG-21
     network_50.json -> NOG-50
     nog_60.json     -> NOG-60
+
+    **Example**
+
+    .. code-block:: python
+
+        infer_network_name("problem.json")
     """
     stem = Path(path).stem
 
@@ -529,22 +544,18 @@ def normalize_networks(
     """
     Normalize network input.
 
-    Accepted forms
-    --------------
-    One path:
-        "data/nog/network_21.json"
+    Pass a single path, a sequence of paths, or a mapping of display names
+    to paths. Paths supplied without display names use names inferred from
+    their filenames.
 
-    Several paths:
-        [
-            "data/nog/network_21.json",
-            "data/nog/network_30.json",
-        ]
+    :param data_paths: Paths to benchmark network files, optionally keyed by display name.
+    :return: Normalized paths keyed by network name.
 
-    Explicit names:
-        {
-            "NOG-21": "data/nog/network_21.json",
-            "NOG-30": "data/nog/network_30.json",
-        }
+    **Example**
+
+    .. code-block:: python
+
+        paths = normalize_networks({"Example": "problem.json"})
     """
     if isinstance(data_paths, Mapping):
         networks = {
@@ -583,6 +594,15 @@ def normalize_networks(
 def to_json_text(value: Any) -> str:
     """
     Serialize tuples, fractions, frozensets, and custom objects safely.
+
+    :param value: Value to convert or inspect.
+    :return: JSON text representing the converted value.
+
+    **Example**
+
+    .. code-block:: python
+
+        text = to_json_text({"network": "example", "entities": ["A", "B"]})
     """
     return json.dumps(
         value,
@@ -593,7 +613,18 @@ def to_json_text(value: Any) -> str:
 
 
 def choose2(n: int) -> int:
-    """Return n choose 2."""
+    """
+    Return n choose 2.
+
+    :param n: Number of items.
+    :return: N choose 2.
+
+    **Example**
+
+    .. code-block:: python
+
+        pairs = choose2(5)
+    """
     n = int(n)
 
     if n < 2:
@@ -612,6 +643,16 @@ def relation_density_percent(
     The denominator is the number of possible unordered pairs,
     ``C(n_entities, 2)``. Networks with fewer than two entities have no
     possible pairs and therefore receive density zero.
+
+    :param n_relations: Number of related unordered pairs.
+    :param n_entities: Number of entities from which unordered pairs can be formed.
+    :return: The percentage of unordered entity pairs carrying a relation.
+
+    **Example**
+
+    .. code-block:: python
+
+        percent = relation_density_percent(n_relations=2, n_entities=3)
     """
     possible_pairs = choose2(n_entities)
 
@@ -630,6 +671,16 @@ def load_example(
 ) -> dict[str, Any]:
     """
     Read one SynDOKU example from a JSON benchmark file.
+
+    :param path: Filesystem path for the input or output file.
+    :param example_index: Zero-based index of the example in a benchmark file.
+    :return: Decoded benchmark example.
+
+    **Example**
+
+    .. code-block:: python
+
+        load_example("problem.json")
     """
     path = Path(path)
 
@@ -659,23 +710,23 @@ def analyze_symmetry_relations(
     """
     Analyze nontrivial symmetry orbits.
 
-    Main table count
-    ----------------
-    pairwise_relations:
-        Sum of C(|orbit|, 2).
+    The count of pairwise relations is the sum of the unordered pair counts
+    over all orbits. Orbits of size two, three, and four contribute one, three,
+    and six relations, respectively.
 
-    For example:
-        {A, B}       -> 1 relation
-        {A, B, C}    -> 3 relations
-        {A, B, C, D} -> 6 relations
+    :param symmetry_orbits: Groups of entities related by network symmetries.
+    :return: Summary of orbit sizes and symmetry relations.
+
+    **Example**
+
+    .. code-block:: python
+
+        analyze_symmetry_relations([["A", "B"]])
     """
     normalized_orbits: list[tuple[str, ...]] = []
 
     for orbit in symmetry_orbits or ():
-        if hasattr(orbit, "letters"):
-            members = getattr(orbit, "letters")
-        else:
-            members = orbit
+        members = getattr(orbit, "entity_labels", getattr(orbit, "letters", orbit))
 
         normalized = tuple(sorted({str(member) for member in members}))
 
@@ -711,13 +762,16 @@ def normalize_io_group_levels(
     io_group: Any,
 ) -> list[tuple[int, tuple[str, ...]]]:
     """
-    Convert one IOGroup into:
+    Convert an isomer and oligomer group into formula levels and member tuples.
 
-        [
-            (level, ("A", "B")),
-            (level, ("C",)),
-            ...
-        ]
+    :param io_group: Isomer and oligomer group to normalize.
+    :return: Formula multipliers paired with the entities at each level.
+
+    **Example**
+
+    .. code-block:: python
+
+        normalize_io_group_levels(group)
     """
     raw_levels = getattr(io_group, "levels", ()) or ()
 
@@ -761,7 +815,7 @@ def analyze_io_groups(
     -----------------
     Members at the same level have equal formula scale.
 
-    A level containing k species contributes:
+    A level containing k entities contributes:
 
         C(k, 2)
 
@@ -773,6 +827,15 @@ def analyze_io_groups(
         p * q
 
     Every unordered pair of distinct levels is included.
+
+    :param io_groups: Isomer and oligomer groups to summarize.
+    :return: Counts and group summaries for the derived isomer and oligomer relations.
+
+    **Example**
+
+    .. code-block:: python
+
+        analyze_io_groups([group])
     """
     total_isomer_relations = 0
     total_oligomer_relations = 0
@@ -890,6 +953,19 @@ def analyze_network_file(
 ) -> dict[str, Any]:
     """
     Analyze one SynDOKU JSON network and return one CSV row.
+
+    :param network_name: Display name of the network.
+    :param data_path: Input network JSON path.
+    :param example_index: Zero-based index of the example in a benchmark file.
+    :param max_io_level: Largest formula multiplier included in isomer and oligomer
+        analysis.
+    :return: One row of structural metrics keyed by output column.
+
+    **Example**
+
+    .. code-block:: python
+
+        analyze_network_file(network_name="nog_8_seed0", data_path="problem.json")
     """
     data_path = normalize_path(data_path)
 
@@ -1033,30 +1109,23 @@ def analyze_networks_to_csv(
     """
     Analyze one or more network files and save the table to CSV.
 
-    Parameters
-    ----------
-    data_paths:
-        One JSON file, a sequence of JSON files, or a mapping
-        network-name -> JSON file.
+    :param data_paths: One JSON file, a sequence of JSON files, or a mapping network-
+        name -> JSON file.
+    :param output_csv: Destination CSV file.
+    :param example_index: Which example to read from each JSON file.
+    :param max_io_level: Maximum conservation-law IO level.
+    :param decimal_places: Rounding precision for dR, reaction percentages, and
+        obligatory relation densities.
+    :param append: When enabled and the output CSV already exists, preserve rows for
+        other networks, replace rows for the networks being analyzed, and save the
+        combined table.
+    :return: The table written to the output CSV.
 
-    output_csv:
-        Destination CSV file.
+    **Example**
 
-    example_index:
-        Which example to read from each JSON file.
+    .. code-block:: python
 
-    max_io_level:
-        Maximum conservation-law IO level.
-
-    decimal_places:
-        Rounding precision for dR, reaction percentages, and obligatory
-        relation densities.
-
-    append:
-        If True and output_csv already exists:
-          - preserve rows for networks not currently analyzed;
-          - replace existing rows having the same Network name;
-          - save the updated combined table.
+        analyze_networks_to_csv(data_paths=["problem.json"], output_csv="results.csv")
     """
     networks = normalize_networks(data_paths)
 

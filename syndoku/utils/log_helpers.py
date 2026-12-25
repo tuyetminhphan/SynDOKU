@@ -8,7 +8,9 @@ import json
 from typing import Any, Dict, List, Mapping, Sequence, Optional
 
 
-def setup_logging(log_level: str = "INFO", log_filename: str = None) -> logging.Logger:
+def setup_logging(
+    log_level: str = "INFO", log_filename: str | os.PathLike[str] | None = None
+) -> logging.Logger:
     """
     Configure and return a root logger that writes to console or a file.
 
@@ -19,15 +21,18 @@ def setup_logging(log_level: str = "INFO", log_filename: str = None) -> logging.
 
     :param log_level: Logging level to set. Case-insensitive. Typical values:
                       ``'DEBUG'``, ``'INFO'``, ``'WARNING'``, ``'ERROR'``, ``'CRITICAL'``.
-    :type log_level: str
     :param log_filename: Optional path to a file where logs will be appended.
                          If ``None`` (default) logs are emitted to the console.
-    :type log_filename: str or None
 
     :return: Configured root logger instance.
-    :rtype: logging.Logger
 
     :raises ValueError: If `log_level` is not a valid logging level name.
+
+    **Example**
+
+    .. code-block:: python
+
+        logger = setup_logging(log_level="INFO")
     """
     log_format = "%(asctime)s - %(levelname)s - %(message)s"
     numeric_level = getattr(logging, log_level.upper(), None)
@@ -59,9 +64,13 @@ def solution_repr(solution: Mapping[str, str]) -> str:
     Return a compact deterministic string for a complete solution.
 
     :param solution: Final solution mapping.
-    :type solution: Mapping[str, str]
     :return: Compact representation.
-    :rtype: str
+
+    **Example**
+
+    .. code-block:: python
+
+        text = solution_repr({"A": "H2", "B": "H4"})
     """
     items = ", ".join(f"{k}={v}" for k, v in sorted(solution.items()))
     return "{" + items + "}"
@@ -69,15 +78,19 @@ def solution_repr(solution: Mapping[str, str]) -> str:
 
 def domains_summary(domains: Dict[str, List[str]]) -> str:
     """
-    Return a short summary of domain sizes per letter.
+    Return a short summary of domain sizes per entity label.
 
     :param domains: Domain mapping.
-    :type domains: Dict[str, List[str]]
     :return: Summary string.
-    :rtype: str
+
+    **Example**
+
+    .. code-block:: python
+
+        text = domains_summary({"A": ["H2"], "B": ["H2", "H4"]})
     """
     return ", ".join(
-        f"{letter}:{len(values)}" for letter, values in sorted(domains.items())
+        f"{entity_label}:{len(values)}" for entity_label, values in sorted(domains.items())
     )
 
 
@@ -87,19 +100,23 @@ def log_domains(
     title: str = "Domains after pruning",
 ) -> None:
     """
-    Log domains for each letter.
+    Log domains for each entity label.
 
     :param logger: Logger instance.
-    :type logger: logging.Logger
     :param domains: Domain mapping.
-    :type domains: Dict[str, List[str]]
     :param title: Header text for the log block.
-    :type title: str
+
+    **Example**
+
+    .. code-block:: python
+
+        import logging
+        log_domains(logging.getLogger(__name__), {"A": ["H2"]})
     """
     logger.info("%s", title)
     logger.info("Domain sizes: %s", domains_summary(domains))
-    for letter in sorted(domains):
-        logger.info("  %s: %s", letter, domains[letter])
+    for entity_label in sorted(domains):
+        logger.info("  %s: %s", entity_label, domains[entity_label])
 
 
 def log_result_info(
@@ -110,6 +127,18 @@ def log_result_info(
 ) -> None:
     """
     Log final solver info, solutions, and optionally pruning traces.
+
+    :param logger: Logger that receives the messages.
+    :param info: Structured solver statistics or result metadata.
+    :param solutions: Assignments found by the solver.
+    :param traces: Trace events to summarize or log.
+
+    **Example**
+
+    .. code-block:: python
+
+        import logging
+        log_result_info(logging.getLogger(__name__), result.info, result.solutions)
     """
     logger.info("Solver result info:")
     for key in sorted(info):
@@ -141,19 +170,24 @@ def log_finish_solver(
     Log standard solver completion message.
 
     :param logger: Logger instance.
-    :type logger: logging.Logger
     :param solver_name: Solver name.
-    :type solver_name: str
     :param solutions_n: Number of solutions found.
-    :type solutions_n: int
     :param elapsed: Elapsed seconds.
-    :type elapsed: float
     :param explored: Optional number of explored states.
-    :type explored: int | None
     :param log_tag: Optional prefix tag.
-    :type log_tag: str
     :param suffix: Optional suffix text.
-    :type suffix: str
+
+    **Example**
+
+    .. code-block:: python
+
+        import logging
+        log_finish_solver(
+            logging.getLogger(__name__),
+            solver_name="backtrack",
+            solutions_n=1,
+            elapsed=0.02,
+        )
     """
     if explored is None:
         logger.info(
@@ -181,9 +215,15 @@ def trace_repr(trace: Any) -> str:
     Return a compact JSON-like representation of a pruning trace.
 
     :param trace: Trace object, usually PruningTrace.
-    :type trace: Any
     :return: Compact serialized trace.
-    :rtype: str
+
+    **Example**
+
+    .. code-block:: python
+
+        from syndoku.utils.trace import PruningTrace
+        trace = PruningTrace(kind="precheck", event="nonconservative_network", result=False)
+        text = trace_repr(trace)
     """
     if hasattr(trace, "to_dict") and callable(trace.to_dict):
         payload = trace.to_dict()
@@ -217,17 +257,18 @@ def log_pruning_traces(
     DEBUG.
 
     :param logger: Logger instance.
-    :type logger: logging.Logger
     :param traces: Trace events to log.
-    :type traces: Optional[Sequence[Any]]
     :param title: Header text for the trace block.
-    :type title: str
     :param summary_level: Logging level for the trace count.
-    :type summary_level: int
     :param event_level: Logging level for individual events.
-    :type event_level: int
     :param max_events: Optional maximum number of trace events to print.
-    :type max_events: Optional[int]
+
+    **Example**
+
+    .. code-block:: python
+
+        import logging
+        log_pruning_traces(logging.getLogger(__name__), solver.last_traces)
     """
     trace_list = list(traces or [])
 

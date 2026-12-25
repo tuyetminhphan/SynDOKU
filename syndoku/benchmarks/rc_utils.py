@@ -33,6 +33,17 @@ def _json_safe(value: Any) -> Any:
 def rc_to_json(rc: Optional[nx.Graph]) -> Optional[Dict[str, Any]]:
     """
     Encode a NetworkX reaction-center graph for JSON saving.
+
+    :param rc: Reaction-center graph to serialize.
+    :return: JSON-compatible node-link data, or ``None`` for a missing graph.
+
+    **Example**
+
+    .. code-block:: python
+
+        import networkx as nx
+        graph = nx.path_graph(2)
+        payload = rc_to_json(graph)
     """
     if rc is None:
         return None
@@ -57,6 +68,17 @@ def rc_from_json(value: Any) -> Optional[nx.Graph]:
     - wrapped node-link JSON: {"__format__": ..., "data": ...}
     - raw node-link JSON using "links"
     - raw node-link JSON using "edges"
+
+    :param value: Value to convert or inspect.
+    :return: Decoded reaction-center graph, or ``None`` for absent input.
+
+    **Example**
+
+    .. code-block:: python
+
+        import networkx as nx
+        payload = rc_to_json(nx.path_graph(2))
+        graph = rc_from_json(payload)
     """
     if value is None:
         return None
@@ -102,12 +124,9 @@ def records_to_tpool(
         }
 
     :param records: Records containing ``class``, optional ``rule``, and optional ``rc``.
-    :type records: Iterable[Mapping[str, Any]]
     :param encode_rc: If True, encode rc for JSON saving. If False, keep rc as
         live NetworkX graph.
-    :type encode_rc: bool
     :return: Class-level template pool.
-    :rtype: Dict[str, Dict[str, Any]]
     """
     tpool: Dict[str, Dict[str, Any]] = {}
 
@@ -171,9 +190,7 @@ def decode_tpool_from_json(tpool: Optional[Mapping[str, Any]]) -> Dict[str, Any]
         }
 
     :param tpool: Loaded template pool.
-    :type tpool: Optional[Mapping[str, Any]]
     :return: Template pool with any encoded ``rc`` restored to NetworkX graphs.
-    :rtype: Dict[str, Any]
     """
     if not tpool:
         return {}
@@ -214,6 +231,15 @@ def save_abstract_network(
 
     Assumes each example uses the public ``network``/``molecules``/``rules``
     problem schema.
+
+    :param abstract_network: Abstract network payload to serialize.
+    :param path: Filesystem path for the input or output file.
+
+    **Example**
+
+    .. code-block:: python
+
+        save_abstract_network(abstract_network, "problem.json")
     """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -227,6 +253,15 @@ def load_abstract_network(
 ) -> Dict[str, Any]:
     """
     Load an abstract network JSON file.
+
+    :param path: Filesystem path for the input or output file.
+    :return: Decoded abstract-network payload.
+
+    **Example**
+
+    .. code-block:: python
+
+        load_abstract_network("problem.json")
     """
     path = Path(path)
 
@@ -244,6 +279,17 @@ def problem_from_abstract_file(
 ) -> Any:
     """
     Load an abstract network file and build a Problem from one example.
+
+    :param path: Filesystem path for the input or output file.
+    :param example_index: Zero-based index of the example in a benchmark file.
+    :param detect_symmetry: Whether to compute symmetry information.
+    :return: Problem constructed from the selected example.
+
+    **Example**
+
+    .. code-block:: python
+
+        problem_from_abstract_file("problem.json")
     """
     from syndoku.models.problem_io import ProblemJSON
 

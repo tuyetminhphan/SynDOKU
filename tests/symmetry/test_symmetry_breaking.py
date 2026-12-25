@@ -61,7 +61,7 @@ class TestSymmetryBreaking(unittest.TestCase):
                 {"A": ["1"], "B": ["2"], "C": ["3"]},
                 {"A": "3", "B": "2"},
                 traces=True,
-                focus_letter="A",
+                focus_entity_label="A",
             )
         )
         self.assertEqual(symmetry.last_traces[0].event, "orbit_order_reject")
@@ -77,11 +77,11 @@ class TestSymmetryBreaking(unittest.TestCase):
                 {"A": "1", "C": "3"},
                 traces=True,
                 depth=2,
-                focus_letter="B",
+                focus_entity_label="B",
             )
         )
         self.assertEqual(domains["B"], ["2"])
-        self.assertEqual(symmetry.last_changed_letters, {"B"})
+        self.assertEqual(symmetry.last_changed_entity_labels, {"B"})
         self.assertEqual(symmetry.last_traces[0].event, "orbit_order_forward_prune")
         self.assertTrue(symmetry._consistent_orbit_order({"A": "1", "B": "2"}))
 
@@ -94,7 +94,7 @@ class TestSymmetryBreaking(unittest.TestCase):
         assignment = {"A": "x", "B": "y"}
         symmetry.post_failure(
             assignment,
-            focus_letter="A",
+            focus_entity_label="A",
             traces=True,
             depth=1,
         )
@@ -105,7 +105,7 @@ class TestSymmetryBreaking(unittest.TestCase):
                 {"A": ["x"], "B": ["y"]},
                 {"A": "y", "B": "x"},
                 traces=True,
-                focus_letter="A",
+                focus_entity_label="A",
             )
         )
         self.assertEqual(symmetry.last_traces[0].event, "sbds_prune")
@@ -118,7 +118,7 @@ class TestSymmetryBreaking(unittest.TestCase):
         fresh.mark_done(
             assignment,
             traces=True,
-            focus_letter="A",
+            focus_entity_label="A",
         )
         self.assertEqual(fresh.last_traces[-1].event, "sbdd_mark_done")
         self.assertFalse(
@@ -131,14 +131,14 @@ class TestSymmetryBreaking(unittest.TestCase):
         self.assertEqual(fresh.last_traces[0].event, "sbdd_prune")
 
     def test_unaffected_and_disabled_lifecycle(self) -> None:
-        """Skip work for unrelated letters and disabled dynamic mechanisms."""
+        """Skip work for unrelated entity labels and disabled dynamic mechanisms."""
         symmetry = SymmetryBreaking.from_orbits(
             [("A", "B")],
             domains_at_init={"A": ["x"], "B": ["y"]},
             sbds_enabled=False,
             sbdd_enabled=False,
         )
-        self.assertTrue(symmetry.pre_branch({}, {}, focus_letter="Z"))
+        self.assertTrue(symmetry.pre_branch({}, {}, focus_entity_label="Z"))
         symmetry.post_failure({}, traces=True)
         symmetry.mark_done({}, traces=True)
         self.assertEqual(symmetry.last_traces, [])

@@ -42,11 +42,21 @@ def call_with_timeout(
     function: Callable[[], T],
     timeout_sec: float | None,
 ) -> T:
-    """Call ``function`` with a Unix wall-clock timeout.
-
+    """
+    Call ``function`` with a Unix wall-clock timeout.
     ``None`` disables the limit. The benchmark runs on Linux, where
     ``setitimer`` can interrupt the Python backtracking search without moving
     the solve into another process and changing its cache/timing behavior.
+
+    :param function: Callable to run within the time limit.
+    :param timeout_sec: Wall-clock limit in seconds, or ``None`` to disable the limit.
+    :return: The return value of the supplied callable.
+
+    **Example**
+
+    .. code-block:: python
+
+        size = call_with_timeout(lambda: len("A>>B"), timeout_sec=1.0)
     """
     if timeout_sec is None:
         return function()
@@ -244,6 +254,19 @@ RESULT_COLUMNS = [
 
 
 def safe_int(value: Any, default: int = 0) -> int:
+    """
+    Convert a value to an integer, using the default when conversion fails.
+
+    :param value: Value to convert or inspect.
+    :param default: Value to use if the input cannot be converted or found.
+    :return: The converted value or the supplied integer fallback.
+
+    **Example**
+
+    .. code-block:: python
+
+        safe_int("invalid", default=3)
+    """
     try:
         return int(value)
     except (TypeError, ValueError):
@@ -251,6 +274,19 @@ def safe_int(value: Any, default: int = 0) -> int:
 
 
 def safe_float(value: Any, default: float = math.nan) -> float:
+    """
+    Convert a value to a float, using the default when conversion fails.
+
+    :param value: Value to convert or inspect.
+    :param default: Value to use if the input cannot be converted or found.
+    :return: The converted value or the supplied floating-point fallback.
+
+    **Example**
+
+    .. code-block:: python
+
+        safe_float("3.5", default=0.0)
+    """
     try:
         return float(value)
     except (TypeError, ValueError):
@@ -262,6 +298,20 @@ def get_mapping_value(
     key: str,
     default: int = 0,
 ) -> int:
+    """
+    Read an integer value from benchmark metadata.
+
+    :param mapping: Mapping to look up.
+    :param key: Key to retrieve.
+    :param default: Value to use if the input cannot be converted or found.
+    :return: The integer value for the key or the supplied fallback.
+
+    **Example**
+
+    .. code-block:: python
+
+        get_mapping_value({"nodes": 7}, "nodes", default=0)
+    """
     if mapping is None:
         return default
 
@@ -269,11 +319,34 @@ def get_mapping_value(
 
 
 def normalize_path(path: str | Path) -> str:
+    """
+    Resolve a path to an absolute string.
+
+    :param path: Filesystem path for the input or output file.
+    :return: Absolute normalized path as text.
+
+    **Example**
+
+    .. code-block:: python
+
+        normalize_path("problem.json")
+    """
     return str(Path(path).expanduser().resolve())
 
 
 def normalize_cache_policy(policy: str) -> str:
-    """Normalize benchmark cache handling."""
+    """
+    Normalize benchmark cache handling.
+
+    :param policy: Cache policy name to normalize.
+    :return: Canonical name of the cache policy.
+
+    **Example**
+
+    .. code-block:: python
+
+        normalize_cache_policy(" COLD ")
+    """
     normalized = str(policy).strip().lower().replace("-", "_")
     aliases = {"clear": "cold", "isolated": "cold", "warm": "shared"}
     normalized = aliases.get(normalized, normalized)
@@ -283,7 +356,18 @@ def normalize_cache_policy(policy: str) -> str:
 
 
 def normalize_job_order(order: str) -> str:
-    """Normalize benchmark job scheduling."""
+    """
+    Normalize benchmark job scheduling.
+
+    :param order: Ordering policy for the result.
+    :return: Canonical name of the scheduling policy.
+
+    **Example**
+
+    .. code-block:: python
+
+        normalize_job_order("blocked")
+    """
     normalized = str(order).strip().lower().replace("-", "_")
     aliases = {"blocked": "config_major", "shuffle": "random"}
     normalized = aliases.get(normalized, normalized)
@@ -295,7 +379,15 @@ def normalize_job_order(order: str) -> str:
 
 
 def clear_benchmark_caches() -> None:
-    """Reset known process-global caches before one cold timed solve."""
+    """
+    Reset known process-global caches before one cold timed solve.
+
+    **Example**
+
+    .. code-block:: python
+
+        clear_benchmark_caches()
+    """
     clear_template_validation_caches()
     clear_chemistry_caches()
     gc.collect()
@@ -305,10 +397,19 @@ def infer_network_name(path: str | Path) -> str:
     """
     Infer a network name from the JSON filename.
 
+    :param path: Filesystem path for the input or output file.
+    :return: Display name inferred from the file name.
+
     Examples
     --------
     network_21.json -> network_21
     nog_50_50.json  -> nog_50_50
+
+    **Example**
+
+    .. code-block:: python
+
+        infer_network_name("problem.json")
     """
     return Path(path).stem
 
@@ -317,7 +418,19 @@ def infer_network_size(
     network_name: str,
     path: str | Path | None = None,
 ) -> int | str:
-    """Infer ``|X|`` from a network name, filename, or SynDOKU JSON file."""
+    """
+    Infer ``|X|`` from a network name, filename, or SynDOKU JSON file.
+
+    :param network_name: Display name of the network.
+    :param path: Filesystem path for the input or output file.
+    :return: Inferred entity count, or the fallback text when it cannot be inferred.
+
+    **Example**
+
+    .. code-block:: python
+
+        infer_network_size("nog_8_seed0")
+    """
     candidates = [str(network_name)]
     if path is not None:
         candidates.append(Path(path).stem)
@@ -358,6 +471,15 @@ def infer_network_size(
 def ensure_result_columns(df: pd.DataFrame) -> pd.DataFrame:
     """
     Add missing result columns when loading an older CSV.
+
+    :param df: Benchmark result table to bring up to date.
+    :return: Result table with the expected columns.
+
+    **Example**
+
+    .. code-block:: python
+
+        updated = ensure_result_columns(results_df)
     """
     df = df.copy()
     df = df.drop(columns=EXCLUDED_CSV_COLUMNS, errors="ignore")
@@ -395,7 +517,18 @@ def ensure_result_columns(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def normalize_benchmark_mode(mode: str) -> str:
-    """Normalize the trace/timing mode used by one benchmark study."""
+    """
+    Normalize the trace/timing mode used by one benchmark study.
+
+    :param mode: Benchmark mode name to normalize.
+    :return: Canonical name of the benchmark mode.
+
+    **Example**
+
+    .. code-block:: python
+
+        normalize_benchmark_mode(" Diagnostic ")
+    """
     normalized = str(mode).strip().lower()
     if normalized not in {"performance", "diagnostic"}:
         raise ValueError("benchmark_mode must be 'performance' or 'diagnostic'.")
@@ -405,15 +538,39 @@ def normalize_benchmark_mode(mode: str) -> str:
 def canonicalize_ground_truth(
     ground_truth: Mapping[str, str],
 ) -> dict[str, str]:
+    """
+    Canonicalize each molecular structure in a ground-truth assignment.
+
+    :param ground_truth: Known assignment keyed by abstract entity label.
+    :return: Canonical SMILES keyed by abstract entity label.
+
+    **Example**
+
+    .. code-block:: python
+
+        canonicalize_ground_truth({"A": "OCC"})
+    """
     return {
-        str(letter): canonicalize_smiles(smiles)
-        for letter, smiles in ground_truth.items()
+        str(entity_label): canonicalize_smiles(smiles)
+        for entity_label, smiles in ground_truth.items()
     }
 
 
 def load_problem_and_ground_truth(
     path: str | Path,
 ) -> tuple[Any, dict[str, str]]:
+    """
+    Load a benchmark problem and its canonical ground-truth assignment.
+
+    :param path: Filesystem path for the input or output file.
+    :return: The parsed problem and its canonical ground-truth mapping.
+
+    **Example**
+
+    .. code-block:: python
+
+        load_problem_and_ground_truth("problem.json")
+    """
     problem, ground_truth = from_json(
         path=str(path),
         detect_symmetry=True,
@@ -432,6 +589,16 @@ def validate_configuration(
 ) -> dict[str, Any]:
     """
     Validate and normalize one solver configuration.
+
+    :param config_name: Name of the solver configuration.
+    :param config: Options for one solver configuration.
+    :return: Validated and normalized solver options.
+
+    **Example**
+
+    .. code-block:: python
+
+        config = validate_configuration("baseline", raw_config)
     """
     required_flags = CONFIG_COLUMNS
 
@@ -455,6 +622,18 @@ def validate_configuration(
 def normalize_configurations(
     configurations: Mapping[str, Mapping[str, Any]],
 ) -> dict[str, dict[str, Any]]:
+    """
+    Validate benchmark configurations and index them by name.
+
+    :param configurations: Named solver configurations.
+    :return: Validated configurations keyed by name.
+
+    **Example**
+
+    .. code-block:: python
+
+        configs = normalize_configurations({"baseline": raw_config})
+    """
     return {
         str(config_name): validate_configuration(
             str(config_name),
@@ -470,20 +649,29 @@ def load_configurations_from_json(
     """
     Load configurations from a JSON file.
 
-    Expected format
-    ---------------
-    {
-        "B0": {
-            "M": false,
-            "I/O": false,
-            "C": false,
-            "F": false,
-            "S": false,
-            "solver_kwargs": {
-                "mass": false
+    The top-level object maps configuration names to option dictionaries.
+
+    .. code-block:: json
+
+        {
+            "B0": {
+                "M": false,
+                "I/O": false,
+                "C": false,
+                "F": false,
+                "S": false,
+                "solver_kwargs": {"mass": false}
             }
         }
-    }
+
+    :param path: Filesystem path for the input or output file.
+    :return: Validated configurations keyed by name.
+
+    **Example**
+
+    .. code-block:: python
+
+        configs = load_configurations_from_json("solver_configurations.json")
     """
     path = Path(path)
 
@@ -507,6 +695,16 @@ def select_configurations(
     Select particular configurations.
 
     If config_names is None, all configurations are used.
+
+    :param configurations: Named solver configurations.
+    :param config_names: Names of the configurations to include.
+    :return: The requested configurations keyed by name.
+
+    **Example**
+
+    .. code-block:: python
+
+        selected = select_configurations(configs, ["baseline"])
     """
     normalized = normalize_configurations(configurations)
 
@@ -538,23 +736,18 @@ def normalize_networks(
     """
     Normalize input data paths.
 
-    Accepted forms
-    --------------
+    Pass a single path, a sequence of paths, or a mapping of display names
+    to paths. Paths supplied without display names use names inferred from
+    their filenames.
 
-    One file:
-        "data/network_21.json"
+    :param data_paths: Paths to benchmark network files, optionally keyed by display name.
+    :return: Normalized paths keyed by network name.
 
-    Several files:
-        [
-            "data/network_21.json",
-            "data/network_30.json",
-        ]
+    **Example**
 
-    Explicit network names:
-        {
-            "NOG-21": "data/network_21.json",
-            "NOG-30": "data/network_30.json",
-        }
+    .. code-block:: python
+
+        paths = normalize_networks({"Example": "problem.json"})
     """
     if isinstance(data_paths, Mapping):
         networks = {
@@ -599,11 +792,22 @@ def order_benchmark_jobs(
     job_order: str = "interleaved",
     random_seed: int = 0,
 ) -> list[dict[str, Any]]:
-    """Order jobs reproducibly, preferring one config per repeat block.
-
+    """
+    Order jobs reproducibly, preferring one config per repeat block.
     ``interleaved`` groups jobs by network and repetition, then applies a
     seeded shuffle within each group. This prevents all repetitions of one
     configuration from occupying the same temporal/cache block.
+
+    :param jobs: Benchmark jobs to schedule.
+    :param job_order: Policy for ordering benchmark jobs.
+    :param random_seed: Seed for reproducible random choices.
+    :return: The jobs in scheduled order.
+
+    **Example**
+
+    .. code-block:: python
+
+        ordered = order_benchmark_jobs(jobs, job_order="blocked", random_seed=42)
     """
     ordered = [dict(job) for job in jobs]
     mode = normalize_job_order(job_order)
@@ -640,19 +844,28 @@ def order_benchmark_jobs(
 def trace_domain_reduction(trace: Any) -> int:
     """
     Count candidate values removed by one trace event.
+
+    :param trace: Trace event to inspect.
+    :return: Number of candidate values removed by the trace event.
+
+    **Example**
+
+    .. code-block:: python
+
+        removed = trace_domain_reduction(trace)
     """
     before_sizes = getattr(trace, "before_sizes", None) or {}
     after_sizes = getattr(trace, "after_sizes", None) or {}
 
-    letters = set(before_sizes) | set(after_sizes)
+    entity_labels = set(before_sizes) | set(after_sizes)
 
     return sum(
         max(
             0,
-            safe_int(before_sizes.get(letter, 0))
-            - safe_int(after_sizes.get(letter, 0)),
+            safe_int(before_sizes.get(entity_label, 0))
+            - safe_int(after_sizes.get(entity_label, 0)),
         )
-        for letter in letters
+        for entity_label in entity_labels
     )
 
 
@@ -661,6 +874,15 @@ def trace_is_prune(trace: Any) -> bool:
     Count only non-exact pruning events.
 
     AtomBalance and TemplateValidation checks are reported separately.
+
+    :param trace: Trace event to inspect.
+    :return: Whether the trace records a non-exact pruning event.
+
+    **Example**
+
+    .. code-block:: python
+
+        is_prune = trace_is_prune(trace)
     """
     kind = str(getattr(trace, "kind", "") or "").lower()
 
@@ -691,6 +913,18 @@ def trace_is_prune(trace: Any) -> bool:
 def aggregate_traces(
     traces: Sequence[Any] | None,
 ) -> dict[str, Any]:
+    """
+    Summarize domain reductions and pruning events across a solve.
+
+    :param traces: Trace events to summarize or log.
+    :return: Pruning and domain reduction statistics.
+
+    **Example**
+
+    .. code-block:: python
+
+        counts = aggregate_traces(solver.last_traces)
+    """
     traces = list(traces or [])
 
     event_counts: Counter[str] = Counter()
@@ -727,6 +961,19 @@ def make_solver(
     config: Mapping[str, Any],
     base_solver_kwargs: Mapping[str, Any] | None = None,
 ) -> BacktrackSolver:
+    """
+    Construct a backtracking solver using the merged benchmark options.
+
+    :param config: Options for one solver configuration.
+    :param base_solver_kwargs: Solver options shared by the configurations.
+    :return: Backtracking solver configured for the benchmark run.
+
+    **Example**
+
+    .. code-block:: python
+
+        solver = make_solver(config, base_solver_kwargs={"decimals": 5})
+    """
     shared_solver_kwargs = dict(
         DEFAULT_BASE_SOLVER_KWARGS if base_solver_kwargs is None else base_solver_kwargs
     )
@@ -756,6 +1003,33 @@ def run_once(
     random_seed: int = 0,
     timeout_sec: float | None = DEFAULT_RUN_TIMEOUT_SEC,
 ) -> dict[str, Any]:
+    """
+    Run one benchmark repetition and collect timing, outcomes, and metrics.
+
+    :param network_name: Display name of the network.
+    :param network_path: Path to the network JSON file.
+    :param config_name: Name of the solver configuration.
+    :param config: Options for one solver configuration.
+    :param repetition: Run number within the benchmark series.
+    :param base_solver_kwargs: Solver options shared by the configurations.
+    :param benchmark_mode: Benchmark mode controlling timing and trace collection.
+    :param cache_policy: Policy for retaining or clearing caches between benchmark runs.
+    :param random_seed: Seed for reproducible random choices.
+    :param timeout_sec: Wall-clock limit in seconds, or ``None`` to disable the limit.
+    :return: One row of benchmark metrics and outcome details.
+
+    **Example**
+
+    .. code-block:: python
+
+        run_once(
+            network_name="nog_8_seed0",
+            network_path="nog_8_seed0.json",
+            config_name="baseline",
+            config=config,
+            repetition=1,
+        )
+    """
     benchmark_mode = normalize_benchmark_mode(benchmark_mode)
     cache_policy = normalize_cache_policy(cache_policy)
     collect_traces = benchmark_mode == "diagnostic"
@@ -866,6 +1140,32 @@ def make_failed_row(
     benchmark_mode: str = "performance",
     random_seed: int = 0,
 ) -> dict[str, Any]:
+    """
+    Build a benchmark result row describing a failed repetition.
+
+    :param network_name: Display name of the network.
+    :param network_path: Path to the network JSON file.
+    :param config_name: Name of the solver configuration.
+    :param config: Options for one solver configuration.
+    :param repetition: Run number within the benchmark series.
+    :param exception: Exception raised by the failed run.
+    :param benchmark_mode: Benchmark mode controlling timing and trace collection.
+    :param random_seed: Seed for reproducible random choices.
+    :return: Benchmark row with configuration details and error information.
+
+    **Example**
+
+    .. code-block:: python
+
+        make_failed_row(
+            network_name="nog_8_seed0",
+            network_path="nog_8_seed0.json",
+            config_name="baseline",
+            config=config,
+            repetition=1,
+            exception=RuntimeError("solver failed"),
+        )
+    """
     row = {
         "Network": network_name,
         "Network size": infer_network_size(network_name, network_path),
@@ -901,6 +1201,15 @@ def load_existing_results(
 
     Old mean/std/median/IQR rows are retained initially, but they will be
     removed before new summary rows are calculated.
+
+    :param csv_path: Path to the saved CSV results.
+    :return: Saved results in a table with the expected columns.
+
+    **Example**
+
+    .. code-block:: python
+
+        load_existing_results("results.csv")
     """
     if csv_path is None:
         return pd.DataFrame(columns=RESULT_COLUMNS)
@@ -923,6 +1232,15 @@ def get_existing_run_rows(
 
     Existing mean/std/median/IQR rows are discarded because they must be
     recalculated after appending new runs.
+
+    :param existing_df: Previously saved benchmark table.
+    :return: Table containing only individual run rows.
+
+    **Example**
+
+    .. code-block:: python
+
+        get_existing_run_rows(previous_results)
     """
     if existing_df.empty:
         return pd.DataFrame(columns=RESULT_COLUMNS)
@@ -954,6 +1272,26 @@ def matching_existing_runs(
 
     Data path is included in the identity so that two different files with the
     same display name are not accidentally merged.
+
+    :param run_rows_df: Table of individual benchmark runs.
+    :param network_name: Display name of the network.
+    :param network_path: Path to the network JSON file.
+    :param config_name: Name of the solver configuration.
+    :param config: Options for one solver configuration.
+    :param benchmark_mode: Benchmark mode controlling timing and trace collection.
+    :param random_seed: Seed for reproducible random choices.
+    :return: Run rows matching the requested network and configuration.
+
+    **Example**
+
+    .. code-block:: python
+
+        matching_existing_runs(
+            run_rows,
+            network_name="nog_8_seed0",
+            network_path="nog_8_seed0.json",
+            config_name="baseline",
+        )
     """
     if run_rows_df.empty:
         return run_rows_df.copy()
@@ -1018,6 +1356,27 @@ def completed_run_numbers(
 ) -> set[int]:
     """
     Return already completed run numbers for one study.
+
+    :param run_rows_df: Table of individual benchmark runs.
+    :param network_name: Display name of the network.
+    :param network_path: Path to the network JSON file.
+    :param config_name: Name of the solver configuration.
+    :param config: Options for one solver configuration.
+    :param benchmark_mode: Benchmark mode controlling timing and trace collection.
+    :param only_successful: Whether failed runs should be excluded.
+    :param random_seed: Seed for reproducible random choices.
+    :return: Already completed run numbers for one study.
+
+    **Example**
+
+    .. code-block:: python
+
+        completed_run_numbers(
+            run_rows,
+            network_name="nog_8_seed0",
+            network_path="nog_8_seed0.json",
+            config_name="baseline",
+        )
     """
     matched = matching_existing_runs(
         run_rows_df,
@@ -1053,6 +1412,29 @@ def next_run_number(
     benchmark_mode: str = "performance",
     random_seed: int | None = None,
 ) -> int:
+    """
+    Determine the next unused repetition number for a benchmark series.
+
+    :param run_rows_df: Table of individual benchmark runs.
+    :param network_name: Display name of the network.
+    :param network_path: Path to the network JSON file.
+    :param config_name: Name of the solver configuration.
+    :param config: Options for one solver configuration.
+    :param benchmark_mode: Benchmark mode controlling timing and trace collection.
+    :param random_seed: Seed for reproducible random choices.
+    :return: Next repetition number for the matching runs.
+
+    **Example**
+
+    .. code-block:: python
+
+        next_run_number(
+            run_rows,
+            network_name="nog_8_seed0",
+            network_path="nog_8_seed0.json",
+            config_name="baseline",
+        )
+    """
     matched = matching_existing_runs(
         run_rows_df,
         network_name=network_name,
@@ -1089,6 +1471,16 @@ def make_summary_rows(  # noqa: C901
     ``network`` summarizes repetitions of each individual input file.
     ``network_size`` summarizes independent network files having the same
     ``|X|``; this is the appropriate mode for the seeded NOG experiment.
+
+    :param run_rows_df: Table of individual benchmark runs.
+    :param summary_grouping: Group summaries by ``"network"`` or ``"network_size"``.
+    :return: Statistical summaries for the requested groups.
+
+    **Example**
+
+    .. code-block:: python
+
+        make_summary_rows(run_rows)
     """
     if run_rows_df.empty:
         return pd.DataFrame(columns=run_rows_df.columns)
@@ -1237,6 +1629,25 @@ def sort_combined_results(
     config_order: Sequence[str],
     summary_grouping: str = "network",
 ) -> pd.DataFrame:
+    """
+    Sort detailed and summary benchmark rows for display.
+
+    :param combined_df: Benchmark table containing run and summary rows.
+    :param network_order: Preferred ordering of network names.
+    :param config_order: Preferred ordering of configuration names.
+    :param summary_grouping: Group summaries by ``"network"`` or ``"network_size"``.
+    :return: Result table in the requested presentation order.
+
+    **Example**
+
+    .. code-block:: python
+
+        sort_combined_results(
+            combined_results,
+            network_order=["nog_8_seed0"],
+            config_order=["baseline"],
+        )
+    """
     result = combined_df.copy()
 
     network_rank = {name: index for index, name in enumerate(network_order)}
@@ -1338,6 +1749,25 @@ def build_combined_results(
     config_order: Sequence[str],
     summary_grouping: str = "network",
 ) -> pd.DataFrame:
+    """
+    Combine individual run rows with recalculated summary rows.
+
+    :param run_rows_df: Table of individual benchmark runs.
+    :param network_order: Preferred ordering of network names.
+    :param config_order: Preferred ordering of configuration names.
+    :param summary_grouping: Group summaries by ``"network"`` or ``"network_size"``.
+    :return: Sorted table of individual runs and summaries.
+
+    **Example**
+
+    .. code-block:: python
+
+        build_combined_results(
+            run_rows,
+            network_order=["nog_8_seed0"],
+            config_order=["baseline"],
+        )
+    """
     run_rows_df = ensure_result_columns(run_rows_df)
 
     summary_df = make_summary_rows(
@@ -1385,77 +1815,54 @@ def run_ablation_benchmark(  # noqa: C901
     """
     Run benchmark studies and append them to an existing CSV.
 
-    Parameters
-    ----------
-    data_paths:
-        One JSON path, a sequence of JSON paths, or a mapping of
-        network-name -> JSON path.
-
-    configurations:
-        Mapping of configuration names to configuration dictionaries.
+    :param data_paths: One JSON path, a sequence of JSON paths, or a mapping of network-
+        name -> JSON path.
+    :param output_csv: File in which old and new results are saved.
+    :param configurations: Mapping of configuration names to configuration dictionaries.
         DEFAULT_CONFIGURATIONS is used when omitted.
-
-    config_names:
-        Optional subset of configuration names to run.
-
-    repeats:
-        Desired total number of successful repetitions per
+    :param config_names: Optional subset of configuration names to run.
+    :param repeats: Desired total number of successful repetitions per
         network/configuration when resume=True.
 
         With resume=False, this is the number of additional new runs.
-
-    existing_csv:
-        Existing CSV to continue. When omitted, output_csv is used as the
-        existing file when it already exists.
-
-    output_csv:
-        File in which old and new results are saved.
-
-    base_solver_kwargs:
-        Shared BacktrackSolver keyword arguments.
-
-    benchmark_mode:
-        ``"performance"`` disables trace construction for representative
-        timings. ``"diagnostic"`` enables traces and populates trace-derived
-        columns. The two modes have separate run identities and summaries.
-
-    cache_policy:
-        ``"cold"`` clears known process-global chemistry/template caches just
-        before every timed solve. ``"shared"`` preserves warm caches and should
-        be used only when that steady-state behavior is explicitly desired.
-
-    job_order:
-        ``"interleaved"`` (recommended) runs one seeded, shuffled configuration
-        block per network/repetition. ``"random"`` shuffles every pending job;
-        ``"config_major"`` preserves the legacy B0xN, B1xN, ... ordering.
-
-    random_seed:
-        Seed controlling reproducible interleaved/random job ordering.
-
-    resume:
-        When True, skip already completed successful run numbers and run only
+    :param existing_csv: Existing CSV to continue. When omitted, output_csv is used as
+        the existing file when it already exists.
+    :param base_solver_kwargs: Shared BacktrackSolver keyword arguments.
+    :param benchmark_mode: ``"performance"`` disables trace construction for
+        representative timings. ``"diagnostic"`` enables traces and populates trace-
+        derived columns. The two modes have separate run identities and summaries.
+    :param cache_policy: ``"cold"`` clears known process-global chemistry/template
+        caches just before every timed solve. ``"shared"`` preserves warm caches and
+        should be used only when that steady-state behavior is explicitly desired.
+    :param job_order: ``"interleaved"`` (recommended) runs one seeded, shuffled
+        configuration block per network/repetition. ``"random"`` shuffles every pending
+        job; ``"config_major"`` preserves the legacy B0xN, B1xN, ... ordering.
+    :param random_seed: Seed controlling reproducible interleaved/random job ordering.
+    :param resume: When True, skip already completed successful run numbers and run only
         the missing repetitions up to `repeats`.
 
-        Example:
-            existing runs = 1, 2, 3
-            repeats = 6
-            new runs = 4, 5, 6
+        For example, with runs 1–3 saved and six repeats requested, schedule runs 4–6.
 
         When False, always append `repeats` additional runs.
-
-    retry_failed:
-        When True, failed run numbers do not count as completed and may be
-        attempted again.
-
-    summary_grouping:
-        ``"network"`` calculates summaries over repeated solves of each file.
-        ``"network_size"`` calculates summaries across successful input files
+    :param retry_failed: When True, failed run numbers do not count as completed and may
+        be attempted again.
+    :param summary_grouping: ``"network"`` calculates summaries over repeated solves of
+        each file. ``"network_size"`` calculates summaries across successful input files
         with the same molecule count.
+    :param timeout_sec: Maximum wall-clock time for one solver run. The default is 1,800
+        seconds (30 minutes). A timed-out run is saved as failed and the benchmark
+        continues with the next job. Use ``None`` to disable.
+    :return: Combined benchmark results written to the output CSV.
 
-    timeout_sec:
-        Maximum wall-clock time for one solver run. The default is 1,800
-        seconds (30 minutes). A timed-out run is saved as failed and the
-        benchmark continues with the next job. Use ``None`` to disable.
+    **Example**
+
+    .. code-block:: python
+
+        table = run_ablation_benchmark(
+            data_paths=["problem.json"],
+            output_csv="results.csv",
+            repeats=2,
+        )
     """
     if repeats <= 0:
         raise ValueError("repeats must be positive.")

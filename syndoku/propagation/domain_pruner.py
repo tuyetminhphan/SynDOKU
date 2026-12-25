@@ -6,15 +6,18 @@ import logging
 from collections import defaultdict
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Set, Tuple
 
-from ..chem.conservation_law import ConservationLawFinder
+from ..chem.conservation_law import ConservationLaw, ConservationLawFinder, IOGroup
+from ..chem.formula import HillFormula
+from ..chem.reaction import Reaction
 from ..chem.utils import counts_to_key, element_counts
 
 from ..models.domain import Domain
+from ..models.problem_view import ProblemView
 from .composition_poset import CompositionPoset, CompositionPosetPruner
 from .formula_pruning import IOGroupPruner
 from .mass_index import (
     build_mass_index,
-    build_mass_index_for_letter,
+    build_mass_index_for_entity_label,
     compute_candidate_masses,
 )
 from .mass_pruning import MassConstraintPropagator
@@ -26,14 +29,22 @@ logger = logging.getLogger(__name__)
 
 class DomainPruner:
     """
-    Domain pruning engine using compressed IOGroup pruning.
+    Coordinate candidate-domain propagation for a reaction network.
 
-    Pruning order:
+    Apply the enabled pruning rules repeatedly until the domains stabilize or
+    the iteration limit is reached. A pass can cover the entire network or
+    start with the entities whose domains changed. Assigned candidates remain
+    fixed throughout propagation.
 
-    1. mass pruning
-    2. IOGroup pruning
-       - same-level isomer pruning first
-       - cross-level oligomer pruning second
+    :param io: Prune candidates using isomer and oligomer groups.
+    :param max_multiplicity: Maximum formula multiplier used to derive those groups.
+    :param mass: Prune candidates using stoichiometric mass constraints.
+    :param decimals: Decimal precision used to scale candidate masses.
+    :param composition: Enable componentwise composition pruning.
+    :param composition_before_io: Run composition pruning before IO-group
+        pruning. Set to ``False`` to run composition pruning afterward.
+    :param conservation_law: Previously computed conservation law to reuse, if available.
+    :param unknown_token: Candidate ID reserved for an unknown assignment.
     """
 
     def __init__(
@@ -43,8 +54,8 @@ class DomainPruner:
         mass: bool = True,
         decimals: int = 3,
         composition: bool = True,
-        composition_poset_before_io: bool = True,
-        conservation_law: Any = None,
+        composition_before_io: bool = True,
+        conservation_law: ConservationLaw | None = None,
         unknown_token: str = "__UNKNOWN__",
     ) -> None:
         self.io = bool(io)
@@ -53,7 +64,7 @@ class DomainPruner:
         self.mass = bool(mass)
         self.mass_scale = int(10 ** int(decimals))
         self.composition = bool(composition)
-        self.composition_poset_before_io = bool(composition_poset_before_io)
+        self.composition_before_io = bool(composition_before_io)
         self.conservation_law = conservation_law
         self.unknown_token = str(unknown_token)
 
@@ -66,23 +77,23 @@ class DomainPruner:
         self._composition_pruner: Optional[CompositionPosetPruner] = None
 
     @staticmethod
-    def _reaction_letters(reaction: Any) -> Set[str]:
-        return {str(term.letter) for term in (*reaction.lhs, *reaction.rhs)}
+    def _reaction_entity_labels(reaction: Reaction) -> Set[str]:
+        return {str(term.entity_label) for term in (*reaction.lhs, *reaction.rhs)}
 
     @staticmethod
-    def _io_group_letters(group: Any) -> Tuple[str, ...]:
+    def _io_group_entity_labels(group: IOGroup) -> Tuple[str, ...]:
         return tuple(
-            str(letter)
+            str(entity_label)
             for _, members in getattr(group, "levels", ())
-            for letter in members
+            for entity_label in members
         )
 
     @staticmethod
     def _snapshot(
         working: Mapping[str, List[str]],
-        letters: Iterable[str],
+        entity_labels: Iterable[str],
     ) -> Dict[str, List[str]]:
-        return {str(letter): list(working.get(str(letter), [])) for letter in letters}
+        return {str(label): list(working.get(str(label), [])) for label in entity_labels}
 
     @staticmethod
     def _changed_size(
@@ -90,13 +101,13 @@ class DomainPruner:
         after: Mapping[str, List[str]],
     ) -> bool:
         return any(
-            len(after.get(letter, [])) != len(old_values)
-            for letter, old_values in before.items()
+            len(after.get(entity_label, [])) != len(old_values)
+            for entity_label, old_values in before.items()
         )
 
     @staticmethod
     def _build_formula_cache(
-        candidate_formula: Mapping[str, Any],
+        candidate_formula: Mapping[str, HillFormula],
         element_order: List[str],
         unknown_token: str = "__UNKNOWN__",
     ) -> Tuple[Dict[str, Dict[str, int]], Dict[str, Tuple[int, ...]]]:
@@ -118,15 +129,15 @@ class DomainPruner:
         return formula_counts, formula_key
 
     @staticmethod
-    def _build_letter_index(
+    def _build_entity_label_index(
         working: Mapping[str, List[str]],
         formula_key: Mapping[str, Tuple[int, ...]],
         unknown_token: str = "__UNKNOWN__",
     ) -> Dict[str, Dict[Tuple[int, ...], Set[str]]]:
         unknown = str(unknown_token)
-        letter_index: Dict[str, Dict[Tuple[int, ...], Set[str]]] = {}
+        entity_label_index: Dict[str, Dict[Tuple[int, ...], Set[str]]] = {}
 
-        for letter, cids in working.items():
+        for entity_label, cids in working.items():
             mapping: Dict[Tuple[int, ...], Set[str]] = defaultdict(set)
 
             for cid in cids:
@@ -140,23 +151,23 @@ class DomainPruner:
                 if key is not None:
                     mapping[key].add(scid)
 
-            letter_index[str(letter)] = mapping
+            entity_label_index[str(entity_label)] = mapping
 
-        return letter_index
+        return entity_label_index
 
     @staticmethod
-    def _refresh_letter_index(
-        letter: str,
+    def _refresh_entity_label_index(
+        entity_label: str,
         working: Mapping[str, List[str]],
         formula_key: Mapping[str, Tuple[int, ...]],
-        letter_index: Dict[str, Dict[Tuple[int, ...], Set[str]]],
+        entity_label_index: Dict[str, Dict[Tuple[int, ...], Set[str]]],
         unknown_token: str = "__UNKNOWN__",
     ) -> None:
         unknown = str(unknown_token)
-        sletter = str(letter)
+        normalized_entity_label = str(entity_label)
         mapping: Dict[Tuple[int, ...], Set[str]] = defaultdict(set)
 
-        for cid in working.get(sletter, []):
+        for cid in working.get(normalized_entity_label, []):
             scid = str(cid)
 
             if scid == unknown:
@@ -167,65 +178,87 @@ class DomainPruner:
             if key is not None:
                 mapping[key].add(scid)
 
-        letter_index[sletter] = mapping
+        entity_label_index[normalized_entity_label] = mapping
 
-    def _get_conservation_law(self, problem: Any) -> Any:
+    def _get_conservation_law(self, problem: ProblemView) -> ConservationLaw:
         law = self.conservation_law
 
         if law is not None:
             return law
 
-        try:
-            law = ConservationLawFinder.from_problem(
-                problem,
-                max_multiplicity=self.max_multiplicity,
-            )
-        except TypeError:
-            law = ConservationLawFinder.from_problem(
-                problem,
-                max_level=self.max_multiplicity,
-            )
+        law = ConservationLawFinder.from_problem(
+            problem, max_level=self.max_multiplicity
+        )
 
         self.conservation_law = law
         return law
 
     @staticmethod
     def _build_io_group_index(
-        io_groups: Tuple[Any, ...],
+        io_groups: Tuple[IOGroup, ...],
     ) -> Tuple[
         Dict[int, Tuple[str, ...]],
         Dict[str, List[int]],
     ]:
-        group_letters: Dict[int, Tuple[str, ...]] = {}
-        groups_by_letter: Dict[str, List[int]] = defaultdict(list)
+        group_entity_labels: Dict[int, Tuple[str, ...]] = {}
+        groups_by_entity_label: Dict[str, List[int]] = defaultdict(list)
 
         for group_idx, group in enumerate(io_groups):
-            letters = tuple(
-                str(letter)
+            entity_labels = tuple(
+                str(entity_label)
                 for _, members in getattr(group, "levels", ())
-                for letter in members
+                for entity_label in members
             )
 
-            group_letters[group_idx] = letters
+            group_entity_labels[group_idx] = entity_labels
 
-            for letter in letters:
-                groups_by_letter[letter].append(group_idx)
+            for entity_label in entity_labels:
+                groups_by_entity_label[entity_label].append(group_idx)
 
-        return group_letters, groups_by_letter
+        return group_entity_labels, groups_by_entity_label
 
     def iterative_prune(  # noqa: C901
         self,
-        problem: Any,
-        domains: Optional[Dict[str, List[str]]] = None,
+        problem: ProblemView,
+        domains: Mapping[str, Iterable[str]] | None = None,
         assigned: Optional[Mapping[str, str]] = None,
         max_iters: int = 5,
         *,
         traces: bool = False,
         depth: Optional[int] = None,
         trace_preview_limit: int = 10,
-        affected_letters: Optional[Iterable[str]] = None,
+        affected_entity_labels: Optional[Iterable[str]] = None,
         affected_only: bool = True,
     ) -> Dict[str, List[str]]:
+        """
+        Propagate candidate-domain reductions until convergence or the iteration limit.
+
+        :param problem: Problem supplying the reaction network and candidate library.
+        :param domains: Current candidate IDs by entity label. Defaults to the
+            problem's full candidate set for each entity.
+        :param assigned: Current assignment of candidate IDs to abstract entity labels.
+        :param max_iters: Maximum number of propagation rounds.
+        :param traces: Whether to record trace events.
+        :param depth: Current search depth for trace events.
+        :param trace_preview_limit: Maximum number of removed candidates to show per entity label.
+        :param affected_entity_labels: Entity labels whose domain changes can trigger reaction
+            propagation.
+        :param affected_only: Whether to propagate only reactions touching the affected
+            entity labels.
+        :return: Propagated candidate domains keyed by entities.
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.models import ProblemBuilder
+            >>> from syndoku.propagation.domain_pruner import DomainPruner
+            >>> problem = ProblemBuilder.from_strings(
+            ...     reactions=["2A>>B"], molecular_formulas=["H2", "H4"]
+            ... )
+            >>> DomainPruner(decimals=5).iterative_prune(problem)
+            {'A': ['H2'], 'B': ['H4']}
+        """
         self.last_traces = []
 
         stats: Dict[str, int] = {
@@ -246,17 +279,17 @@ class DomainPruner:
             dom = Domain.from_mapping(domains)
 
         assigned_full: Dict[str, str] = {
-            str(letter): str(value) for letter, value in dict(assigned or {}).items()
+            str(entity_label): str(value) for entity_label, value in dict(assigned or {}).items()
         }
 
         assigned_known: Dict[str, str] = {
-            letter: value
-            for letter, value in assigned_full.items()
+            entity_label: value
+            for entity_label, value in assigned_full.items()
             if value != unknown_token
         }
 
-        for letter, value in assigned_full.items():
-            dom.set_candidates(str(letter), [value])
+        for entity_label, value in assigned_full.items():
+            dom.set_candidates(str(entity_label), [value])
 
         working: Dict[str, List[str]] = dom.as_dict()
         candidate_formula = problem.molecules.formulas
@@ -308,11 +341,11 @@ class DomainPruner:
 
         conservation_law = self._get_conservation_law(problem)
         io_groups = tuple(getattr(conservation_law, "io_groups", ()))
-        group_letters, groups_by_letter = self._build_io_group_index(io_groups)
+        group_entity_labels, groups_by_entity_label = self._build_io_group_index(io_groups)
         stats["io_groups"] = len(io_groups)
 
         reactions = tuple(problem.network)
-        reaction_letters = tuple(self._reaction_letters(rx) for rx in reactions)
+        reaction_entity_labels = tuple(self._reaction_entity_labels(rx) for rx in reactions)
 
         candidate_mass: Dict[str, Optional[int]] = {}
         propagator: Optional[MassConstraintPropagator] = None
@@ -329,8 +362,8 @@ class DomainPruner:
                 unknown_token=unknown_token,
             )
 
-        if affected_only and affected_letters is not None:
-            frontier: Optional[Set[str]] = {str(letter) for letter in affected_letters}
+        if affected_only and affected_entity_labels is not None:
+            frontier: Optional[Set[str]] = {str(label) for label in affected_entity_labels}
         elif affected_only and assigned_full:
             frontier = set(assigned_full)
         else:
@@ -351,12 +384,12 @@ class DomainPruner:
 
             dom = Domain.from_mapping(working)
 
-            for letter, value in assigned_full.items():
-                dom.set_candidates(str(letter), [value])
+            for entity_label, value in assigned_full.items():
+                dom.set_candidates(str(entity_label), [value])
 
             working = dom.as_dict()
 
-            letter_index = self._build_letter_index(
+            entity_label_index = self._build_entity_label_index(
                 working,
                 formula_key,
                 unknown_token=unknown_token,
@@ -375,53 +408,53 @@ class DomainPruner:
             visited_io_groups: Set[int] = set()
 
             def _apply_update(
-                letter: str,
+                entity_label: str,
                 new_list: List[str],
                 *,
-                refresh_letter_index: bool = True,
+                refresh_entity_label_index: bool = True,
                 refresh_mass_index: bool = True,
             ) -> bool:
                 nonlocal changed
 
-                sletter = str(letter)
+                normalized_entity_label = str(entity_label)
 
-                if sletter in assigned_full:
+                if normalized_entity_label in assigned_full:
                     return False
 
-                old_list = working.get(sletter, [])
+                old_list = working.get(normalized_entity_label, [])
                 clean_new = [str(cid) for cid in new_list]
 
                 if len(clean_new) >= len(old_list):
                     return False
 
-                dom.set_candidates(sletter, clean_new)
-                working[sletter] = dom.as_dict()[sletter]
+                dom.set_candidates(normalized_entity_label, clean_new)
+                working[normalized_entity_label] = dom.as_dict()[normalized_entity_label]
 
                 if refresh_mass_index and self.mass:
-                    mass_index[sletter] = build_mass_index_for_letter(
-                        working.get(sletter, []),
+                    mass_index[normalized_entity_label] = build_mass_index_for_entity_label(
+                        working.get(normalized_entity_label, []),
                         candidate_mass,
                         unknown_token=unknown_token,
                     )
 
-                if refresh_letter_index:
-                    self._refresh_letter_index(
-                        sletter,
+                if refresh_entity_label_index:
+                    self._refresh_entity_label_index(
+                        normalized_entity_label,
                         working,
                         formula_key,
-                        letter_index,
+                        entity_label_index,
                         unknown_token=unknown_token,
                     )
 
                 changed = True
-                next_frontier.add(sletter)
+                next_frontier.add(normalized_entity_label)
 
                 return True
 
             def _trace(
                 *,
                 event: str,
-                reaction: Any,
+                reaction: Reaction,
                 before: Mapping[str, List[str]],
                 after: Mapping[str, List[str]],
                 reason: str,
@@ -451,14 +484,14 @@ class DomainPruner:
                 )
 
             def _apply_composition_poset(
-                reaction: Any,
-                letters_in_reaction: Set[str],
+                reaction: Reaction,
+                entity_labels_in_reaction: Set[str],
             ) -> bool:
                 """Apply one composition-poset pass and report contradiction."""
                 if composition_pruner is None:
                     return False
 
-                before = self._snapshot(working, letters_in_reaction)
+                before = self._snapshot(working, entity_labels_in_reaction)
                 updates, contradiction = composition_pruner.prune(
                     reaction,
                     working=working,
@@ -466,28 +499,28 @@ class DomainPruner:
                 )
                 stats["composition_poset_visits"] += 1
 
-                for letter, new_values in updates.items():
+                for entity_label, new_values in updates.items():
                     if _apply_update(
-                        str(letter),
+                        str(entity_label),
                         new_values,
-                        refresh_letter_index=True,
+                        refresh_entity_label_index=True,
                         refresh_mass_index=True,
                     ):
                         stats["composition_poset_reductions"] += 1
 
-                after = self._snapshot(working, letters_in_reaction)
+                after = self._snapshot(working, entity_labels_in_reaction)
 
                 if contradiction:
-                    for letter in letters_in_reaction:
-                        if str(letter) not in assigned_full:
+                    for entity_label in entity_labels_in_reaction:
+                        if str(entity_label) not in assigned_full:
                             _apply_update(
-                                str(letter),
+                                str(entity_label),
                                 [],
-                                refresh_letter_index=True,
+                                refresh_entity_label_index=True,
                                 refresh_mass_index=True,
                             )
 
-                    after = self._snapshot(working, letters_in_reaction)
+                    after = self._snapshot(working, entity_labels_in_reaction)
                     _trace(
                         event="composition_poset_contradiction",
                         reaction=reaction,
@@ -512,16 +545,16 @@ class DomainPruner:
             # One integrated reaction loop:
             # mass -> IOGroup isomer/oligomer propagation
             for rx_idx, rx in enumerate(reactions):
-                letters_in_rx = reaction_letters[rx_idx]
+                entity_labels_in_rx = reaction_entity_labels[rx_idx]
 
-                if frontier is not None and not (letters_in_rx & frontier):
+                if frontier is not None and not (entity_labels_in_rx & frontier):
                     continue
 
                 stats["reaction_visits"] += 1
 
                 # 1. Mass pruning
                 if self.mass and propagator is not None:
-                    before = self._snapshot(working, letters_in_rx)
+                    before = self._snapshot(working, entity_labels_in_rx)
 
                     updates, contradiction = propagator.prune(
                         rx,
@@ -532,19 +565,19 @@ class DomainPruner:
                     )
 
                     if contradiction:
-                        targets = tuple(str(letter) for letter in updates) or tuple(
-                            sorted(letters_in_rx)
+                        targets = tuple(str(entity_label) for entity_label in updates) or tuple(
+                            sorted(entity_labels_in_rx)
                         )
 
-                        for letter in targets:
+                        for entity_label in targets:
                             _apply_update(
-                                letter,
+                                entity_label,
                                 [],
-                                refresh_letter_index=True,
+                                refresh_entity_label_index=True,
                                 refresh_mass_index=True,
                             )
 
-                        after = self._snapshot(working, letters_in_rx)
+                        after = self._snapshot(working, entity_labels_in_rx)
 
                         _trace(
                             event="mass_contradiction",
@@ -558,15 +591,15 @@ class DomainPruner:
                         round_stopped = True
                         break
 
-                    for letter, new_values in updates.items():
+                    for entity_label, new_values in updates.items():
                         _apply_update(
-                            str(letter),
+                            str(entity_label),
                             new_values,
-                            refresh_letter_index=True,
+                            refresh_entity_label_index=True,
                             refresh_mass_index=True,
                         )
 
-                    after = self._snapshot(working, letters_in_rx)
+                    after = self._snapshot(working, entity_labels_in_rx)
 
                     _trace(
                         event="mass",
@@ -577,58 +610,58 @@ class DomainPruner:
                     )
 
                 # 2. Composition-subset DAG pruning (paper Update rules)
-                if self.composition_poset_before_io and _apply_composition_poset(
+                if self.composition_before_io and _apply_composition_poset(
                     rx,
-                    letters_in_rx,
+                    entity_labels_in_rx,
                 ):
                     round_stopped = True
                     break
 
                 # 3. IOGroup pruning
                 #
-                # IOGroupPruner refreshes letter_index internally.
+                # IOGroupPruner refreshes entity_label_index internally.
                 # Therefore, after applying its returned updates to working,
-                # skip letter_index refresh here to avoid duplicate work.
+                # skip entity_label_index refresh here to avoid duplicate work.
                 if self.io:
                     candidate_group_ids: Set[int] = set()
 
-                    for letter in letters_in_rx:
-                        candidate_group_ids.update(groups_by_letter.get(letter, ()))
+                    for entity_label in entity_labels_in_rx:
+                        candidate_group_ids.update(groups_by_entity_label.get(entity_label, ()))
 
                     for group_idx in sorted(candidate_group_ids):
                         if group_idx in visited_io_groups:
                             continue
 
                         group = io_groups[group_idx]
-                        letters_in_group = group_letters.get(group_idx, ())
+                        entity_labels_in_group = group_entity_labels.get(group_idx, ())
 
-                        if not letters_in_group:
+                        if not entity_labels_in_group:
                             continue
 
                         visited_io_groups.add(group_idx)
 
-                        before = self._snapshot(working, letters_in_group)
+                        before = self._snapshot(working, entity_labels_in_group)
 
                         updates = self.io_group_pruner.prune(
                             group,
                             working=working,
                             formula_counts=formula_counts,
                             formula_key=formula_key,
-                            letter_index=letter_index,
+                            entity_label_index=entity_label_index,
                             element_order=element_order,
                             unknown_token=unknown_token,
                         )
 
-                        for letter, new_values in updates.items():
+                        for entity_label, new_values in updates.items():
                             _apply_update(
-                                str(letter),
+                                str(entity_label),
                                 new_values,
-                                refresh_letter_index=False,
+                                refresh_entity_label_index=False,
                                 refresh_mass_index=True,
                             )
 
                         stats["io_group_visits"] += 1
-                        after = self._snapshot(working, letters_in_group)
+                        after = self._snapshot(working, entity_labels_in_group)
 
                         _trace(
                             event="io_group",
@@ -648,9 +681,9 @@ class DomainPruner:
                             },
                         )
 
-                if not self.composition_poset_before_io and _apply_composition_poset(
+                if not self.composition_before_io and _apply_composition_poset(
                     rx,
-                    letters_in_rx,
+                    entity_labels_in_rx,
                 ):
                     round_stopped = True
                     break
@@ -658,8 +691,8 @@ class DomainPruner:
             # Restore invariants for return / next round.
             # No index refresh is needed here because indexes are rebuilt at
             # the start of the next pruning round.
-            for letter, value in assigned_full.items():
-                dom.set_candidates(str(letter), [value])
+            for entity_label, value in assigned_full.items():
+                dom.set_candidates(str(entity_label), [value])
 
             working = dom.as_dict()
 

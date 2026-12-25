@@ -38,7 +38,20 @@ def network_paths(
     sizes: Iterable[int] = DEFAULT_SIZES,
     seeds: Iterable[int] = DEFAULT_SEEDS,
 ) -> list[Path]:
-    """Return seeded NOG input paths in stable size/seed order."""
+    """
+    Return seeded NOG input paths in stable size/seed order.
+
+    :param data_dir: Directory containing the benchmark input files.
+    :param sizes: Network molecule counts to include.
+    :param seeds: Seed identifiers to include.
+    :return: Seeded NOG input paths in stable size/seed order.
+
+    **Example**
+
+    .. code-block:: python
+
+        paths = network_paths("data", sizes=[8], seeds=[0])
+    """
     root = Path(data_dir).expanduser().resolve()
     return [
         root / f"network_{int(size)}_seed{int(seed)}.json"
@@ -64,7 +77,31 @@ def run_nog_ablation(
     retry_failed: bool = True,
     summary_grouping: str = "network_size",
 ) -> pd.DataFrame:
-    """Run selected ablation configurations across seeded NOG networks."""
+    """
+    Run selected ablation configurations across seeded NOG networks.
+
+    :param data_dir: Directory containing the benchmark input files.
+    :param output_csv: Destination CSV path.
+    :param sizes: Network molecule counts to include.
+    :param seeds: Seed identifiers to include.
+    :param config_names: Names of the configurations to include.
+    :param repeats: Number of benchmark repetitions per configuration.
+    :param timeout_sec: Wall-clock limit in seconds, or ``None`` to disable the limit.
+    :param benchmark_mode: Benchmark mode controlling timing and trace collection.
+    :param cache_policy: Policy for retaining or clearing caches between benchmark runs.
+    :param job_order: Policy for ordering benchmark jobs.
+    :param random_seed: Seed for reproducible random choices.
+    :param resume: Whether to resume from saved benchmark results.
+    :param retry_failed: Whether to retry previously failed runs when resuming.
+    :param summary_grouping: Group summaries by ``"network"`` or ``"network_size"``.
+    :return: Table of results for the seeded NOG benchmark.
+
+    **Example**
+
+    .. code-block:: python
+
+        table = run_nog_ablation(sizes=[8], seeds=[0], output_csv="ablation.csv")
+    """
     paths = network_paths(data_dir, sizes=sizes, seeds=seeds)
     missing = [path for path in paths if not path.is_file()]
     if missing:
@@ -99,6 +136,18 @@ def run_nog_ablation(
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """
+    Build the command-line argument parser for this benchmark.
+
+    :return: Configured argument parser.
+
+    **Example**
+
+    .. code-block:: python
+
+        parser = build_parser()
+        parser.print_help()
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT_CSV)
@@ -154,6 +203,19 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    """
+    Run this benchmark command.
+
+    :param argv: Command-line arguments without the program name. Use ``None`` for the
+        process arguments.
+    :return: Process exit status.
+
+    **Example**
+
+    .. code-block:: console
+
+        $ python -m syndoku.benchmarks.nog.run_ablation --help
+    """
     parser = build_parser()
     options = parser.parse_args(argv)
     logging.basicConfig(

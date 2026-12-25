@@ -26,17 +26,14 @@ class KEGGEquation:
     :param reactants:
         Left-hand side of the equation as ``(compound_id, stoichiometry)``
         pairs.
-    :type reactants: list[tuple[str, int]]
     :param products:
         Right-hand side of the equation as ``(compound_id, stoichiometry)``
         pairs.
-    :type products: list[tuple[str, int]]
     :param reversible:
         Whether the original equation used the reversible arrow ``<=>``.
-    :type reversible: bool
 
-    Example
-    -------
+    **Example**
+
     .. code-block:: python
 
         equation = KEGGEquation(
@@ -52,7 +49,7 @@ class KEGGEquation:
 
 
 def parse_kegg_field_blocks(text: str, field: str) -> list[str]:
-    """
+    r"""
     Extract payloads from a KEGG flatfile field, including continuation lines.
 
     Continuation lines are recognized as lines beginning with spaces or tabs and
@@ -60,18 +57,15 @@ def parse_kegg_field_blocks(text: str, field: str) -> list[str]:
 
     :param text:
         Raw KEGG flatfile text.
-    :type text: str
     :param field:
         Flatfile field name such as ``"MODULE"``, ``"REACTION"``,
         ``"EQUATION"``, or ``"NAME"``.
-    :type field: str
 
     :returns:
         One payload string per matching field occurrence.
-    :rtype: list[str]
 
-    Example
-    -------
+    **Example**
+
     .. code-block:: python
 
         text = (
@@ -117,12 +111,10 @@ def normalize_module_id(module_id: str) -> Optional[str]:
 
     :param module_id:
         Raw module token or containing text.
-    :type module_id: str
 
     :returns:
         Canonical KEGG module identifier, or ``None`` when no module identifier
         is present.
-    :rtype: Optional[str]
 
     Example
     -------
@@ -143,11 +135,9 @@ def parse_side(side: str) -> list[CompoundStoich]:
 
     :param side:
         One side of a KEGG equation.
-    :type side: str
 
     :returns:
         Parsed ``(compound_id, coefficient)`` pairs.
-    :rtype: list[tuple[str, int]]
 
     :raises ValueError:
         Raised when any term does not match KEGG compound-stoichiometry syntax.
@@ -185,11 +175,9 @@ def parse_equation(equation: str) -> KEGGEquation:
 
     :param equation:
         KEGG equation string.
-    :type equation: str
 
     :returns:
         Parsed equation object.
-    :rtype: KEGGEquation
 
     :raises ValueError:
         Raised when the equation does not contain a supported KEGG arrow.
@@ -229,12 +217,10 @@ def get_compound_ids_from_equations(
 
     :param equations_by_rid:
         Mapping from reaction identifier to KEGG equation string.
-    :type equations_by_rid: Mapping[str, Optional[str]]
 
     :returns:
         A tuple containing the sorted unique compound identifiers and the parsed
         equations keyed by reaction identifier.
-    :rtype: tuple[list[str], dict[str, KEGGEquation]]
 
     Example
     -------
@@ -266,11 +252,9 @@ def get_compound_ids_from_text(text: str) -> list[str]:
 
     :param text:
         Source text that may contain KEGG compound identifiers.
-    :type text: str
 
     :returns:
         Sorted unique KEGG compound identifiers.
-    :rtype: list[str]
 
     Example
     -------
@@ -287,11 +271,9 @@ def molblock_to_smiles(molblock: Optional[str]) -> Optional[str]:
 
     :param molblock:
         MOL block text, typically retrieved from a KEGG compound record.
-    :type molblock: Optional[str]
 
     :returns:
         Canonical RDKit SMILES when parsing succeeds, otherwise ``None``.
-    :rtype: Optional[str]
 
     Example
     -------
@@ -317,6 +299,15 @@ def add_explicit_h_to_smiles(smiles: str) -> str:
     Atom-map numbers already present on heavy atoms are preserved. New hydrogen
     atoms are unmapped, which is the usual representation for explicit-H RSMI
     generated from unmapped or partially mapped input.
+
+    :param smiles: SMILES representation of the molecule.
+    :return: Canonical SMILES with explicit hydrogens.
+
+    **Example**
+
+    .. code-block:: python
+
+        add_explicit_h_to_smiles("O")
     """
     molecule = Chem.MolFromSmiles(smiles)
     if molecule is None:
@@ -338,6 +329,15 @@ def add_explicit_h_to_rsmi(rsmi: str) -> str:
     Empty sides are preserved. Molecules on each side are kept in their current
     order because this function is usually called immediately before atom
     mapping, where unnecessary side reordering can make debugging harder.
+
+    :param rsmi: Reaction SMILES to transform.
+    :return: Reaction SMILES with explicit hydrogens on both sides.
+
+    **Example**
+
+    .. code-block:: python
+
+        add_explicit_h_to_rsmi("CCO>>COC")
     """
     if ">>" not in rsmi:
         raise ValueError("Reaction SMILES must contain '>>'")
@@ -360,11 +360,9 @@ def expand_stoichiometry(items: Sequence[CompoundStoich]) -> list[str]:
 
     :param items:
         Compound/coefficient pairs.
-    :type items: Sequence[tuple[str, int]]
 
     :returns:
         Expanded compound identifier list.
-    :rtype: list[str]
 
     Example
     -------
@@ -392,20 +390,16 @@ def reaction_smiles_from_equation(
 
     :param parsed_equation:
         Parsed KEGG equation object.
-    :type parsed_equation: KEGGEquation
     :param compounds_by_cid:
         Compound table keyed by KEGG compound identifier. Each record should
         provide a ``"smiles"`` entry.
-    :type compounds_by_cid: Mapping[str, Mapping[str, Any]]
     :param explicit_h:
         If ``True``, convert every molecule in the generated reaction SMILES to
         explicit-H SMILES before returning.
-    :type explicit_h: bool
 
     :returns:
         Tuple ``(reaction_smiles, missing)`` where ``missing`` contains lists of
         unresolved reactant and product KEGG compound identifiers.
-    :rtype: tuple[str, dict[str, list[str]]]
 
     Example
     -------

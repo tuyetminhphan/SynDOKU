@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 
-from .base import Assignment, Candidate, Domains, Letter, Orbit, _default_value_key
+from .base import Assignment, Candidate, Domains, EntityLabel, Orbit, _default_value_key
 from .orbits import OrbitBucketModel
 from .nogood import SBDSNoGoodStore
 from .dominance import SBDDDominance
@@ -28,7 +28,7 @@ class SymmetryBreaking:
 
     Additionally, it can enforce an optional *lex-leader / orbit-order* rule:
 
-    For an orbit ``(L1 < L2 < ...)`` in canonical letter order, enforce::
+    For an orbit ``(L1 < L2 < ...)`` in canonical entity label order, enforce::
 
         value_key(val(L1)) < value_key(val(L2)) < ...
 
@@ -36,20 +36,13 @@ class SymmetryBreaking:
     :attr:`last_traces`.
 
     :param bucket: Orbit bucketing utilities.
-    :type bucket: OrbitBucketModel
     :param sbds: SBDS no-good store for learning/pruning symmetric failures.
-    :type sbds: SBDSNoGoodStore
     :param sbdd: SBDD dominance detector based on canonical visited states.
-    :type sbdd: SBDDDominance
     :param enforce_orbit_order: Whether to enable the orbit-order rule.
-    :type enforce_orbit_order: bool
     :param require_equal_init_domains: If ``True``, only enforce orbit-order on
-        orbits whose letters had identical initial domains.
-    :type require_equal_init_domains: bool
+        orbits whose entity labels had identical initial domains.
     :param _active_orbits: Orbits for which orbit-order is active.
-    :type _active_orbits: Tuple[Orbit, ...]
     :param last_traces: Most recent collected pruning traces.
-    :type last_traces: List[PruningTrace]
     """
 
     bucket: OrbitBucketModel
@@ -60,15 +53,15 @@ class SymmetryBreaking:
     require_equal_init_domains: bool = True
 
     _active_orbits: Tuple[Orbit, ...] = field(default_factory=tuple)
-    _active_by_letter: Dict[Letter, Tuple[Orbit, ...]] = field(default_factory=dict)
-    _symmetry_letters: Set[Letter] = field(default_factory=set)
+    _active_by_entity_label: Dict[EntityLabel, Tuple[Orbit, ...]] = field(default_factory=dict)
+    _symmetry_entity_labels: Set[EntityLabel] = field(default_factory=set)
     last_traces: List[PruningTrace] = field(default_factory=list)
-    last_changed_letters: Set[Letter] = field(default_factory=set)
+    last_changed_entity_labels: Set[EntityLabel] = field(default_factory=set)
 
     @classmethod
     def from_orbits(
         cls,
-        orbits: Iterable[Iterable[Letter]],
+        orbits: Iterable[Iterable[EntityLabel]],
         *,
         domains_at_init: Optional[Domains] = None,
         value_key: Callable[[Candidate], Tuple] = _default_value_key,
@@ -81,27 +74,28 @@ class SymmetryBreaking:
         """
         Construct a :class:`~SymmetryBreaking` instance from raw orbit iterables.
 
-        :param orbits: Iterable of orbits, each orbit an iterable of letters.
-        :type orbits: Iterable[Iterable[Letter]]
+        :param orbits: Iterable of orbits, each orbit an iterable of entity labels.
         :param domains_at_init: Domains snapshot used to validate orbit-order
             safety.
-        :type domains_at_init: Optional[Domains]
         :param value_key: Key function used for deterministic ordering of
             candidate values.
-        :type value_key: Callable[[Candidate], Tuple]
         :param enforce_orbit_order: Enable lex-leader orbit-order constraints.
-        :type enforce_orbit_order: bool
         :param sbds_enabled: Enable SBDS learned no-goods.
-        :type sbds_enabled: bool
         :param sbdd_enabled: Enable SBDD dominance pruning.
-        :type sbdd_enabled: bool
         :param sbds_max_permutations: Cap on permutations considered by SBDS.
-        :type sbds_max_permutations: int
         :param require_equal_init_domains: If ``True``, only enforce orbit-order
             for orbits whose initial domains match.
-        :type require_equal_init_domains: bool
         :return: Configured symmetry-breaking instance.
-        :rtype: SymmetryBreaking
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.symmetry.symmetry_breaking import SymmetryBreaking
+            >>> domains = {"A": ["H2", "H4"], "B": ["H2", "H4"]}
+            >>> symmetry = SymmetryBreaking.from_orbits([("A", "B")], domains_at_init=domains)
+            >>> symmetry.affects("A")
+            True
         """
         orb_objs = tuple(Orbit.from_any(o) for o in orbits)
 
@@ -139,41 +133,49 @@ class SymmetryBreaking:
         inst.sbds.enabled = bool(sbds_enabled and dynamic_orbits)
         inst.sbdd.orbits = dynamic_orbits
         inst.sbdd.enabled = bool(sbdd_enabled and dynamic_orbits)
-        inst._active_by_letter = {
-            letter: tuple(
-                orbit for orbit in inst._active_orbits if letter in orbit.letters
+        inst._active_by_entity_label = {
+            entity_label: tuple(
+                orbit for orbit in inst._active_orbits if entity_label in orbit.entity_labels
             )
-            for letter in {
-                item for orbit in inst._active_orbits for item in orbit.letters
+            for entity_label in {
+                item for orbit in inst._active_orbits for item in orbit.entity_labels
             }
         }
-        inst._symmetry_letters = {
-            letter
+        inst._symmetry_entity_labels = {
+            entity_label
             for orbit in (*inst._active_orbits, *dynamic_orbits)
-            for letter in orbit.letters
+            for entity_label in orbit.entity_labels
         }
         return inst
 
-    def affects(self, letter: Optional[Letter]) -> bool:
-        """Return whether assigning ``letter`` can activate symmetry work."""
-        return letter is None or letter in self._symmetry_letters
+    def affects(self, entity_label: Optional[EntityLabel]) -> bool:
+        """
+        Return whether assigning ``entity_label`` can activate symmetry work.
+
+        :param entity_label: Abstract entity label.
+        :return: Whether assigning ``entity_label`` can activate symmetry work.
+
+        **Example**
+
+        .. code-block:: python
+
+            symmetry.affects("A")
+        """
+        return entity_label is None or entity_label in self._symmetry_entity_labels
 
     @staticmethod
     def _snapshot(
         domains: Domains,
-        letters: Iterable[Letter],
+        entity_labels: Iterable[EntityLabel],
     ) -> Dict[str, List[Candidate]]:
         """
-        Build a domain snapshot for selected letters.
+        Build a domain snapshot for selected entity labels.
 
         :param domains: Current domains.
-        :type domains: Domains
-        :param letters: Letters to include.
-        :type letters: Iterable[Letter]
+        :param entity_labels: Entity labels to include.
         :return: Snapshot mapping.
-        :rtype: Dict[str, List[Candidate]]
         """
-        return {str(letter): list(domains.get(letter, [])) for letter in letters}
+        return {str(label): list(domains.get(label, [])) for label in entity_labels}
 
     @staticmethod
     def _assignment_to_str_dict(assigned: Assignment) -> Dict[str, str]:
@@ -181,9 +183,7 @@ class SymmetryBreaking:
         Convert an assignment to ``dict[str, str]`` for trace output.
 
         :param assigned: Assignment mapping.
-        :type assigned: Assignment
         :return: Stringified assignment.
-        :rtype: Dict[str, str]
         """
         return {str(k): str(v) for k, v in assigned.items()}
 
@@ -193,25 +193,21 @@ class SymmetryBreaking:
         Convert an orbit to a trace-friendly tuple.
 
         :param orbit: Orbit object.
-        :type orbit: Orbit
-        :return: Tuple of orbit letters.
-        :rtype: Tuple[str, ...]
+        :return: Tuple of orbit entity labels.
         """
-        return tuple(str(letter) for letter in orbit.letters)
+        return tuple(str(entity_label) for entity_label in orbit.entity_labels)
 
     def _safe_bucket_key(self, assigned: Assignment) -> object:
         """
         Compute a serializable bucket key for trace metadata.
 
         :param assigned: Assignment mapping.
-        :type assigned: Assignment
         :return: Bucket key or ``None`` if unavailable.
-        :rtype: object
         """
         try:
             return [
-                [list(orbit_letters), list(values)]
-                for orbit_letters, values in self.bucket.bucket_key(assigned)
+                [list(orbit_entity_labels), list(values)]
+                for orbit_entity_labels, values in self.bucket.bucket_key(assigned)
             ]
         except Exception:
             return None
@@ -221,14 +217,12 @@ class SymmetryBreaking:
         Compute a serializable SBDD canonical key for trace metadata.
 
         :param assigned: Assignment mapping.
-        :type assigned: Assignment
         :return: Canonical key or ``None`` if unavailable.
-        :rtype: object
         """
         try:
             return [
-                [str(letter), str(value)]
-                for letter, value in self.sbdd.canonical_key(assigned)
+                [str(entity_label), str(value)]
+                for entity_label, value in self.sbdd.canonical_key(assigned)
             ]
         except Exception:
             return None
@@ -241,9 +235,7 @@ class SymmetryBreaking:
         Select which orbits should participate in orbit-order constraints.
 
         :param domains_at_init: Optional initial domains snapshot.
-        :type domains_at_init: Optional[Domains]
         :return: Active orbits for orbit-order pruning.
-        :rtype: Tuple[Orbit, ...]
         """
         if not self.enforce_orbit_order:
             return tuple()
@@ -259,8 +251,8 @@ class SymmetryBreaking:
             sig0 = None
             ok = True
 
-            for letter in orb.letters:
-                sig = frozenset(domains_at_init.get(letter, []))
+            for entity_label in orb.entity_labels:
+                sig = frozenset(domains_at_init.get(entity_label, []))
                 if sig0 is None:
                     sig0 = sig
                 elif sig != sig0:
@@ -275,16 +267,14 @@ class SymmetryBreaking:
     def _orbit_order_violation(
         self,
         assigned: Assignment,
-        focus_letter: Optional[Letter] = None,
-    ) -> Optional[Tuple[Orbit, Letter, Letter]]:
+        focus_entity_label: Optional[EntityLabel] = None,
+    ) -> Optional[Tuple[Orbit, EntityLabel, EntityLabel]]:
         """
         Return the first orbit-order violation, if any.
 
         :param assigned: Partial or complete assignment mapping.
-        :type assigned: Assignment
-        :return: ``(orbit, left_letter, right_letter)`` if violated; otherwise
+        :return: ``(orbit, left_entity_label, right_entity_label)`` if violated; otherwise
             ``None``.
-        :rtype: Optional[Tuple[Orbit, Letter, Letter]]
         """
         if not self.enforce_orbit_order or not self._active_orbits:
             return None
@@ -292,14 +282,14 @@ class SymmetryBreaking:
         value_key = self.bucket.value_key
 
         orbits = (
-            self._active_by_letter.get(focus_letter, ())
-            if focus_letter is not None
+            self._active_by_entity_label.get(focus_entity_label, ())
+            if focus_entity_label is not None
             else self._active_orbits
         )
         for orb in orbits:
-            for i in range(len(orb.letters) - 1):
-                left = orb.letters[i]
-                right = orb.letters[i + 1]
+            for i in range(len(orb.entity_labels) - 1):
+                left = orb.entity_labels[i]
+                right = orb.entity_labels[i + 1]
 
                 if left in assigned and right in assigned:
                     if not (value_key(assigned[left]) < value_key(assigned[right])):
@@ -312,9 +302,7 @@ class SymmetryBreaking:
         Check local consistency of orbit-order constraints.
 
         :param assigned: Partial or complete assignment mapping.
-        :type assigned: Assignment
         :return: ``True`` if all checked neighbor constraints are satisfied.
-        :rtype: bool
         """
         return self._orbit_order_violation(assigned) is None
 
@@ -325,17 +313,17 @@ class SymmetryBreaking:
         *,
         traces: bool = False,
         depth: Optional[int] = None,
-        focus_letter: Optional[Letter] = None,
+        focus_entity_label: Optional[EntityLabel] = None,
         trace_preview_limit: int = 10,
-    ) -> Set[Letter]:
+    ) -> Set[EntityLabel]:
         """
         Forward-prune domains using orbit-order implied bounds.
 
-        Given strict orbit-order constraints, each unassigned letter ``L`` in an
+        Given strict orbit-order constraints, each unassigned entity label ``L`` in an
         orbit can often be restricted by:
 
-        - a lower bound from the closest assigned letter to its left
-        - an upper bound from the closest assigned letter to its right
+        - a lower bound from the closest assigned entity label to its left
+        - an upper bound from the closest assigned entity label to its right
 
         A candidate ``v`` remains feasible for ``L`` only if::
 
@@ -349,20 +337,19 @@ class SymmetryBreaking:
            This method mutates ``domains`` in-place.
 
         :param domains: Current mutable domains mapping.
-        :type domains: Domains
         :param assigned: Current partial assignment mapping.
-        :type assigned: Assignment
         :param traces: Whether to collect pruning trace events.
-        :type traces: bool
         :param depth: Optional search depth for trace events.
-        :type depth: Optional[int]
-        :param focus_letter: Optional currently focused letter.
-        :type focus_letter: Optional[Letter]
+        :param focus_entity_label: Optional currently focused entity label.
         :param trace_preview_limit: Maximum number of removed candidates shown
-            per letter.
-        :type trace_preview_limit: int
-        :return: ``None``.
-        :rtype: None
+            per entity label.
+        :return: Entities whose candidate domains were reduced.
+
+        **Example**
+
+        .. code-block:: python
+
+            symmetry.forward_prune_orbit_order(domains, {"A": "H2"})
         """
         if not self.enforce_orbit_order or not self._active_orbits:
             return set()
@@ -370,45 +357,45 @@ class SymmetryBreaking:
         value_key = self.bucket.value_key
         trace_enabled = bool(traces)
 
-        changed_set: Set[Letter] = set()
+        changed_set: Set[EntityLabel] = set()
         orbits = (
-            self._active_by_letter.get(focus_letter, ())
-            if focus_letter is not None
+            self._active_by_entity_label.get(focus_entity_label, ())
+            if focus_entity_label is not None
             else self._active_orbits
         )
 
         for orb in orbits:
-            before = self._snapshot(domains, orb.letters) if trace_enabled else {}
+            before = self._snapshot(domains, orb.entity_labels) if trace_enabled else {}
 
             # left-to-right lower bounds
             last_lower = None
-            lower: Dict[Letter, Optional[Tuple]] = {}
+            lower: Dict[EntityLabel, Optional[Tuple]] = {}
 
-            for letter in orb.letters:
-                lower[letter] = last_lower
-                if letter in assigned:
-                    last_lower = value_key(assigned[letter])
+            for entity_label in orb.entity_labels:
+                lower[entity_label] = last_lower
+                if entity_label in assigned:
+                    last_lower = value_key(assigned[entity_label])
 
             # right-to-left upper bounds
             last_upper = None
-            upper: Dict[Letter, Optional[Tuple]] = {}
+            upper: Dict[EntityLabel, Optional[Tuple]] = {}
 
-            for letter in reversed(orb.letters):
-                upper[letter] = last_upper
-                if letter in assigned:
-                    last_upper = value_key(assigned[letter])
+            for entity_label in reversed(orb.entity_labels):
+                upper[entity_label] = last_upper
+                if entity_label in assigned:
+                    last_upper = value_key(assigned[entity_label])
 
             changed = False
-            changed_letters: List[str] = []
+            changed_entity_labels: List[str] = []
 
-            for letter in orb.letters:
-                if letter in assigned:
+            for entity_label in orb.entity_labels:
+                if entity_label in assigned:
                     continue
 
-                lo = lower[letter]
-                hi = upper[letter]
+                lo = lower[entity_label]
+                hi = upper[entity_label]
 
-                old_values = domains.get(letter, [])
+                old_values = domains.get(entity_label, [])
                 kept: List[Candidate] = []
 
                 for value in old_values:
@@ -425,13 +412,13 @@ class SymmetryBreaking:
                         kept.append(value)
 
                 if len(kept) < len(old_values):
-                    domains[letter] = kept
+                    domains[entity_label] = kept
                     changed = True
-                    changed_letters.append(str(letter))
-                    changed_set.add(letter)
+                    changed_entity_labels.append(str(entity_label))
+                    changed_set.add(entity_label)
 
             if changed and trace_enabled:
-                after = self._snapshot(domains, orb.letters)
+                after = self._snapshot(domains, orb.entity_labels)
                 self.last_traces.append(
                     PruningTrace.symmetry(
                         event="orbit_order_forward_prune",
@@ -440,14 +427,15 @@ class SymmetryBreaking:
                         before=before,
                         after=after,
                         depth=depth,
-                        focus_letter=(
-                            str(focus_letter) if focus_letter is not None else None
+                        focus_entity_label=(
+                            str(focus_entity_label) if focus_entity_label is not None else None
                         ),
                         orbit=self._orbit_to_tuple(orb),
                         result=True,
                         reason="orbit-order bounds removed infeasible candidates",
                         meta={
-                            "changed_letters": changed_letters,
+                            "changed_entity_labels": changed_entity_labels,
+                            "changed_letters": changed_entity_labels,
                         },
                         preview_limit=trace_preview_limit,
                     )
@@ -460,7 +448,7 @@ class SymmetryBreaking:
         domains: Domains,
         assigned: Assignment,
         *,
-        focus_letter: Optional[Letter] = None,
+        focus_entity_label: Optional[EntityLabel] = None,
         traces: bool = False,
         depth: Optional[int] = None,
         trace_preview_limit: int = 10,
@@ -482,32 +470,31 @@ class SymmetryBreaking:
            :meth:`~SymmetryBreaking.forward_prune_orbit_order`.
 
         :param domains: Current mutable domains mapping.
-        :type domains: Domains
         :param assigned: Current partial assignment mapping.
-        :type assigned: Assignment
-        :param focus_letter: Optional focus letter.
-        :type focus_letter: Optional[Letter]
+        :param focus_entity_label: Optional focus entity label.
         :param traces: Whether to collect pruning trace events.
-        :type traces: bool
         :param depth: Optional search depth for trace events.
-        :type depth: Optional[int]
         :param trace_preview_limit: Maximum number of removed candidates shown
-            per letter.
-        :type trace_preview_limit: int
+            per entity label.
         :return: ``True`` if the branch remains feasible; ``False`` to prune.
-        :rtype: bool
+
+        **Example**
+
+        .. code-block:: python
+
+            symmetry.pre_branch(domains, {"A": "H2"})
         """
         trace_enabled = bool(traces)
-        self.last_changed_letters.clear()
+        self.last_changed_entity_labels.clear()
 
         if trace_enabled:
             self.last_traces = []
 
-        if not self.affects(focus_letter):
+        if not self.affects(focus_entity_label):
             return True
 
         # SBDS learned no-goods
-        if self.sbds.violated(assigned, focus_letter=focus_letter):
+        if self.sbds.violated(assigned, focus_entity_label=focus_entity_label):
             if trace_enabled:
                 self.last_traces.append(
                     PruningTrace(
@@ -518,8 +505,8 @@ class SymmetryBreaking:
                         result=False,
                         reason="SBDS learned no-good violated",
                         rule="SBDS",
-                        focus_letter=(
-                            str(focus_letter) if focus_letter is not None else None
+                        focus_entity_label=(
+                            str(focus_entity_label) if focus_entity_label is not None else None
                         ),
                         meta={
                             "nogood_count": len(self.sbds.nogoods),
@@ -532,7 +519,7 @@ class SymmetryBreaking:
         # Orbit-order fast reject
         violation = self._orbit_order_violation(
             assigned,
-            focus_letter=focus_letter,
+            focus_entity_label=focus_entity_label,
         )
         if violation is not None:
             orb, left, right = violation
@@ -542,7 +529,7 @@ class SymmetryBreaking:
                     PruningTrace(
                         kind="symmetry",
                         event="orbit_order_reject",
-                        letters=(str(left), str(right)),
+                        entity_labels=(str(left), str(right)),
                         depth=depth,
                         assignment=self._assignment_to_str_dict(assigned),
                         result=False,
@@ -551,21 +538,21 @@ class SymmetryBreaking:
                             f"value_key({left}) < value_key({right})"
                         ),
                         rule="LEX_LEADER",
-                        focus_letter=(
-                            str(focus_letter) if focus_letter is not None else None
+                        focus_entity_label=(
+                            str(focus_entity_label) if focus_entity_label is not None else None
                         ),
                         orbit=self._orbit_to_tuple(orb),
                     )
                 )
             return False
 
-        self.last_changed_letters.update(
+        self.last_changed_entity_labels.update(
             self.forward_prune_orbit_order(
                 domains,
                 assigned,
                 traces=trace_enabled,
                 depth=depth,
-                focus_letter=focus_letter,
+                focus_entity_label=focus_entity_label,
                 trace_preview_limit=trace_preview_limit,
             )
         )
@@ -582,8 +569,8 @@ class SymmetryBreaking:
                         result=False,
                         reason="SBDD canonical state was already explored",
                         rule="SBDD",
-                        focus_letter=(
-                            str(focus_letter) if focus_letter is not None else None
+                        focus_entity_label=(
+                            str(focus_entity_label) if focus_entity_label is not None else None
                         ),
                         meta={
                             "visited_count": len(self.sbdd.visited),
@@ -599,7 +586,7 @@ class SymmetryBreaking:
         self,
         assigned: Assignment,
         *,
-        focus_letter: Optional[Letter] = None,
+        focus_entity_label: Optional[EntityLabel] = None,
         traces: bool = False,
         depth: Optional[int] = None,
     ) -> None:
@@ -610,26 +597,27 @@ class SymmetryBreaking:
         :attr:`last_traces`.
 
         :param assigned: Partial assignment at failure time.
-        :type assigned: Assignment
-        :param focus_letter: If provided, SBDS only learns from orbits
-            containing this letter.
-        :type focus_letter: Optional[Letter]
+        :param focus_entity_label: If provided, SBDS only learns from orbits
+            containing this entity label.
         :param traces: Whether to collect pruning trace events.
-        :type traces: bool
         :param depth: Optional search depth for trace events.
-        :type depth: Optional[int]
         :return: ``None``.
-        :rtype: None
+
+        **Example**
+
+        .. code-block:: python
+
+            symmetry.post_failure({"A": "H2"})
         """
         if not self.sbds.enabled:
             return
-        if focus_letter is not None and not any(
-            focus_letter in orbit.letters for orbit in self.sbds.orbits
+        if focus_entity_label is not None and not any(
+            focus_entity_label in orbit.entity_labels for orbit in self.sbds.orbits
         ):
             return
 
         before_count = len(self.sbds.nogoods)
-        self.sbds.on_failure(assigned, focus_letter=focus_letter)
+        self.sbds.on_failure(assigned, focus_entity_label=focus_entity_label)
         after_count = len(self.sbds.nogoods)
 
         if traces:
@@ -643,8 +631,8 @@ class SymmetryBreaking:
                     result=True,
                     reason=f"SBDS learned {learned} symmetric no-good(s)",
                     rule="SBDS",
-                    focus_letter=(
-                        str(focus_letter) if focus_letter is not None else None
+                    focus_entity_label=(
+                        str(focus_entity_label) if focus_entity_label is not None else None
                     ),
                     meta={
                         "nogoods_before": before_count,
@@ -661,7 +649,7 @@ class SymmetryBreaking:
         *,
         traces: bool = False,
         depth: Optional[int] = None,
-        focus_letter: Optional[Letter] = None,
+        focus_entity_label: Optional[EntityLabel] = None,
     ) -> None:
         """
         Mark the subtree rooted at ``assigned`` as fully explored.
@@ -671,20 +659,21 @@ class SymmetryBreaking:
 
         :param assigned: Partial assignment whose subtree has been fully
             explored.
-        :type assigned: Assignment
         :param traces: Whether to collect pruning trace events.
-        :type traces: bool
         :param depth: Optional search depth for trace events.
-        :type depth: Optional[int]
-        :param focus_letter: Optional currently focused letter.
-        :type focus_letter: Optional[Letter]
+        :param focus_entity_label: Optional currently focused entity label.
         :return: ``None``.
-        :rtype: None
+
+        **Example**
+
+        .. code-block:: python
+
+            symmetry.mark_done({"A": "H2"})
         """
         if not self.sbdd.enabled:
             return
-        if focus_letter is not None and not any(
-            focus_letter in orbit.letters for orbit in self.sbdd.orbits
+        if focus_entity_label is not None and not any(
+            focus_entity_label in orbit.entity_labels for orbit in self.sbdd.orbits
         ):
             return
 
@@ -705,8 +694,8 @@ class SymmetryBreaking:
                     result=True,
                     reason="SBDD marked canonical state as fully explored",
                     rule="SBDD",
-                    focus_letter=(
-                        str(focus_letter) if focus_letter is not None else None
+                    focus_entity_label=(
+                        str(focus_entity_label) if focus_entity_label is not None else None
                     ),
                     meta={
                         "visited_before": before_count,

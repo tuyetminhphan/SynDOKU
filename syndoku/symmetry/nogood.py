@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from itertools import permutations
 from typing import Dict, FrozenSet, List, Mapping, Optional, Set, Tuple
 
-from .base import Assignment, Candidate, Letter, Orbit
+from .base import Assignment, Candidate, EntityLabel, Orbit
 
 
 @dataclass(frozen=True)
@@ -14,7 +14,7 @@ class NoGood:
     """
     Immutable "no-good" constraint for forbidding a partial assignment pattern.
 
-    A no-good is represented as a set of (letter, candidate) pairs. It is
+    A no-good is represented as a set of (entity label, candidate) pairs. It is
     considered *violated* by an assignment if **all** stored pairs match the
     current assignment.
 
@@ -25,27 +25,33 @@ class NoGood:
         {("A", "C=C"), ("B", "O")}
 
     is violated by any assignment where ``A == "C=C"`` and ``B == "O"``,
-    regardless of what other letters are assigned.
+    regardless of what other entity labels are assigned.
 
-    :param items: Frozen set of (letter, candidate) pairs defining the forbidden
+    :param items: Frozen set of (entity label, candidate) pairs defining the forbidden
                   pattern.
-    :type items: FrozenSet[Tuple[Letter, Candidate]]
     """
 
-    items: FrozenSet[Tuple[Letter, Candidate]]
+    items: FrozenSet[Tuple[EntityLabel, Candidate]]
 
     @staticmethod
-    def from_mapping(m: Mapping[Letter, Candidate]) -> "NoGood":
+    def from_mapping(m: Mapping[EntityLabel, Candidate]) -> "NoGood":
         """
         Construct a :class:`~NoGood` from a mapping.
 
         Keys are normalized to ``str`` to avoid surprises if callers pass
-        non-string letter-like objects.
+        labels supplied as values other than strings.
 
-        :param m: Mapping from letters to candidate values.
-        :type m: Mapping[Letter, Candidate]
-        :return: A no-good constraint encoding the same letter-value pairs.
-        :rtype: NoGood
+        :param m: Mapping from entity labels to candidate values.
+        :return: A no-good constraint encoding the same entity labels and candidate IDs.
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.symmetry.nogood import NoGood
+            >>> nogood = NoGood.from_mapping({"A": "H2", "B": "H4"})
+            >>> sorted(nogood.items)
+            [('A', 'H2'), ('B', 'H4')]
         """
         return NoGood(frozenset((str(k), v) for k, v in m.items()))
 
@@ -57,10 +63,17 @@ class NoGood:
         the assignment contains ``L`` and ``assigned[L] == v``.
 
         :param assigned: Partial or complete assignment mapping.
-        :type assigned: Assignment
         :return: ``True`` if the forbidden pattern is fully matched; otherwise
                  ``False``.
-        :rtype: bool
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.symmetry.nogood import NoGood
+            >>> nogood = NoGood.from_mapping({"A": "H2"})
+            >>> nogood.violated_by({"A": "H2", "B": "H4"})
+            True
         """
         return all(assigned.get(L) == v for (L, v) in self.items)
 
@@ -73,23 +86,19 @@ class SBDSNoGoodStore:
     This store accumulates :class:`~NoGood` constraints learned from failing
     branches. When a partial assignment leads to dead-end, SBDS adds constraints
     that forbid symmetric variants of that partial assignment in future search,
-    reducing redundant exploration under letter symmetry orbits.
+    reducing redundant exploration under entity label symmetry orbits.
 
     Practical notes
     ---------------
-    - For a 2-letter orbit ``{A, B}``, the swapped no-good is added immediately.
+    - For a 2-entity label orbit ``{A, B}``, the swapped no-good is added immediately.
     - For larger orbits, value permutations can grow factorially, so learning is
       capped by :attr:`max_permutations`.
 
-    :param orbits: Symmetry orbits over letters.
-    :type orbits: Tuple[Orbit, ...]
+    :param orbits: Symmetry orbits over entity labels.
     :param enabled: Whether SBDS learning and checking is active.
-    :type enabled: bool
     :param max_permutations: Maximum number of value permutations to consider for
                              large orbits.
-    :type max_permutations: int
     :param nogoods: Learned no-good constraints.
-    :type nogoods: List[NoGood]
     """
 
     orbits: Tuple[Orbit, ...]
@@ -97,33 +106,33 @@ class SBDSNoGoodStore:
     max_permutations: int = 24  # e.g. 4! = 24
     nogoods: List[NoGood] = field(default_factory=list)
     _nogood_index: Set[NoGood] = field(default_factory=set, init=False, repr=False)
-    _by_letter: Dict[Letter, List[NoGood]] = field(
+    _by_entity_label: Dict[EntityLabel, List[NoGood]] = field(
         default_factory=dict,
         init=False,
         repr=False,
     )
 
     def __post_init__(self) -> None:
-        """Build de-duplication and focus-letter indexes for initial no-goods."""
+        """Build de-duplication and focus-entity label indexes for initial no-goods."""
         initial = list(self.nogoods)
         self.nogoods = []
         for nogood in initial:
             self._add_nogood(nogood)
 
     def _add_nogood(self, nogood: NoGood) -> None:
-        """Add one no-good once and index it by every participating letter."""
+        """Add one no-good once and index it by every participating entity label."""
         if nogood in self._nogood_index:
             return
         self._nogood_index.add(nogood)
         self.nogoods.append(nogood)
-        for letter, _ in nogood.items:
-            self._by_letter.setdefault(letter, []).append(nogood)
+        for entity_label, _ in nogood.items:
+            self._by_entity_label.setdefault(entity_label, []).append(nogood)
 
     def violated(
         self,
         assigned: Assignment,
         *,
-        focus_letter: Optional[Letter] = None,
+        focus_entity_label: Optional[EntityLabel] = None,
     ) -> bool:
         """
         Test whether any learned no-good is violated by the current assignment.
@@ -132,67 +141,75 @@ class SBDSNoGoodStore:
         always returns ``False``.
 
         :param assigned: Partial or complete assignment mapping.
-        :type assigned: Assignment
         :return: ``True`` if at least one learned no-good is violated.
-        :rtype: bool
+        :param focus_entity_label: Entity label assigned at the current branch.
+
+        **Example**
+
+        .. code-block:: python
+
+            store.violated({"A": "H2"})
         """
         if not self.enabled or not self.nogoods:
             return False
         candidates = (
-            self._by_letter.get(focus_letter, ())
-            if focus_letter is not None
+            self._by_entity_label.get(focus_entity_label, ())
+            if focus_entity_label is not None
             else self.nogoods
         )
         return any(ng.violated_by(assigned) for ng in candidates)
 
     def on_failure(
-        self, assigned: Assignment, *, focus_letter: Optional[Letter] = None
+        self, assigned: Assignment, *, focus_entity_label: Optional[EntityLabel] = None
     ) -> None:
         """
         Learn symmetric no-goods from a failed search branch.
 
-        This method inspects each orbit and, if at least two letters from that
+        This method inspects each orbit and, if at least two entity labels from that
         orbit are currently assigned, it generates additional no-goods that
         forbid symmetric variants obtained by permuting the assigned values over
-        the same set of letters.
+        the same set of entity labels.
 
-        If ``focus_letter`` is provided, only orbits containing that letter are
+        If ``focus_entity_label`` is provided, only orbits containing that entity label are
         updated, which helps control the growth of learned constraints.
 
         Learning strategy
         -----------------
-        - **2-letter orbit**: add only the swapped assignment (if values differ).
+        - **2-entity label orbit**: add only the swapped assignment (if values differ).
         - **Larger orbit**: generate permutations of the assigned values and add a
           no-good for each distinct permutation, excluding the identity mapping.
           The number of permutations considered is capped by
           :attr:`max_permutations`.
 
         :param assigned: Partial assignment at the point of failure.
-        :type assigned: Assignment
-        :param focus_letter: If provided, only update orbits that contain this
-                             letter.
-        :type focus_letter: Optional[Letter]
+        :param focus_entity_label: If provided, only update orbits that contain this
+                             entity label.
         :return: ``None``. Learned constraints are appended to :attr:`nogoods`.
-        :rtype: None
+
+        **Example**
+
+        .. code-block:: python
+
+            store.on_failure({"A": "H2"})
         """
         if not self.enabled:
             return
 
         for orb in self.orbits:
-            if focus_letter is not None and focus_letter not in orb.letters:
+            if focus_entity_label is not None and focus_entity_label not in orb.entity_labels:
                 continue
 
-            present = [L for L in orb.letters if L in assigned]
+            present = [L for L in orb.entity_labels if L in assigned]
             if len(present) < 2:
                 continue
 
-            letters = tuple(sorted(present))
-            values = [assigned[L] for L in letters]
+            entity_labels = tuple(sorted(present))
+            values = [assigned[L] for L in entity_labels]
             context = dict(assigned)
 
-            # Common cheap case: 2-letter swap
-            if len(letters) == 2:
-                a, b = letters
+            # Common cheap case: 2-entity_label swap
+            if len(entity_labels) == 2:
+                a, b = entity_labels
                 va, vb = values
                 if va != vb:
                     symmetric = dict(context)
@@ -201,7 +218,7 @@ class SBDSNoGoodStore:
                     self._add_nogood(NoGood.from_mapping(symmetric))
                 continue
 
-            # Larger orbit: permute values across the same letter set (capped)
+            # Larger orbit: permute values across the same entity_label set (capped)
             perms = set(permutations(values))
             if len(perms) > self.max_permutations:
                 perms = set(sorted(perms)[: self.max_permutations])
@@ -210,6 +227,6 @@ class SBDSNoGoodStore:
                 if list(perm) == values:
                     continue
                 ng_map = dict(context)
-                for index, letter in enumerate(letters):
-                    ng_map[letter] = perm[index]
+                for index, entity_label in enumerate(entity_labels):
+                    ng_map[entity_label] = perm[index]
                 self._add_nogood(NoGood.from_mapping(ng_map))

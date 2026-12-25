@@ -12,7 +12,10 @@ from ..chem.template import Template, _template_from_tpool_item
 
 @dataclass(frozen=True, slots=True)
 class RuleLibrary(Mapping[str, Template]):
-    """Immutable library of allowed graph-transformation rules."""
+    """Immutable library of allowed graph-transformation rules.
+
+    :param entries: Pairs of unique template IDs and their rules.
+    """
 
     entries: tuple[tuple[str, Template], ...]
     _by_id: Mapping[str, Template] = field(
@@ -34,10 +37,39 @@ class RuleLibrary(Mapping[str, Template]):
 
     @classmethod
     def empty(cls) -> "RuleLibrary":
+        """
+        Create an empty rule library.
+
+        :return: A library with no reaction rules.
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.models.rule import RuleLibrary
+            >>> library = RuleLibrary.empty()
+            >>> len(library)
+            0
+        """
         return cls(tuple())
 
     @classmethod
     def from_mapping(cls, rules: Mapping[str, Any]) -> "RuleLibrary":
+        """
+        Build a rule library from identifiers and template definitions.
+
+        :param rules: Allowed reaction rules or templates.
+        :return: A library with the supplied rule definitions.
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.models.rule import RuleLibrary
+            >>> rules = RuleLibrary.from_mapping({"T1": "[C:1][O:2]>>[C:1]=[O:2]"})
+            >>> tuple(rules)
+            ('T1',)
+        """
         return cls(
             tuple(
                 (

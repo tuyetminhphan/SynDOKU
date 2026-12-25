@@ -27,15 +27,13 @@ def element_counts(obj: Any) -> Dict[str, int]:
     - plain mappings such as ``{"C": 6, "H": 6}``
 
     :param obj: Formula-like object or mapping of element counts.
-    :type obj: Any
     :return: Normalized element-count dictionary.
-    :rtype: Dict[str, int]
     :raises TypeError: If ``obj`` is not ``None``, not a mapping, and does not
         expose either ``to_dict()`` or ``elements``.
 
     **Example**
 
-    .. code-block:: python
+    .. code-block:: pycon
 
         >>> element_counts({"C": 2, "H": 4, "O": 0})
         {'C': 2, 'H': 4}
@@ -68,15 +66,13 @@ def parse_formula(value: str) -> HillFormula:
     belongs in ``smiles_helpers.py``.
 
     :param value: Molecular formula string.
-    :type value: str
     :return: Parsed :class:`HillFormula` object.
-    :rtype: HillFormula
     :raises Exception: Propagates any parsing error raised by
         :meth:`HillFormula.parse`.
 
     **Example**
 
-    .. code-block:: python
+    .. code-block:: pycon
 
         >>> formula = parse_formula("H2O")
         >>> element_counts(formula) == {"H": 2, "O": 1}
@@ -93,15 +89,13 @@ def counts_from_formula(value: str) -> Dict[str, int]:
     :func:`element_counts`.
 
     :param value: Molecular formula string.
-    :type value: str
     :return: Normalized element-count dictionary.
-    :rtype: Dict[str, int]
     :raises Exception: Propagates any parsing error raised by
         :meth:`HillFormula.parse`.
 
     **Example**
 
-    .. code-block:: python
+    .. code-block:: pycon
 
         >>> counts_from_formula("C2H6")
         {'C': 2, 'H': 6}
@@ -119,16 +113,13 @@ def counts_to_key(
     element ordering.
 
     :param counts: Element-count mapping.
-    :type counts: Mapping[str, int]
     :param element_order: Ordered list of element symbols that defines the tuple
         layout.
-    :type element_order: List[str]
     :return: Tuple of counts in the given element order.
-    :rtype: Tuple[int, ...]
 
     **Example**
 
-    .. code-block:: python
+    .. code-block:: pycon
 
         >>> counts_to_key({"C": 2, "H": 4}, ["C", "H", "O"])
         (2, 4, 0)
@@ -143,15 +134,12 @@ def scale_counts(counts: Mapping[str, int], n: int) -> Dict[str, int]:
     Zero-valued entries in the result are removed.
 
     :param counts: Element-count mapping.
-    :type counts: Mapping[str, int]
     :param n: Integer scale factor.
-    :type n: int
     :return: Scaled element-count dictionary.
-    :rtype: Dict[str, int]
 
     **Example**
 
-    .. code-block:: python
+    .. code-block:: pycon
 
         >>> scale_counts({"C": 2, "H": 4}, 3)
         {'C': 6, 'H': 12}
@@ -174,15 +162,12 @@ def scale_formula(
     :func:`scale_counts`.
 
     :param a: Formula-like object or element-count mapping.
-    :type a: HillFormula | Mapping[str, int]
     :param k: Integer scale factor.
-    :type k: int
     :return: Scaled element-count dictionary.
-    :rtype: Dict[str, int]
 
     **Example**
 
-    .. code-block:: python
+    .. code-block:: pycon
 
         >>> scale_formula({"C": 2, "H": 4}, 2)
         {'C': 4, 'H': 8}
@@ -201,16 +186,13 @@ def dominates(
     ``b``, the count in ``a`` is greater than or equal to the count in ``b``.
 
     :param a: Candidate dominating formula.
-    :type a: HillFormula | Mapping[str, int]
     :param b: Candidate dominated formula.
-    :type b: HillFormula | Mapping[str, int]
     :return: ``True`` if ``a`` dominates ``b`` element-wise, otherwise
         ``False``.
-    :rtype: bool
 
     **Example**
 
-    .. code-block:: python
+    .. code-block:: pycon
 
         >>> dominates({"C": 6, "H": 6}, {"C": 2, "H": 2})
         True
@@ -232,16 +214,13 @@ def equal(
     normalization.
 
     :param a: First formula-like object or element-count mapping.
-    :type a: HillFormula | Mapping[str, int]
     :param b: Second formula-like object or element-count mapping.
-    :type b: HillFormula | Mapping[str, int]
     :return: ``True`` if ``a`` and ``b`` represent the same element counts,
         otherwise ``False``.
-    :rtype: bool
 
     **Example**
 
-    .. code-block:: python
+    .. code-block:: pycon
 
         >>> equal({"C": 2, "H": 4}, {"H": 4, "C": 2})
         True
@@ -260,15 +239,12 @@ def add_formula(
     Add two formula-like objects element-wise.
 
     :param a: First formula-like object or element-count mapping.
-    :type a: HillFormula | Mapping[str, int]
     :param b: Second formula-like object or element-count mapping.
-    :type b: HillFormula | Mapping[str, int]
     :return: Element-wise sum as a normalized dictionary.
-    :rtype: Dict[str, int]
 
     **Example**
 
-    .. code-block:: python
+    .. code-block:: pycon
 
         >>> add_formula({"C": 2, "H": 4}, {"O": 1})
         {'C': 2, 'H': 4, 'O': 1}
@@ -293,13 +269,11 @@ def add_formulas(
     This is the plural version of :func:`add_formula`.
 
     :param values: Iterable of formula-like objects or element-count mappings.
-    :type values: Iterable[HillFormula | Mapping[str, int]]
     :return: Element-wise total as a normalized dictionary.
-    :rtype: Dict[str, int]
 
     **Example**
 
-    .. code-block:: python
+    .. code-block:: pycon
 
         >>> add_formulas([{"C": 2, "H": 4}, {"O": 1}, {"H": 2}])
         {'C': 2, 'H': 6, 'O': 1}
@@ -320,16 +294,13 @@ def formulas_equal(
     Compare whether two collections of formula-like objects have equal totals.
 
     :param left: Left collection of formula-like objects.
-    :type left: Iterable[HillFormula | Mapping[str, int]]
     :param right: Right collection of formula-like objects.
-    :type right: Iterable[HillFormula | Mapping[str, int]]
     :return: ``True`` if the total element counts are equal, otherwise
         ``False``.
-    :rtype: bool
 
     **Example**
 
-    .. code-block:: python
+    .. code-block:: pycon
 
         >>> formulas_equal(
         ...     [{"C": 2, "H": 4}, {"O": 1}],
@@ -351,16 +322,13 @@ def subtract_formula(
     count would become negative, ``None`` is returned.
 
     :param a: Minuend formula-like object or element-count mapping.
-    :type a: HillFormula | Mapping[str, int]
     :param b: Subtrahend formula-like object or element-count mapping.
-    :type b: HillFormula | Mapping[str, int]
     :return: Resulting element-count dictionary if subtraction is valid;
         otherwise ``None``.
-    :rtype: Optional[Dict[str, int]]
 
     **Example**
 
-    .. code-block:: python
+    .. code-block:: pycon
 
         >>> subtract_formula({"C": 6, "H": 6}, {"C": 2, "H": 2})
         {'C': 4, 'H': 4}
@@ -392,13 +360,11 @@ def clean_smiles(value: str) -> str:
     quotes.
 
     :param value: Raw SMILES-like text.
-    :type value: str
     :return: Cleaned SMILES string.
-    :rtype: str
 
     **Example**
 
-    .. code-block:: python
+    .. code-block:: pycon
 
         >>> clean_smiles(" 'CCO' ")
         'CCO'
@@ -412,14 +378,12 @@ def mol_from_smiles(smiles: str) -> Chem.Mol:
     Convert a SMILES string into an RDKit molecule.
 
     :param smiles: Input SMILES string.
-    :type smiles: str
     :return: RDKit molecule.
-    :rtype: Chem.Mol
     :raises ValueError: If the SMILES string is empty or invalid.
 
     **Example**
 
-    .. code-block:: python
+    .. code-block:: pycon
 
         >>> mol = mol_from_smiles("CCO")
         >>> mol.GetNumAtoms()
@@ -449,17 +413,18 @@ def canonicalize_smiles(
     Canonicalize a SMILES string.
 
     :param smiles: Input SMILES string.
-    :type smiles: str
     :param remove_hs: Whether to remove explicit hydrogens before
         canonicalization.
-    :type remove_hs: bool
     :param clear_atom_maps: Whether to remove atom-map numbers before
         canonicalization.
-    :type clear_atom_maps: bool
     :param strict: raises ``ValueError`` for invalid SMILES input.
-    :type strict: bool
     :return: Canonical isomeric SMILES string.
-    :rtype: str
+
+    **Example**
+
+    .. code-block:: python
+
+        smiles = canonicalize_smiles("OCC")
     """
     text = clean_smiles(smiles)
 
@@ -505,21 +470,16 @@ def canonicalize_many(
     text values.
 
     :param values: Iterable of SMILES strings.
-    :type values: Iterable[str]
     :param remove_hs: Whether to remove explicit hydrogens before
         canonicalization.
-    :type remove_hs: bool
     :param clear_atom_maps: Whether to remove atom-map numbers before
         canonicalization.
-    :type clear_atom_maps: bool
     :param strict: raises ``ValueError`` for invalid SMILES input.
-    :type strict: bool
     :return: Tuple of canonicalized SMILES strings.
-    :rtype: Tuple[str, ...]
 
     **Example**
 
-    .. code-block:: python
+    .. code-block:: pycon
 
         >>> canonicalize_many(["OCC", "C"])
         ('CCO', 'C')
@@ -538,14 +498,12 @@ def exact_mass(smiles: str) -> float:
     Return the exact molecular weight for a SMILES string.
 
     :param smiles: Input SMILES string.
-    :type smiles: str
     :return: Exact molecular weight.
-    :rtype: float
     :raises ValueError: If the SMILES string is empty or invalid.
 
     **Example**
 
-    .. code-block:: python
+    .. code-block:: pycon
 
         >>> round(exact_mass("O"), 3)
         18.011
@@ -562,16 +520,14 @@ def formula_from_smiles(smiles: str) -> HillFormula:
     layer.
 
     :param smiles: Input SMILES string.
-    :type smiles: str
     :return: Molecular formula as a :class:`HillFormula`.
-    :rtype: HillFormula
     :raises ValueError: If the SMILES string is empty or invalid.
     :raises Exception: Propagates any error raised by
         :meth:`HillFormula.from_smiles`.
 
     **Example**
 
-    .. code-block:: python
+    .. code-block:: pycon
 
         >>> formula = formula_from_smiles("CCO")
         >>> element_counts(formula) == {"C": 2, "H": 6, "O": 1}
@@ -581,12 +537,18 @@ def formula_from_smiles(smiles: str) -> HillFormula:
 
 
 def clear_chemistry_caches() -> None:
-    """Clear process-global chemistry caches used by benchmarked solves.
-
+    """
+    Clear process-global chemistry caches used by benchmarked solves.
     Normal application code benefits from warm caches. A benchmark can call
     this helper immediately before timing a solve so an earlier configuration
     does not prime RDKit parsing, canonicalization, mass, or formula results for
     a later configuration.
+
+    **Example**
+
+    .. code-block:: python
+
+        clear_chemistry_caches()
     """
     mol_from_smiles.cache_clear()
     canonicalize_smiles.cache_clear()
@@ -599,16 +561,14 @@ def element_counts_from_smiles(smiles: str) -> Dict[str, int]:
     Convert a SMILES string into normalized element counts.
 
     :param smiles: Input SMILES string.
-    :type smiles: str
     :return: Element-count dictionary.
-    :rtype: Dict[str, int]
     :raises ValueError: If the SMILES string is empty or invalid.
 
     **Example**
 
-    .. code-block:: python
+    .. code-block:: pycon
 
-        >>> formula_dict_from_smiles("CCO")
+        >>> element_counts_from_smiles("CCO")
         {'C': 2, 'H': 6, 'O': 1}
     """
     return element_counts(formula_from_smiles(smiles))
@@ -619,16 +579,14 @@ def add_formulas_from_smiles(values: Iterable[str]) -> Dict[str, int]:
     Add molecular formulas from many SMILES strings.
 
     :param values: Iterable of SMILES strings.
-    :type values: Iterable[str]
     :return: Total element-count dictionary.
-    :rtype: Dict[str, int]
     :raises ValueError: If any SMILES string is empty or invalid.
 
     **Example**
 
-    .. code-block:: python
+    .. code-block:: pycon
 
-        >>> add_smiles_formulas(["CCO", "O"])
+        >>> add_formulas_from_smiles(["CCO", "O"])
         {'C': 2, 'H': 8, 'O': 2}
     """
     out: Dict[str, int] = {}
@@ -650,19 +608,16 @@ def formulas_equal_from_smiles(
     Compare whether two collections of SMILES strings have equal total formulas.
 
     :param left: Left collection of SMILES strings.
-    :type left: Iterable[str]
     :param right: Right collection of SMILES strings.
-    :type right: Iterable[str]
     :return: ``True`` if the total molecular formulas are equal, otherwise
         ``False``.
-    :rtype: bool
     :raises ValueError: If any SMILES string is empty or invalid.
 
     **Example**
 
-    .. code-block:: python
+    .. code-block:: pycon
 
-        >>> smiles_formulas_equal(["CCO", "O"], ["CC", "OO"])
+        >>> formulas_equal_from_smiles(["CCO", "O"], ["CC", "OO"])
         True
     """
     left_formulas = [formula_from_smiles(value) for value in left]
@@ -681,16 +636,13 @@ def is_concrete(
     This is useful for filtering placeholder values in candidate pools.
 
     :param value: Candidate string value.
-    :type value: Optional[str]
     :param unknown_token: Placeholder token used for unknown values.
-    :type unknown_token: str
     :return: ``True`` if ``value`` is non-empty and not equal to
         ``unknown_token``.
-    :rtype: bool
 
     **Example**
 
-    .. code-block:: python
+    .. code-block:: pycon
 
         >>> is_concrete("CCO")
         True
@@ -715,18 +667,14 @@ def standardize_rsmi(
     stereo handling are controlled by SynKit's standardizer.
 
     :param rsmi: Reaction SMILES string.
-    :type rsmi: str
     :param remove_aam: Whether to remove atom-mapping numbers.
-    :type remove_aam: bool
     :param ignore_stereo: Whether to ignore stereochemistry during
         standardization.
-    :type ignore_stereo: bool
     :return: Standardized reaction SMILES string.
-    :rtype: str
 
     **Example**
 
-    .. code-block:: python
+    .. code-block:: pycon
 
         >>> standardize_rsmi("[CH3:1][OH:2]>>[CH2:1]=[O:2]")
         'CO>>C=O'
@@ -750,10 +698,14 @@ def extract_rule_smirks(rule: Any) -> str:
     Extract a SMIRKS string from a SynDOKU Template-like object.
 
     :param rule: Template-like object or raw SMIRKS string.
-    :type rule: Any
     :return: Rule SMIRKS string.
-    :rtype: str
     :raises TypeError: If no SMIRKS string can be extracted.
+
+    **Example**
+
+    .. code-block:: python
+
+        smirks = extract_rule_smirks("[C:1][O:2]>>[C:1]=[O:2]")
     """
     if isinstance(rule, str):
         smirks = rule
@@ -785,9 +737,17 @@ def side_to_tuple(
     Convert one reaction side into a tuple of canonical molecules.
 
     :param side: Dot-separated reaction side.
-    :type side: str
     :return: Molecule tuple, or ``None`` if canonicalization fails.
-    :rtype: Optional[Tuple[str, ...]]
+    :param remove_hs: Whether to remove explicit hydrogens where possible during
+        normalization.
+    :param clear_atom_maps: Whether to remove atom-map numbers during normalization.
+    :param strict: Whether to raise on invalid input.
+
+    **Example**
+
+    .. code-block:: python
+
+        molecules = side_to_tuple("O.CCO")
     """
     # Pre-process to extract and clean individual valid chemical strings
     parts = [part.strip() for part in str(side).split(".") if part.strip()]
@@ -813,9 +773,17 @@ def side_counter(
     Convert one side of a reaction SMILES into a canonical molecule multiset.
 
     :param side: Dot-separated reaction side string.
-    :type side: str
     :return: Canonical molecule counter.
-    :rtype: Counter
+    :param remove_hs: Whether to remove explicit hydrogens where possible during
+        normalization.
+    :param clear_atom_maps: Whether to remove atom-map numbers during normalization.
+    :param strict: Whether to raise on invalid input.
+
+    **Example**
+
+    .. code-block:: python
+
+        counts = side_counter("O.CCO.O")
     """
     side_tuple = side_to_tuple(
         side, remove_hs=remove_hs, clear_atom_maps=clear_atom_maps, strict=strict
@@ -831,7 +799,24 @@ def side_equiv(
     clear_atom_maps: bool = True,
     strict: bool = False,
 ) -> bool:
-    """Compare two reaction sides as canonical molecule multisets."""
+    """
+    Compare two reaction sides as canonical molecule multisets.
+
+    :param a: First reaction side to compare.
+    :param b: Second reaction side to compare.
+    :param remove_hs: Whether to remove explicit hydrogens where possible during
+        normalization.
+    :param clear_atom_maps: Whether to remove atom-map numbers during normalization.
+    :param strict: Whether to raise on invalid input.
+    :return: Whether both sides contain the same canonical molecules with the same
+        multiplicities.
+
+    **Example**
+
+    .. code-block:: python
+
+        equivalent = side_equiv("O.CCO", "CCO.O")
+    """
     options = {
         "remove_hs": remove_hs,
         "clear_atom_maps": clear_atom_maps,

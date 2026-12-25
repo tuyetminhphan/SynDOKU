@@ -98,7 +98,20 @@ def network_paths(
     sizes: Iterable[int] = DEFAULT_SIZES,
     seeds: Iterable[int] = DEFAULT_SEEDS,
 ) -> list[Path]:
-    """Return the seeded NOG paths in stable size/seed order."""
+    """
+    Return the seeded NOG paths in stable size/seed order.
+
+    :param data_dir: Directory containing the benchmark input files.
+    :param sizes: Network molecule counts to include.
+    :param seeds: Seed identifiers to include.
+    :return: The seeded NOG paths in stable size/seed order.
+
+    **Example**
+
+    .. code-block:: python
+
+        paths = network_paths("data", sizes=[8], seeds=[0])
+    """
     root = Path(data_dir).expanduser().resolve()
     return [
         root / f"network_{int(size)}_seed{int(seed)}.json"
@@ -420,7 +433,19 @@ def run_paths_benchmark(
     options: argparse.Namespace,
     paths: Sequence[str | Path],
 ) -> pd.DataFrame:
-    """Run matched MILP configurations on explicit benchmark JSON paths."""
+    """
+    Run matched MILP configurations on explicit benchmark JSON paths.
+
+    :param options: Parsed command-line options.
+    :param paths: Paths to explicitly selected benchmark inputs.
+    :return: Benchmark result table for the selected paths.
+
+    **Example**
+
+    .. code-block:: python
+
+        run_paths_benchmark(options, ["nog_8_seed0.json"])
+    """
     paths = [Path(path).expanduser().resolve() for path in paths]
     missing = [path for path in paths if not path.is_file()]
     if missing:
@@ -525,7 +550,18 @@ def run_paths_benchmark(
 
 
 def run_benchmark(options: argparse.Namespace) -> pd.DataFrame:
-    """Run all requested seeded NOG MILP jobs."""
+    """
+    Run all requested seeded NOG MILP jobs.
+
+    :param options: Parsed command-line options.
+    :return: Benchmark result table for the seeded NOG inputs.
+
+    **Example**
+
+    .. code-block:: python
+
+        run_benchmark(options)
+    """
     paths = network_paths(
         options.data_dir,
         sizes=options.sizes,
@@ -535,6 +571,18 @@ def run_benchmark(options: argparse.Namespace) -> pd.DataFrame:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """
+    Build the command-line argument parser for this benchmark.
+
+    :return: Configured argument parser.
+
+    **Example**
+
+    .. code-block:: python
+
+        parser = build_parser()
+        parser.print_help()
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT_CSV)
@@ -584,6 +632,19 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    """
+    Run this benchmark command.
+
+    :param argv: Command-line arguments without the program name. Use ``None`` for the
+        process arguments.
+    :return: Process exit status.
+
+    **Example**
+
+    .. code-block:: console
+
+        $ python -m syndoku.benchmarks.milp.run_nog --help
+    """
     parser = build_parser()
     options = parser.parse_args(argv)
     logging.basicConfig(

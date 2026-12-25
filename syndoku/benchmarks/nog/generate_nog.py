@@ -196,7 +196,27 @@ def generate_experiment(
     target_oligomer_density_percent: Sequence[float] | None = None,
     overwrite: bool = False,
 ) -> list[Path]:
-    """Generate and save all requested nested network chains."""
+    """
+    Generate and save all requested nested network chains.
+
+    :param sizes: Network molecule counts to include.
+    :param seeds: Seed identifiers to include.
+    :param output_dir: Directory where generated files are written.
+    :param attempts: Maximum number of randomized attempts.
+    :param strict_pattern_counts: Whether to require exact reaction-pattern counts.
+    :param target_isomer_density_percent: Requested percentage of entity pairs with an
+        isomer relation.
+    :param target_oligomer_density_percent: Requested percentage of entity pairs with an
+        oligomer relation.
+    :param overwrite: Whether existing output files may be replaced.
+    :return: Paths to the generated benchmark files.
+
+    **Example**
+
+    .. code-block:: python
+
+        paths = generate_experiment(sizes=[8], seeds=[0], output_dir=Path("generated"))
+    """
     normalized_sizes = tuple(sorted(set(int(size) for size in sizes)))
     normalized_seeds = tuple(int(seed) for seed in seeds)
     if not normalized_sizes or normalized_sizes[0] != 42:
@@ -333,6 +353,15 @@ def _parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
+    """
+    Run this benchmark command.
+
+    **Example**
+
+    .. code-block:: console
+
+        $ python -m syndoku.benchmarks.nog.generate_nog --help
+    """
     args = _parse_args()
     generate_experiment(
         sizes=args.sizes,

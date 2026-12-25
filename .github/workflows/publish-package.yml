@@ -46,7 +46,7 @@ jobs:
         run: python -m build
 
       - name: Check distributions
-        run: python -m twine check dist/*
+        run: python -m twine check --strict dist/*
 
       - name: Upload distributions
         uses: actions/upload-artifact@v7

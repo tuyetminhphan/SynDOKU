@@ -5,18 +5,24 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from functools import lru_cache
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Mapping, Optional
+from typing import Mapping, Optional
 
 from ..chem.conservation_law import ConservationLaw, ConservationLawFinder
+from ..chem.reaction import ReactionNetwork
 from ..symmetry.detection import detect_symmetry_orbits
-
-if TYPE_CHECKING:
-    from .problem_view import ProblemView
+from .problem_view import ProblemView
 
 
 @dataclass(frozen=True, slots=True)
 class ProblemAnalysis:
-    """Derived facts that are not part of the problem input."""
+    """Derived structural information for a reaction network.
+
+    :param symmetry_orbits: Groups of entities related by network automorphisms.
+    :param conservation_law: Computed conservation-law summary, if requested.
+    :param stoichiometric_frequency: Sum of absolute net coefficients by entity label.
+    :param reaction_incidence_frequency: Number of reactions with a nonzero net
+        coefficient for each entity label.
+    """
 
     symmetry_orbits: tuple[frozenset[str], ...] = tuple()
     conservation_law: Optional[ConservationLaw] = None
@@ -39,6 +45,28 @@ class ProblemAnalyzer:
         find_conservation_law: bool = True,
         max_level: int = 50,
     ) -> ProblemAnalysis:
+        """
+        Calculate the structural properties of a problem.
+
+        :param problem: Reaction network and candidate libraries to use.
+        :param detect_symmetry: Whether to compute symmetry information.
+        :param find_conservation_law: Whether to compute conservation-law information.
+        :param max_level: Largest formula multiplier included in the conservation-law groups.
+        :return: Requested symmetry and conservation information and reaction statistics.
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.models import ProblemBuilder
+            >>> from syndoku.models.problem_analysis import ProblemAnalyzer
+            >>> problem = ProblemBuilder.from_strings(
+            ...     reactions=["2A>>B"], molecular_formulas=["H2", "H4"]
+            ... )
+            >>> analysis = ProblemAnalyzer().analyze(problem)
+            >>> dict(analysis.stoichiometric_frequency)
+            {'A': 2, 'B': 1}
+        """
         return self._analyze_network(
             problem.network,
             detect_symmetry=detect_symmetry,
@@ -49,13 +77,33 @@ class ProblemAnalyzer:
     @staticmethod
     @lru_cache(maxsize=256)
     def _analyze_network(
-        network,
+        network: ReactionNetwork,
         *,
         detect_symmetry: bool,
         find_conservation_law: bool,
         max_level: int,
     ) -> ProblemAnalysis:
-        entities = network.species
+        """
+        Cache structural analysis by the immutable reaction network and options.
+
+        :param network: Network to analyze.
+        :param detect_symmetry: Whether to detect automorphism orbits.
+        :param find_conservation_law: Whether to compute the conservation law.
+        :param max_level: Largest stoichiometric multiplier for formula groups.
+        :return: Structural analysis of the network.
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> network = ReactionNetwork.from_str(["2A>>B"])
+            >>> analysis = ProblemAnalyzer._analyze_network(
+            ...     network, detect_symmetry=False, find_conservation_law=True, max_level=12
+            ... )
+            >>> analysis.stoichiometric_frequency["A"]
+            2
+        """
+        entities = network.entities
         symmetry_orbits = (
             detect_symmetry_orbits(
                 network.text(),
@@ -75,14 +123,14 @@ class ProblemAnalyzer:
         conservation_law = (
             ConservationLawFinder.find(
                 network,
-                species=entities,
+                entities=entities,
                 max_level=max_level,
             )
             if find_conservation_law
             else None
         )
 
-        matrix = network.stoichiometric_matrix(species_order=entities)
+        matrix = network.stoichiometric_matrix(entity_order=entities)
         stoichiometric_frequency = {
             entity: sum(abs(int(value)) for value in matrix[index])
             for index, entity in enumerate(entities)

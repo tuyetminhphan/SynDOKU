@@ -39,13 +39,43 @@ class MILPSolver:
     """
     MILP/0-1 ILP solver for SynDOKU full-assignment mode.
 
-    Enhancements over the basic version:
+    Install the ``milp`` extra for a compatible PuLP 3.x optimizer.
 
-    - Build one MILP model and add no-good cuts incrementally.
-    - Optionally encode mass conservation when atom balance is not encoded.
-    - Cache expensive exact template-validation checks.
+    The solver reuses one MILP model and adds no-good cuts between solves.
+    It can add mass balance equations and cache exact template checks.
 
     Tuple/table constraints are intentionally excluded.
+
+    :param atom: Optional validator for elemental balance.
+    :param temp: Optional validator for reaction templates.
+    :param mass: Enable mass-based domain pruning and automatic mass balance encoding.
+    :param decimals: Decimal precision used to scale candidate masses.
+    :param io: Prune candidates using isomer and oligomer groups.
+    :param composition: Enable componentwise composition pruning.
+    :param lex_leader: Add ordering constraints for equivalent entities.
+    :param use_orbit_invariant_nogoods: Use no-good cuts that cover equivalent
+        assignments within symmetry orbits.
+    :param sbdd: Use symmetry dominance detection to skip equivalent assignments.
+    :param exact_reaction_ordering: Order reactions by template availability
+        when validating a candidate assignment.
+    :param encode_atom_balance: Add elemental balance equations to the MILP.
+        The default infers this from the configured validators.
+    :param encode_mass_balance: Add stoichiometric mass equations to the MILP.
+        The default adds them when mass pruning is enabled and atom balance
+        is not already encoded.
+    :param cache_exact_checks: Reuse validation results for the same assigned reaction.
+    :param skip_encoded_linear_exact_checks: Skip validator checks already
+        enforced by linear constraints.
+    :param auto_fallback_on_solver_error: Retry without encoded mass balance
+        when the optimizer raises an error on the strengthened model.
+    :param forbid_unknown: Exclude the reserved unknown value from assignments.
+    :param unique_unknown: Count the unknown value toward the all-different constraint.
+    :param objective: Use ``"zero"`` for feasibility or ``"rank"`` to rank assignments
+        using the order of entity labels and candidate IDs.
+    :param mip_msg: Enable output from the underlying MILP optimizer.
+    :param time_limit: Time limit in seconds for the default optimizer.
+    :param gap_rel: Relative optimality gap accepted by the default optimizer.
+    :param pulp_solver: Optional PuLP optimizer to use instead of the default.
     """
 
     def __init__(
@@ -131,6 +161,31 @@ class MILPSolver:
         max_solutions: Optional[int] = None,
         traces: bool = False,
     ) -> SolveResult:
+        """
+        Solve a problem with mixed-integer linear programming.
+
+        :param problem: Reaction network and candidate libraries to use.
+        :param stop_at_first: Whether to stop after finding the first solution.
+        :param max_solutions: Maximum number of solutions to return.
+        :param traces: Whether to record trace events.
+        :return: Solutions and metadata from the MILP solve.
+
+        **Example**
+
+        This example requires the optional ``milp`` extra.
+
+        .. code-block:: pycon
+
+            >>> from syndoku.models import ProblemBuilder
+            >>> from syndoku.solvers.milp import MILPSolver
+            >>> from syndoku.validation import AtomBalance
+            >>> problem = ProblemBuilder.from_strings(
+            ...     reactions=["2A>>B"], molecular_formulas=["H2", "H4"]
+            ... )
+            >>> solver = MILPSolver(atom=AtomBalance())
+            >>> solver.solve(problem, max_solutions=2).solutions  # doctest: +SKIP
+            [{'A': 'H2', 'B': 'H4'}]
+        """
         self.last_traces = []
         # Template validity depends on the problem's template pool/backend, not
         # only on the reaction text and assignment stored in the cache key.
@@ -151,7 +206,7 @@ class MILPSolver:
         if max_solutions is None and stop_at_first:
             max_solutions = 1
         logger.info(
-            "MILP solve started | letters=%d reactions=%d candidates=%d "
+            "MILP solve started | entity_labels=%d reactions=%d candidates=%d "
             "stop_at_first=%s max_solutions=%s traces=%s",
             len(problem.entities),
             len(problem.network),
@@ -204,7 +259,7 @@ class MILPSolver:
             trace_events=trace_events,
             trace_enabled=trace_enabled,
         )
-        domain_sizes = {letter: len(values) for letter, values in domains.items()}
+        domain_sizes = {entity_label: len(values) for entity_label, values in domains.items()}
         logger.info(
             "%sMILP domains prepared | min=%d max=%d total=%d sizes=%s",
             log_tag,
@@ -214,18 +269,19 @@ class MILPSolver:
             domain_sizes,
         )
 
-        empty = {letter: values for letter, values in domains.items() if not values}
+        empty = {entity_label: values for entity_label, values in domains.items() if not values}
         if empty:
             elapsed = perf_counter() - start
             logger.warning(
                 "%sMILP solve stopped before model construction | "
-                "reason=empty_domain letters=%s elapsed=%.3fs",
+                "reason=empty_domain entity_labels=%s elapsed=%.3fs",
                 log_tag,
                 sorted(empty),
                 elapsed,
             )
             info = {
                 "reason": "empty domain after pruning",
+                "empty_entity_labels": sorted(empty),
                 "empty_letters": sorted(empty),
                 "solution_count": 0,
                 "backend": "milp",
@@ -247,7 +303,7 @@ class MILPSolver:
         # that the singleton solution is unique) in that common case.
         if all(len(values) == 1 for values in domains.values()):
             assignment = {
-                str(letter): str(values[0]) for letter, values in domains.items()
+                str(entity_label): str(values[0]) for entity_label, values in domains.items()
             }
             unknown_token = str(getattr(problem, "unknown_token", "__UNKNOWN__"))
             unique_values = [
@@ -284,7 +340,7 @@ class MILPSolver:
                 "orbit_invariant_nogood_cuts": 0,
                 "reaction_nogood_cuts": 0,
                 "domain_sizes": {
-                    letter: len(values) for letter, values in domains.items()
+                    entity_label: len(values) for entity_label, values in domains.items()
                 },
                 "encoded_atom_balance": self._should_encode_atom_balance(),
                 "encoded_mass_balance": self._should_encode_mass_balance(),
@@ -296,6 +352,7 @@ class MILPSolver:
                 "exact_cache_size": len(self._template_check_cache),
                 "singleton_fast_path": True,
                 "n_binary_variables": 0,
+                "n_entity_labels": len(domains),
                 "n_letters": len(domains),
                 "n_candidates_after_pruning": len(set(assignment.values())),
                 "n_initial_nogood_cuts": 0,
@@ -407,7 +464,7 @@ class MILPSolver:
                     "orbit_invariant_nogood_cuts": orbit_nogood_count,
                     "reaction_nogood_cuts": reaction_nogood_count,
                     "domain_sizes": {
-                        letter: len(domains[letter]) for letter in domains
+                        entity_label: len(domains[entity_label]) for entity_label in domains
                     },
                     "encoded_atom_balance": self._should_encode_atom_balance(),
                     "encoded_mass_balance": self._should_encode_mass_balance(),
@@ -591,7 +648,7 @@ class MILPSolver:
             "nogood_cuts": nogood_count,
             "orbit_invariant_nogood_cuts": orbit_nogood_count,
             "reaction_nogood_cuts": reaction_nogood_count,
-            "domain_sizes": {letter: len(domains[letter]) for letter in domains},
+            "domain_sizes": {label: len(ids) for label, ids in domains.items()},
             "encoded_atom_balance": self._should_encode_atom_balance(),
             "encoded_mass_balance": self._should_encode_mass_balance(),
             "encoded_symmetry_lex_leader": self.lex_leader,
@@ -650,9 +707,9 @@ class MILPSolver:
         unknown_token = "__UNKNOWN__"
 
         if self.forbid_unknown:
-            for letter in list(domains):
-                domains[letter] = [
-                    str(cid) for cid in domains[letter] if str(cid) != unknown_token
+            for entity_label in list(domains):
+                domains[entity_label] = [
+                    str(cid) for cid in domains[entity_label] if str(cid) != unknown_token
                 ]
 
         pruner = DomainPruner(
@@ -678,14 +735,14 @@ class MILPSolver:
         self._collect_last_traces(pruner, trace_events, trace_enabled)
 
         if self.forbid_unknown:
-            for letter in list(domains):
-                domains[letter] = [
-                    str(cid) for cid in domains[letter] if str(cid) != unknown_token
+            for entity_label in list(domains):
+                domains[entity_label] = [
+                    str(cid) for cid in domains[entity_label] if str(cid) != unknown_token
                 ]
 
         return {
-            str(letter): [str(cid) for cid in values]
-            for letter, values in domains.items()
+            str(entity_label): [str(cid) for cid in values]
+            for entity_label, values in domains.items()
         }
 
     # MILP construction
@@ -701,28 +758,28 @@ class MILPSolver:
 
         model = pulp.LpProblem("SynDOKU_MILP", pulp.LpMinimize)
 
-        letters = [str(letter) for letter in problem.entities]
+        entity_labels = [str(entity_label) for entity_label in problem.entities]
         unknown_token = str(getattr(problem, "unknown_token", "__UNKNOWN__"))
 
         x: Dict[Tuple[str, str], Any] = {}
-        for letter in letters:
-            values = [str(cid) for cid in domains.get(letter, [])]
+        for entity_label in entity_labels:
+            values = [str(cid) for cid in domains.get(entity_label, [])]
             if not values:
-                raise ValueError(f"Cannot build MILP: empty domain for {letter!r}")
+                raise ValueError(f"Cannot build MILP: empty domain for {entity_label!r}")
 
             for idx, cid in enumerate(values):
-                x[(letter, cid)] = pulp.LpVariable(
-                    self._var_name("x", letter, str(idx)),
+                x[(entity_label, cid)] = pulp.LpVariable(
+                    self._var_name("x", entity_label, str(idx)),
                     lowBound=0,
                     upBound=1,
                     cat=pulp.LpBinary,
                 )
 
-        # Exactly one candidate per letter.
-        for letter in letters:
+        # Exactly one candidate per entity_label.
+        for entity_label in entity_labels:
             model += (
-                pulp.lpSum(x[(letter, cid)] for cid in domains[letter]) == 1,
-                self._var_name("assign", letter),
+                pulp.lpSum(x[(entity_label, cid)] for cid in domains[entity_label]) == 1,
+                self._var_name("assign", entity_label),
             )
 
         # Global all-different over candidate IDs.
@@ -734,9 +791,9 @@ class MILPSolver:
             if cid == unknown_token and not self.unique_unknown:
                 continue
 
-            terms = [x[(letter, cid)] for letter in letters if (letter, cid) in x]
+            terms = [x[(label, cid)] for label in entity_labels if (label, cid) in x]
             # A candidate occurring in only one domain is already bounded by
-            # that letter's exactly-one constraint and its binary upper bound.
+            # that entity_label's exactly-one constraint and its binary upper bound.
             if len(terms) > 1:
                 model += (
                     pulp.lpSum(terms) <= 1,
@@ -767,7 +824,7 @@ class MILPSolver:
             unknown_token=unknown_token,
         )
 
-        mass_expr = self._letter_mass_expressions(
+        mass_expr = self._entity_label_mass_expressions(
             x,
             domains,
             candidate_mass,
@@ -811,7 +868,8 @@ class MILPSolver:
 
         info = {
             "n_binary_variables": len(x),
-            "n_letters": len(letters),
+            "n_entity_labels": len(entity_labels),
+            "n_letters": len(entity_labels),
             "n_candidates_after_pruning": len(all_candidates),
             "n_initial_nogood_cuts": len(nogood_cuts),
             "n_all_different_constraints": n_all_different_constraints,
@@ -840,22 +898,22 @@ class MILPSolver:
                 rhs = []
 
                 for term in rxn.lhs:
-                    letter = str(term.letter)
-                    for cid in domains.get(letter, []):
+                    entity_label = str(term.entity_label)
+                    for cid in domains.get(entity_label, []):
                         coeff = int(term.coeff) * int(
                             counts.get(cid, {}).get(element, 0)
                         )
                         if coeff:
-                            lhs.append(coeff * x[(letter, cid)])
+                            lhs.append(coeff * x[(entity_label, cid)])
 
                 for term in rxn.rhs:
-                    letter = str(term.letter)
-                    for cid in domains.get(letter, []):
+                    entity_label = str(term.entity_label)
+                    for cid in domains.get(entity_label, []):
                         coeff = int(term.coeff) * int(
                             counts.get(cid, {}).get(element, 0)
                         )
                         if coeff:
-                            rhs.append(coeff * x[(letter, cid)])
+                            rhs.append(coeff * x[(entity_label, cid)])
 
                 if not lhs and not rhs:
                     continue
@@ -868,7 +926,7 @@ class MILPSolver:
 
         return added
 
-    def _letter_mass_expressions(
+    def _entity_label_mass_expressions(
         self,
         x: Mapping[Tuple[str, str], Any],
         domains: Mapping[str, Sequence[str]],
@@ -878,7 +936,7 @@ class MILPSolver:
     ) -> Dict[str, Optional[Any]]:
         out: Dict[str, Optional[Any]] = {}
 
-        for letter, values in domains.items():
+        for entity_label, values in domains.items():
             terms = []
             ok = True
 
@@ -890,9 +948,9 @@ class MILPSolver:
                     ok = False
                     break
 
-                terms.append(int(mass) * x[(str(letter), scid)])
+                terms.append(int(mass) * x[(str(entity_label), scid)])
 
-            out[str(letter)] = pulp.lpSum(terms) if ok else None
+            out[str(entity_label)] = pulp.lpSum(terms) if ok else None
 
         return out
 
@@ -907,15 +965,15 @@ class MILPSolver:
         added = 0
 
         for rxn_idx, rxn in enumerate(problem.network):
-            involved = {str(t.letter) for t in (*rxn.lhs, *rxn.rhs)}
-            if any(mass_expr.get(letter) is None for letter in involved):
+            involved = {str(t.entity_label) for t in (*rxn.lhs, *rxn.rhs)}
+            if any(mass_expr.get(entity_label) is None for entity_label in involved):
                 continue
 
             lhs = pulp.lpSum(
-                int(term.coeff) * mass_expr[str(term.letter)] for term in rxn.lhs
+                int(term.coeff) * mass_expr[str(term.entity_label)] for term in rxn.lhs
             )
             rhs = pulp.lpSum(
-                int(term.coeff) * mass_expr[str(term.letter)] for term in rxn.rhs
+                int(term.coeff) * mass_expr[str(term.entity_label)] for term in rxn.rhs
             )
 
             model += (
@@ -942,12 +1000,12 @@ class MILPSolver:
         added = 0
 
         for orbit_idx, raw_orbit in enumerate(orbits):
-            orbit = tuple(sorted(str(letter) for letter in raw_orbit))
+            orbit = tuple(sorted(str(entity_label) for entity_label in raw_orbit))
             if len(orbit) < 2:
                 continue
 
             # Safe version: only use orbit-order when current domains are equal.
-            domain_sets = [set(domains.get(letter, ())) for letter in orbit]
+            domain_sets = [set(domains.get(entity_label, ())) for entity_label in orbit]
             if not domain_sets or any(ds != domain_sets[0] for ds in domain_sets):
                 continue
 
@@ -987,9 +1045,9 @@ class MILPSolver:
         pulp: Any,
     ) -> None:
         terms = [
-            x[(str(letter), str(cid))]
-            for letter, cid in assignment.items()
-            if (str(letter), str(cid)) in x
+            x[(str(entity_label), str(cid))]
+            for entity_label, cid in assignment.items()
+            if (str(entity_label), str(cid)) in x
         ]
 
         if not terms:
@@ -1011,17 +1069,17 @@ class MILPSolver:
         pulp: Any,
     ) -> bool:
         """Exclude every full assignment containing one failed reaction tuple."""
-        assignment_str = {str(letter): str(cid) for letter, cid in assignment.items()}
-        letters = tuple(
-            sorted({str(term.letter) for term in (*reaction.lhs, *reaction.rhs)})
+        assignment_str = {str(entity_label): str(cid) for entity_label, cid in assignment.items()}
+        entity_labels = tuple(
+            sorted({str(term.entity_label) for term in (*reaction.lhs, *reaction.rhs)})
         )
         terms = []
 
-        for letter in letters:
-            cid = assignment_str.get(letter)
+        for entity_label in entity_labels:
+            cid = assignment_str.get(entity_label)
             if cid is None:
                 return False
-            variable = x.get((letter, cid))
+            variable = x.get((entity_label, cid))
             if variable is None:
                 return False
             terms.append(variable)
@@ -1047,12 +1105,12 @@ class MILPSolver:
     ) -> bool:
         """
         Add one no-good cut that removes the whole symmetry class of a full
-        assignment under the declared letter orbits.
+        assignment under the declared entity label orbits.
 
-        For a 2-letter orbit {A, B} with assignment A=u, B=v, the cut uses
+        For a 2-entity label orbit {A, B} with assignment A=u, B=v, the cut uses
         x[A,u] + x[A,v] + x[B,u] + x[B,v]. Any orientation of the same unordered
         pair reaches the same selected count and is eliminated by one cut.
-        With 9 independent 2-letter orbits, this can eliminate up to 2^9
+        With 9 independent 2-entity label orbits, this can eliminate up to 2^9
         orientation variants after one failed or accepted candidate.
         """
         raw_orbits = self._safe_symmetry_orbits(problem)
@@ -1062,13 +1120,13 @@ class MILPSolver:
         assignment_str = {str(k): str(v) for k, v in assignment.items()}
         terms: List[Any] = []
         target_selected = 0
-        handled_letters: Set[str] = set()
+        handled_entity_labels: Set[str] = set()
         used_orbit = False
 
         for raw_orbit in raw_orbits:
             orbit = tuple(
                 L
-                for L in sorted(str(letter) for letter in raw_orbit)
+                for L in sorted(str(entity_label) for entity_label in raw_orbit)
                 if L in assignment_str
             )
             if len(orbit) < 2:
@@ -1088,14 +1146,14 @@ class MILPSolver:
 
             terms.extend(orbit_terms)
             target_selected += len(orbit)
-            handled_letters.update(orbit)
+            handled_entity_labels.update(orbit)
             used_orbit = True
 
         if not used_orbit:
             return False
 
         for L, value in sorted(assignment_str.items()):
-            if L in handled_letters:
+            if L in handled_entity_labels:
                 continue
             var = x.get((L, value))
             if var is not None:
@@ -1120,8 +1178,8 @@ class MILPSolver:
         Canonical key for SBDD-style dominance detection over full MILP assignments.
 
         For each declared symmetry orbit, the assigned values are sorted and
-        stored as an unordered bucket. Non-orbit letters are stored as fixed
-        letter/value pairs. Therefore swapped assignments such as
+        stored as an unordered bucket. Non-orbit entity labels are stored as fixed
+        entity label/value pairs. Therefore swapped assignments such as
         ``A=x, B=y`` and ``A=y, B=x`` have the same key for orbit ``{A, B}``.
 
         This is a full-assignment analogue of SBDD/SBDD canonical-state
@@ -1137,7 +1195,7 @@ class MILPSolver:
         for raw_orbit in raw_orbits:
             orbit = tuple(
                 sorted(
-                    str(letter) for letter in raw_orbit if str(letter) in assignment_str
+                    str(label) for label in raw_orbit if str(label) in assignment_str
                 )
             )
             if len(orbit) < 2:
@@ -1171,14 +1229,14 @@ class MILPSolver:
 
         all_candidates = sorted({cid for values in domains.values() for cid in values})
         candidate_rank = {cid: idx + 1 for idx, cid in enumerate(all_candidates)}
-        letter_rank = {
-            str(letter): idx + 1 for idx, letter in enumerate(problem.entities)
+        entity_label_rank = {
+            str(entity_label): idx + 1 for idx, entity_label in enumerate(problem.entities)
         }
 
         # Deterministic but low-impact objective.
         return pulp.lpSum(
-            letter_rank[letter] * candidate_rank[cid] * var
-            for (letter, cid), var in x.items()
+            entity_label_rank[entity_label] * candidate_rank[cid] * var
+            for (entity_label, cid), var in x.items()
         )
 
     # Exact validation
@@ -1221,13 +1279,13 @@ class MILPSolver:
         assignment_str = {str(k): str(v) for k, v in assignment.items()}
 
         for rxn in self._ordered_reactions_for_exact(problem, map_rxn2temp):
-            present = {str(term.letter) for term in (*rxn.lhs, *rxn.rhs)}
+            present = {str(term.entity_label) for term in (*rxn.lhs, *rxn.rhs)}
 
             formula_mapping = {
-                letter: problem.molecules.formulas[assignment_str[letter]]
-                for letter in present
+                entity_label: problem.molecules.formulas[assignment_str[entity_label]]
+                for entity_label in present
             }
-            template_mapping = {letter: assignment_str[letter] for letter in present}
+            template_mapping = {label: assignment_str[label] for label in present}
 
             for constraint in self.validations:
                 cname = str(getattr(constraint, "name", constraint.__class__.__name__))
@@ -1350,19 +1408,19 @@ class MILPSolver:
     ) -> Optional[Dict[str, str]]:
         assignment: Dict[str, str] = {}
 
-        for letter, values in domains.items():
+        for entity_label, values in domains.items():
             chosen = [
                 str(cid)
                 for cid in values
-                if (str(letter), str(cid)) in x
-                and x[(str(letter), str(cid))].value() is not None
-                and float(x[(str(letter), str(cid))].value()) > 0.5
+                if (str(entity_label), str(cid)) in x
+                and x[(str(entity_label), str(cid))].value() is not None
+                and float(x[(str(entity_label), str(cid))].value()) > 0.5
             ]
 
             if len(chosen) != 1:
                 return None
 
-            assignment[str(letter)] = chosen[0]
+            assignment[str(entity_label)] = chosen[0]
 
         return assignment
 
@@ -1429,7 +1487,7 @@ class MILPSolver:
         solution-preserving.
         """
         raw_orbits = tuple(
-            tuple(sorted(str(letter) for letter in orbit))
+            tuple(sorted(str(entity_label) for entity_label in orbit))
             for orbit in (
                 self.last_analysis.symmetry_orbits
                 if self.last_analysis is not None
@@ -1525,7 +1583,7 @@ class MILPSolver:
             import pulp
         except ImportError as exc:
             raise ImportError(
-                "MILPSolver requires PuLP. Install it with: pip install pulp"
+                "MILPSolver requires PuLP. Install it with: pip install 'syndoku[milp]'"
             ) from exc
         return pulp
 

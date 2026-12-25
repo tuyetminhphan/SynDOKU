@@ -19,17 +19,37 @@ def formula_assignment_from_abstract(
     net: "AbstractedNetwork",
 ) -> Dict[str, HillFormula]:
     """
-    Build assignment letter -> HillFormula using the ground-truth mapping
-    (letter -> SMILES) contained in AbstractedNetwork.ground_truth.
+    Build assignment entity label -> HillFormula using the ground-truth mapping
+    (entity label -> SMILES) contained in AbstractedNetwork.ground_truth.
+
+    :param net: Abstracted network and its ground-truth assignment.
+    :return: Molecular formulas keyed by abstract entity label.
+
+    **Example**
+
+    .. code-block:: python
+
+        formulas = formula_assignment_from_abstract(abstracted_network)
     """
     out: Dict[str, HillFormula] = {}
-    for letter, smiles in (net.ground_truth or {}).items():
-        out[letter] = HillFormula.from_smiles(smiles, sum_comp=True)
+    for entity_label, smiles in (net.ground_truth or {}).items():
+        out[entity_label] = HillFormula.from_smiles(smiles, sum_comp=True)
     return out
 
 
 def smiles_assignment_from_abstract(net: "AbstractedNetwork") -> Dict[str, str]:
-    """Build assignment letter -> SMILES from AbstractedNetwork.ground_truth."""
+    """
+    Build assignment entity label -> SMILES from AbstractedNetwork.ground_truth.
+
+    :param net: Abstracted network and its ground-truth assignment.
+    :return: Concrete SMILES keyed by abstract entity label.
+
+    **Example**
+
+    .. code-block:: python
+
+        structures = smiles_assignment_from_abstract(abstracted_network)
+    """
     return dict(net.ground_truth or {})
 
 
@@ -42,7 +62,7 @@ def _rxn_to_rsmi_from_ground_truth(
 ) -> str:
     """
     Reconstruct reaction SMILES like "A.B>>C.D" from an abstract Reaction object
-    and a ground-truth mapping {letter -> smiles}.
+    and a ground-truth mapping {entity_label -> smiles}.
 
     Expands stoichiometric coefficients (e.g., 2A -> "smilesA.smilesA").
     """
@@ -50,9 +70,9 @@ def _rxn_to_rsmi_from_ground_truth(
     def expand_side(terms: Any) -> List[str]:
         out: List[str] = []
         for t in terms:
-            smi = ground_truth.get(t.letter)
+            smi = ground_truth.get(t.entity_label)
             if smi is None:
-                raise KeyError(f"Missing ground-truth SMILES for letter '{t.letter}'")
+                raise KeyError(f"Missing ground-truth SMILES for entity_label '{t.entity_label}'")
             out.extend([smi] * int(t.coeff))
         return out
 
@@ -72,9 +92,20 @@ def check_atom_conservation_abstract(
 
     If return_rsmi=True:
       - keys in result and entries in not_pass are reconstructed reaction SMILES
-        using net.ground_truth (letter->SMILES), e.g. "O.O=C>>..."
+        using net.ground_truth (entity label->SMILES), e.g. "O.O=C>>..."
     Else:
       - keys are str(rxn) (Reaction(...)) and not_pass contains those strings.
+
+    :param net: Abstracted network and its ground-truth assignment.
+    :param assignment: Mapping from abstract entity labels to assigned values.
+    :param return_rsmi: Whether to use reconstructed reaction SMILES as result keys.
+    :return: Per-reaction balance results and a list of failing reaction keys.
+
+    **Example**
+
+    .. code-block:: python
+
+        balanced, failures = check_atom_conservation_abstract(abstracted_network)
     """
     prob, gt = from_abstract(net, detect_symmetry=False)
     assign = (
@@ -102,19 +133,32 @@ def check_template_match_abstract(
     net: "AbstractedNetwork",
     *,
     assignment: Optional[Mapping[str, str]] = None,
-    map_rxn2temp: Optional[Mapping[Reaction, List[Template]]] = None,
+    map_rxn2temp: Optional[Mapping[str, List[Template]]] = None,
     explicit_h: Optional[bool] = None,
     implicit_temp: Optional[bool] = None,
     return_rsmi: bool = False,
-    **kwargs,
-) -> Tuple[Dict[str, Optional[bool]], List[str]]:
+    **kwargs: Any,
+) -> Tuple[Dict[str | Reaction, Optional[bool]], List[str | Reaction]]:
     """
-    Returns (result, not_pass).
+    Check each reaction against its candidate templates. A result of
+    ``None`` indicates that the reaction has no candidate template.
 
-    - result maps reaction -> True/False/None
-      * None means "cannot evaluate" because we don't have templates for that reaction.
-    - If return_rsmi=True, reaction keys / not_pass entries are reconstructed reaction SMILES
-      using net.ground_truth (letter->SMILES).
+    :param net: Abstracted network and its ground-truth assignment.
+    :param assignment: Mapping from abstract entity labels to assigned values.
+    :param map_rxn2temp: Candidate templates keyed by ``Reaction.rxn_str``.
+        Omit to derive the lookup from the problem's rules.
+    :param explicit_h: Whether to use the explicit-hydrogen template option.
+    :param implicit_temp: Whether to use the implicit-template option.
+    :param return_rsmi: Whether to use reconstructed reaction SMILES as keys.
+        The default uses abstract ``Reaction`` objects.
+    :param kwargs: Additional keyword options passed to template validation.
+    :return: Per-reaction template results and a list of failing reaction keys.
+
+    **Example**
+
+    .. code-block:: python
+
+        matches, failures = check_template_match_abstract(abstracted_network)
     """
     prob, gt = from_abstract(net, detect_symmetry=False)
     assign = (
@@ -134,8 +178,8 @@ def check_template_match_abstract(
         tm_kwargs["implicit_temp"] = implicit_temp
 
     gt = net.ground_truth or {}
-    result: Dict[str, Optional[bool]] = {}
-    not_pass: List[str] = []
+    result: Dict[str | Reaction, Optional[bool]] = {}
+    not_pass: List[str | Reaction] = []
 
     for rxn in prob.network:
         templates = map_rxn2temp.get(rxn.rxn_str, "")
@@ -162,19 +206,33 @@ def check_all_abstract(
     implicit_temp: Optional[bool] = None,
     template_kwargs: Optional[dict] = None,
     return_rsmi: bool = False,
-) -> Dict[str, Dict[str, Optional[bool]]]:
+) -> Dict[str | Reaction, Dict[str, Optional[bool]]]:
     """
-    Returns:
-      {
-        "<reaction_key>": {"atom_balance": True, "template_match": True/False/None},
-        ...
-      }
+    Check atom balance and optionally template compatibility for every reaction.
 
-    If return_rsmi=True, <reaction_key> is reconstructed reaction SMILES using net.ground_truth.
+    With ``return_rsmi=True``, both check results are grouped by reaction
+    SMILES. By default, atom-balance results are keyed by reaction text and
+    template results by ``Reaction`` objects. Disabling template checking
+    omits the ``template_match`` field.
+
+    :param net: Abstracted network and its ground-truth assignment.
+    :param do_template: Whether to validate reaction templates in addition to atom
+        balance.
+    :param explicit_h: Whether to use the explicit-hydrogen template option.
+    :param implicit_temp: Whether to use the implicit-template option.
+    :param template_kwargs: Additional template validation options.
+    :param return_rsmi: Whether to use reconstructed reaction SMILES as result keys.
+    :return: Per-reaction outcomes for the requested validation checks.
+
+    **Example**
+
+    .. code-block:: python
+
+        checks = check_all_abstract(abstracted_network, do_template=False)
     """
     atom_res, _ = check_atom_conservation_abstract(net, return_rsmi=return_rsmi)
 
-    result: Dict[str, Dict[str, Optional[bool]]] = {}
+    result: Dict[str | Reaction, Dict[str, Optional[bool]]] = {}
     for k in atom_res:
         result[k] = {
             "atom_balance": atom_res.get(k),

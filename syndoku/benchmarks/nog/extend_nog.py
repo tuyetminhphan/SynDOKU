@@ -490,7 +490,7 @@ def _extend_with_symmetry_bundles(
     candidates = tuple(
         reaction
         for reaction in normalized_candidates
-        if reaction.species.issubset(base_molecules)
+        if reaction.entities.issubset(base_molecules)
     )
     bundles = _build_symmetry_closed_bundles(
         candidates,
@@ -726,7 +726,31 @@ def extend_nog(
     target_symmetry_orbit_sizes: Sequence[int] | None = None,
     overwrite: bool = False,
 ) -> list[Path]:
-    """Create nested reaction-count extensions with an unchanged molecule set."""
+    """
+    Create nested reaction-count extensions with an unchanged molecule set.
+
+    :param input_path: Path to the input file.
+    :param target_reactions: Desired total number of reactions.
+    :param add_reactions: Number of reactions to add to the existing network.
+    :param output_dir: Directory where generated files are written.
+    :param rule_dir: Directory containing the reaction rules.
+    :param example_index: Zero-based index of the example in a benchmark file.
+    :param attempts: Maximum number of randomized attempts.
+    :param max_shells: Maximum number of reaction expansion steps.
+    :param max_carbons: Maximum carbon count per generated molecule.
+    :param candidate_edge_limit: Limit on the number of candidate reaction edges.
+    :param random_seed: Seed for reproducible random choices.
+    :param reaction_pattern_ratios: Relative target counts for each reaction pattern.
+    :param target_symmetry_orbit_sizes: Requested sizes of the nontrivial symmetry orbits.
+    :param overwrite: Whether existing output files may be replaced.
+    :return: Paths to the generated extension files.
+
+    **Example**
+
+    .. code-block:: python
+
+        paths = extend_nog(Path("nog_8_seed0.json"), add_reactions=[4])
+    """
     if (target_reactions is None) == (add_reactions is None):
         raise ValueError("Specify exactly one of target_reactions or add_reactions")
 
@@ -853,7 +877,30 @@ def extend_nog_chains(  # noqa: C901
     target_symmetry_orbit_sizes: Sequence[int] | None = None,
     overwrite: bool = False,
 ) -> list[Path]:
-    """Extend same-seed inputs as molecule- and reaction-nested chains."""
+    """
+    Extend same-seed inputs as molecule- and reaction-nested chains.
+
+    :param input_paths: Paths to the input networks.
+    :param reaction_multiplier: Factor used to compute the target reaction count.
+    :param output_dir: Directory where generated files are written.
+    :param rule_dir: Directory containing the reaction rules.
+    :param example_index: Zero-based index of the example in a benchmark file.
+    :param attempts: Maximum number of randomized attempts.
+    :param max_shells: Maximum number of reaction expansion steps.
+    :param max_carbons: Maximum carbon count per generated molecule.
+    :param candidate_edge_limit: Limit on the number of candidate reaction edges.
+    :param random_seed: Seed for reproducible random choices.
+    :param reaction_pattern_ratios: Relative target counts for each reaction pattern.
+    :param target_symmetry_orbit_sizes: Requested sizes of the nontrivial symmetry orbits.
+    :param overwrite: Whether existing output files may be replaced.
+    :return: Paths to the generated nested chains.
+
+    **Example**
+
+    .. code-block:: python
+
+        paths = extend_nog_chains([Path("nog_8_seed0.json")], reaction_multiplier=2)
+    """
     reaction_multiplier = Fraction(str(reaction_multiplier))
     if reaction_multiplier <= 1:
         raise ValueError("reaction_multiplier must be greater than one")
@@ -1035,7 +1082,33 @@ def find_largest_feasible_reaction_multiplier(  # noqa: C901
     target_symmetry_orbit_sizes: Sequence[int] | None = None,
     overwrite: bool = False,
 ) -> tuple[Fraction, list[Path]]:
-    """Find and save the largest multiplier feasible for every input chain."""
+    """
+    Find and save the largest multiplier feasible for every input chain.
+
+    :param input_paths: Paths to the input networks.
+    :param multiplier_range: Candidate range of reaction-count multipliers to evaluate.
+    :param output_dir: Directory where generated files are written.
+    :param rule_dir: Directory containing the reaction rules.
+    :param example_index: Zero-based index of the example in a benchmark file.
+    :param attempts: Maximum number of randomized attempts.
+    :param max_shells: Maximum number of reaction expansion steps.
+    :param max_carbons: Maximum carbon count per generated molecule.
+    :param candidate_edge_limit: Limit on the number of candidate reaction edges.
+    :param random_seed: Seed for reproducible random choices.
+    :param reaction_pattern_ratios: Relative target counts for each reaction pattern.
+    :param target_symmetry_orbit_sizes: Requested sizes of the nontrivial symmetry orbits.
+    :param overwrite: Whether existing output files may be replaced.
+    :return: Largest feasible multiplier and paths to the saved networks.
+
+    **Example**
+
+    .. code-block:: python
+
+        multiplier, paths = find_largest_feasible_reaction_multiplier(
+            [Path("nog_8_seed0.json")],
+            multiplier_range=[Fraction(3, 2), Fraction(2)],
+        )
+    """
     try:
         lower, upper = tuple(multiplier_range)
     except (TypeError, ValueError) as exc:
@@ -1279,6 +1352,15 @@ def _parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
+    """
+    Run this benchmark command.
+
+    **Example**
+
+    .. code-block:: console
+
+        $ python -m syndoku.benchmarks.nog.extend_nog --help
+    """
     args = _parse_args()
     input_paths = _resolve_input_paths(args.inputs)
     print(f"Found {len(input_paths)} input JSON file(s)")

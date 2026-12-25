@@ -18,10 +18,8 @@ class KEGGClient:
 
     :param base_url:
         Base KEGG REST endpoint.
-    :type base_url: str
     :param timeout:
         Request timeout in seconds.
-    :type timeout: float
 
     Example
     -------
@@ -43,11 +41,9 @@ class KEGGClient:
 
         :param path:
             Relative KEGG REST path, for example ``"get/hsa00010"``.
-        :type path: str
 
         :returns:
             Raw text returned by the KEGG REST API.
-        :rtype: str
 
         :raises requests.HTTPError:
             Raised when the server responds with an HTTP error status.
@@ -78,12 +74,10 @@ class KEGGClient:
 
         :param path:
             Relative KEGG REST path.
-        :type path: str
 
         :returns:
             Response text if the request succeeds, otherwise ``None`` when an
             HTTP error occurs.
-        :rtype: Optional[str]
 
         :raises requests.RequestException:
             Raised for non-HTTP request failures, such as connection errors or

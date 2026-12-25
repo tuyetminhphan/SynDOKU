@@ -54,11 +54,35 @@ class GraphormerMapper:
             )
 
     def map_reaction(self, reaction_smiles: str) -> str:
+        """
+        Atom-map one reaction SMILES with Graphormer.
+
+        :param reaction_smiles: Reaction SMILES to map or parse.
+        :return: Mapped reaction SMILES.
+
+        **Example**
+
+        .. code-block:: python
+
+            mapped = mapper.map_reaction("CCO>>COC")
+        """
         reaction = _chython_smiles(str(reaction_smiles))
         reaction.attention_mapping()
         return format(reaction, "m")
 
     def map_reactions(self, reaction_smiles_list: list[str]) -> list[Optional[str]]:
+        """
+        Atom-map reaction SMILES in input order.
+
+        :param reaction_smiles_list: Reaction SMILES to atom-map in order.
+        :return: Mapped reaction SMILES or missing entries in input order.
+
+        **Example**
+
+        .. code-block:: python
+
+            mapped = mapper.map_reactions(["CCO>>COC", "COC>>CCO"])
+        """
         mapped: list[Optional[str]] = []
         for reaction_smiles in reaction_smiles_list:
             try:
@@ -82,14 +106,12 @@ class KEGGExtractor:
     :param client:
         Optional KEGG REST client. When omitted, a default :class:`KEGGClient`
         instance is created during :meth:`__post_init__`.
-    :type client: Optional[KEGGClient]
     :param mapper_cls:
         Optional atom-mapper class used by :meth:`atom_map_reactions`. The
         default is :class:`GraphormerMapper`, which wraps Chython's
         Graphormer/attention mapper. Custom mappers may provide either
         ``map_reaction``, ``map_reactions``, or RXNMapper-compatible
         ``get_attention_guided_atom_maps``.
-    :type mapper_cls: Optional[type[Any]]
 
     Example
     -------
@@ -118,14 +140,11 @@ class KEGGExtractor:
 
         :param data:
             JSON-serializable data to write.
-        :type data: Mapping[str, Any]
         :param save_as:
             Optional output path.
-        :type save_as: Optional[str]
 
         :returns:
             ``None``.
-        :rtype: None
 
         Example
         -------
@@ -143,12 +162,10 @@ class KEGGExtractor:
 
         :param pathway_id:
             KEGG pathway identifier such as ``"hsa00010"``.
-        :type pathway_id: str
 
         :returns:
             Canonical KEGG module identifiers such as ``["M00001",
             "M00002"]``.
-        :rtype: list[str]
 
         Example
         -------
@@ -174,11 +191,9 @@ class KEGGExtractor:
 
         :param module_id:
             KEGG module identifier such as ``"M00001"``.
-        :type module_id: str
 
         :returns:
             Sorted unique KEGG reaction identifiers.
-        :rtype: list[str]
 
         Example
         -------
@@ -201,11 +216,9 @@ class KEGGExtractor:
 
         :param reaction_id:
             KEGG reaction identifier such as ``"R00200"``.
-        :type reaction_id: str
 
         :returns:
             Equation string when present, otherwise ``None``.
-        :rtype: Optional[str]
 
         Example
         -------
@@ -223,11 +236,9 @@ class KEGGExtractor:
 
         :param module_id:
             KEGG module identifier.
-        :type module_id: str
 
         :returns:
             Mapping from reaction identifier to equation string.
-        :rtype: dict[str, Optional[str]]
 
         Example
         -------
@@ -250,11 +261,9 @@ class KEGGExtractor:
 
         :param pathway_id:
             KEGG pathway identifier.
-        :type pathway_id: str
 
         :returns:
             Mapping of the form ``{module_id: {reaction_id: equation}}``.
-        :rtype: dict[str, dict[str, Optional[str]]]
 
         Example
         -------
@@ -276,11 +285,9 @@ class KEGGExtractor:
 
         :param compound_id:
             KEGG compound identifier such as ``"C00001"``.
-        :type compound_id: str
 
         :returns:
             Primary compound name if available, otherwise ``None``.
-        :rtype: Optional[str]
 
         Example
         -------
@@ -302,11 +309,9 @@ class KEGGExtractor:
 
         :param compound_id:
             KEGG compound identifier.
-        :type compound_id: str
 
         :returns:
             MOL block text when available, otherwise ``None``.
-        :rtype: Optional[str]
 
         Example
         -------
@@ -329,12 +334,10 @@ class KEGGExtractor:
 
         :param compound_ids:
             KEGG compound identifiers.
-        :type compound_ids: list[str]
 
         :returns:
             Compound table of the form
             ``{cid: {"id", "name", "smiles", "molblock"}}``.
-        :rtype: dict[str, dict[str, Any]]
 
         Example
         -------
@@ -368,14 +371,11 @@ class KEGGExtractor:
 
         :param parsed_by_rid:
             Parsed equation objects keyed by reaction identifier.
-        :type parsed_by_rid: Mapping[str, Any]
         :param compounds_by_cid:
             Compound table keyed by KEGG compound identifier.
-        :type compounds_by_cid: Mapping[str, Mapping[str, Any]]
 
         :returns:
             Tuple ``(reaction_smiles_by_id, missing_by_id)``.
-        :rtype: tuple[dict[str, str], dict[str, dict[str, list[str]]]]
 
         Example
         -------
@@ -415,15 +415,12 @@ class KEGGExtractor:
 
         :param reaction_smiles_by_id:
             Mapping ``{reaction_id: reaction_smiles}``.
-        :type reaction_smiles_by_id: Mapping[str, str]
         :param explicit_h:
             Override whether to convert reaction SMILES to explicit-H form
             before mapping. If omitted, ``self.make_hydrogens_explicit`` is used.
-        :type explicit_h: Optional[bool]
 
         :returns:
             Mapping ``{reaction_id: mapped_reaction_smiles_or_none}``.
-        :rtype: dict[str, Optional[str]]
 
         Example
         -------
@@ -506,14 +503,11 @@ class KEGGExtractor:
 
         :param equations_by_rid:
             Reaction equations keyed by reaction identifier.
-        :type equations_by_rid: dict[str, Optional[str]]
         :param compounds_by_cid:
             Compound records keyed by KEGG compound identifier.
-        :type compounds_by_cid: Mapping[str, Mapping[str, Any]]
 
         :returns:
             Report containing missing compounds and per-reaction provenance.
-        :rtype: dict[str, Any]
 
         Example
         -------
@@ -571,20 +565,15 @@ class KEGGExtractor:
 
         :param equations_by_rid:
             Reaction equations keyed by reaction identifier.
-        :type equations_by_rid: dict[str, Optional[str]]
         :param smiles_by_rid:
             Optional reaction SMILES keyed by reaction identifier.
-        :type smiles_by_rid: Optional[Mapping[str, str]]
         :param rules_by_rid:
             Optional atom-mapped reaction strings keyed by reaction identifier.
-        :type rules_by_rid: Optional[Mapping[str, Optional[str]]]
         :param molecules_by_cid:
             Optional molecule table keyed by compound identifier.
-        :type molecules_by_cid: Optional[Mapping[str, Mapping[str, Any]]]
 
         :returns:
             Dictionary with ``"reactions"`` and ``"molecules"`` entries.
-        :rtype: dict[str, Any]
 
         Example
         -------
@@ -643,20 +632,15 @@ class KEGGExtractor:
 
         :param module_id:
             KEGG module ID.
-        :type module_id: str
         :param with_compounds:
             Whether to resolve compound names, MOL blocks, and SMILES strings.
-        :type with_compounds: bool
         :param with_atom_maps:
             Whether to compute atom-mapped reactions.
-        :type with_atom_maps: bool
         :param save_as:
             Optional output path for writing the JSON block to disk.
-        :type save_as: Optional[str]
 
         :returns:
             Module JSON dictionary.
-        :rtype: dict[str, Any]
 
         Example
         -------
@@ -733,20 +717,15 @@ class KEGGExtractor:
 
         :param pathway_id:
             KEGG pathway ID.
-        :type pathway_id: str
         :param with_compounds:
             Whether to resolve compound records.
-        :type with_compounds: bool
         :param with_atom_maps:
             Whether to compute atom-mapped reactions.
-        :type with_atom_maps: bool
         :param save_as:
             Optional output path for writing the JSON block to disk.
-        :type save_as: Optional[str]
 
         :returns:
             Pathway JSON dictionary.
-        :rtype: dict[str, Any]
 
         Example
         -------

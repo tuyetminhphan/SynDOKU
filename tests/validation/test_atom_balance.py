@@ -46,7 +46,7 @@ class TestAtomBalance(unittest.TestCase):
 
     def test_missing_assignment_key_raises_keyerror(self):
         """
-        If the reaction refers to a letter not provided in assignment, a KeyError is expected.
+        An entity missing from the assignment raises KeyError.
         """
         rxn = Reaction.parse("Z >> B")
         assignment = {

@@ -30,9 +30,9 @@ class TestIOGroupPruner(unittest.TestCase):
             "C": ["h4", "o2", "__UNKNOWN__"],
         }
         self.index = {}
-        for letter in self.working:
-            IOGroupPruner._refresh_letter_index(
-                letter,
+        for entity_label in self.working:
+            IOGroupPruner._refresh_entity_label_index(
+                entity_label,
                 self.working,
                 self.keys,
                 self.index,

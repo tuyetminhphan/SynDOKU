@@ -16,18 +16,18 @@ class TestNoGood(unittest.TestCase):
         self.assertFalse(nogood.violated_by({"A": "x"}))
         store = SBDSNoGoodStore((Orbit.from_any("AB"),), nogoods=[nogood, nogood])
         self.assertEqual(len(store.nogoods), 1)
-        self.assertTrue(store.violated({"A": "x", "B": "y"}, focus_letter="A"))
-        self.assertFalse(store.violated({"A": "x", "B": "y"}, focus_letter="C"))
+        self.assertTrue(store.violated({"A": "x", "B": "y"}, focus_entity_label="A"))
+        self.assertFalse(store.violated({"A": "x", "B": "y"}, focus_entity_label="C"))
 
     def test_learning_swaps_and_permutations(self) -> None:
-        """Learn two-letter swaps and capped larger-orbit permutations."""
+        """Learn pairwise entity permutations and capped larger-orbit permutations."""
         pair = SBDSNoGoodStore((Orbit.from_any("AB"),))
-        pair.on_failure({"A": "x", "B": "y", "C": "context"}, focus_letter="A")
+        pair.on_failure({"A": "x", "B": "y", "C": "context"}, focus_entity_label="A")
         self.assertTrue(pair.violated({"A": "y", "B": "x", "C": "context"}))
         count = len(pair.nogoods)
         pair.on_failure({"A": "x", "B": "x"})
-        pair.on_failure({"A": "x"}, focus_letter="A")
-        pair.on_failure({"A": "x", "B": "y"}, focus_letter="C")
+        pair.on_failure({"A": "x"}, focus_entity_label="A")
+        pair.on_failure({"A": "x", "B": "y"}, focus_entity_label="C")
         self.assertEqual(len(pair.nogoods), count)
 
         triple = SBDSNoGoodStore((Orbit.from_any("ABC"),), max_permutations=2)

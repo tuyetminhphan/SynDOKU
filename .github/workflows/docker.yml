@@ -32,7 +32,12 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Smoke test image
-        run: docker run --rm syndoku:ci
+        run: |
+          docker run --rm syndoku:ci
+          docker run --rm \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/data/toy_instances.json,target=/tmp/problem.json,readonly" \
+            syndoku:ci /tmp/problem.json --example-id ex_9 |
+            jq -e '.solution_count == 1'
 
   publish:
     if: github.event_name == 'release'

@@ -28,7 +28,24 @@ def compare_results(
     milp_csv: str | Path = DEFAULT_MILP_CSV,
     output_csv: str | Path = DEFAULT_OUTPUT_CSV,
 ) -> pd.DataFrame:
-    """Create a network/run-level paired MILP versus backtracking table."""
+    """
+    Create a network/run-level paired MILP versus backtracking table.
+
+    :param backtrack_csv: Path to the backtracking benchmark CSV.
+    :param milp_csv: Path to the MILP benchmark CSV.
+    :param output_csv: Destination CSV path.
+    :return: Table of paired MILP and backtracking benchmark results.
+
+    **Example**
+
+    .. code-block:: python
+
+        table = compare_results(
+            backtrack_csv="backtrack.csv",
+            milp_csv="milp.csv",
+            output_csv="comparison.csv",
+        )
+    """
     backtrack = pd.read_csv(backtrack_csv)
     milp = pd.read_csv(milp_csv)
 
@@ -158,6 +175,18 @@ def compare_results(
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """
+    Build the command-line argument parser for this benchmark.
+
+    :return: Configured argument parser.
+
+    **Example**
+
+    .. code-block:: python
+
+        parser = build_parser()
+        parser.print_help()
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--backtrack-csv", type=Path, default=DEFAULT_BACKTRACK_CSV)
     parser.add_argument("--milp-csv", type=Path, default=DEFAULT_MILP_CSV)
@@ -166,6 +195,19 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    """
+    Run this benchmark command.
+
+    :param argv: Command-line arguments without the program name. Use ``None`` for the
+        process arguments.
+    :return: Process exit status.
+
+    **Example**
+
+    .. code-block:: console
+
+        $ python -m syndoku.benchmarks.milp.compare_results --help
+    """
     options = build_parser().parse_args(argv)
     compare_results(
         backtrack_csv=options.backtrack_csv,
