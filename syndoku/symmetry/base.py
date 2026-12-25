@@ -5,27 +5,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Dict, FrozenSet, Iterable, List, Mapping, Tuple
 
-Letter = str
+EntityLabel = str
+Letter = EntityLabel
 Candidate = str
-Assignment = Mapping[Letter, Candidate]
-Domains = Dict[Letter, List[Candidate]]
+Assignment = Mapping[EntityLabel, Candidate]
+Domains = Dict[EntityLabel, List[Candidate]]
 
 
-def _default_value_key(v: Candidate) -> Tuple:
-    """
-    Return a stable default ordering key for candidate values.
-
-    This helper is used to impose a deterministic ordering when sorting candidate
-    values inside symmetry orbits.
-
-    If you want chemistry-aware ordering, pass a different ``value_key`` such as
-    ``(mass, smiles)`` or ``(formula_vector, smiles)``.
-
-    :param v: Candidate value to be ordered.
-    :type v: Candidate
-    :return: A sortable key. By default this is the candidate itself.
-    :rtype: Tuple[str]
-    """
+def _default_value_key(v: Candidate) -> tuple[Candidate]:
+    """Order candidate IDs lexicographically."""
     return (v,)
 
 
@@ -35,49 +23,67 @@ class Orbit:
     Independently permutable symmetry block, stored in canonical sorted order.
 
     Every permutation within a block must preserve the problem while fixing all
-    letters outside that block. This is stronger than membership in the same
-    mathematical automorphism-group orbit, where mapping two letters may require
+    entity labels outside that block. This is stronger than membership in the same
+    mathematical automorphism-group orbit, where mapping two entity labels may require
     simultaneous changes elsewhere. Storing the block as a sorted tuple ensures
     a canonical, deterministic form.
 
-    :param letters: Letters belonging to the orbit in canonical sorted order.
-    :type letters: Tuple[Letter, ...]
+    :param entity_labels: Entity labels belonging to the orbit in canonical sorted order.
     """
 
-    letters: Tuple[Letter, ...]
+    entity_labels: Tuple[EntityLabel, ...]
+
+    @property
+    def letters(self) -> Tuple[EntityLabel, ...]:
+        """Compatibility alias for :attr:`entity_labels`."""
+        return self.entity_labels
 
     @staticmethod
-    def from_any(letters: Iterable[Letter]) -> "Orbit":
+    def from_any(entity_labels: Iterable[EntityLabel]) -> "Orbit":
         """
-        Construct an :class:`~Orbit` from any iterable of letters.
+        Construct an :class:`~Orbit` from any iterable of entity labels.
 
         The input is normalized by:
         - converting items to ``str``,
         - de-duplicating,
         - sorting.
 
-        The resulting orbit must contain at least two distinct letters.
+        The resulting orbit must contain at least two distinct entity labels.
 
-        :param letters: Iterable of letters (or letter-like objects) to include.
-        :type letters: Iterable[Letter]
-        :raises ValueError: If fewer than two distinct letters are provided.
+        :param entity_labels: Labels or values that can be converted to labels with ``str``.
+        :raises ValueError: If fewer than two distinct entity labels are provided.
         :return: A normalized orbit instance.
-        :rtype: Orbit
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.symmetry.base import Orbit
+            >>> orbit = Orbit.from_any(["A", "B"])
+            >>> orbit.entity_labels
+            ('A', 'B')
         """
 
-        ls = tuple(sorted(set(str(x) for x in letters)))
+        ls = tuple(sorted(set(str(x) for x in entity_labels)))
         if len(ls) < 2:
-            raise ValueError("Orbit must contain at least 2 letters.")
+            raise ValueError("Orbit must contain at least 2 entity_labels.")
         return Orbit(ls)
 
-    def as_frozenset(self) -> FrozenSet[Letter]:
+    def as_frozenset(self) -> FrozenSet[EntityLabel]:
         """
-        Return the orbit letters as a :class:`frozenset`.
+        Return the orbit entity labels as a :class:`frozenset`.
 
         This is convenient for using orbits as dictionary keys while maintaining
         orbit-invariant behavior.
 
-        :return: Frozen set of orbit letters.
-        :rtype: FrozenSet[Letter]
+        :return: Frozen set of orbit entity labels.
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.symmetry.base import Orbit
+            >>> sorted(Orbit.from_any(["A", "B"]).as_frozenset())
+            ['A', 'B']
         """
-        return frozenset(self.letters)
+        return frozenset(self.entity_labels)

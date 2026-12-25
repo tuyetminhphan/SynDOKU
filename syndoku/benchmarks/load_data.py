@@ -20,6 +20,8 @@ def from_json(
 
     This loader supports template pools with JSON-encoded reaction-center graphs:
 
+    :param reaction_pattern_order: Order in which to sort reaction patterns.
+
     .. code-block:: python
 
         {
@@ -37,15 +39,11 @@ def from_json(
     the :class:`Problem`.
 
     :param path: Path to the JSON file.
-    :type path: str
     :param example_id: If the file has multiple examples, choose the one with this
         ``id``. If ``None`` and only one example exists, that one is used.
-    :type example_id: Optional[str]
     :param detect_symmetry: Whether to detect symmetry orbits.
-    :type detect_symmetry: bool
     :return: ``(problem, ground_truth)`` where ``ground_truth`` maps
-        letter -> SMILES/formula, or ``None``.
-    :rtype: Tuple[Problem, Optional[Dict[str, str]]]
+        entity label -> SMILES/formula, or ``None``.
     """
     # ``detect_symmetry`` remains in this compatibility function's signature;
     # derived analysis now belongs to ProblemAnalyzer rather than file loading.
@@ -70,11 +68,15 @@ def from_abstract(
     rc records. ``decode_tpool_from_json`` safely supports both.
 
     :param net: AbstractedNetwork instance.
-    :type net: AbstractedNetwork
     :param detect_symmetry: Whether to detect symmetry orbits.
-    :type detect_symmetry: bool
     :return: ``(problem, ground_truth)``.
-    :rtype: Tuple[Problem, Optional[Dict[str, str]]]
+    :param reaction_pattern_order: Order in which to sort reaction patterns.
+
+    **Example**
+
+    .. code-block:: python
+
+        from_abstract(abstracted_network)
     """
     tpool = decode_tpool_from_json(net.tpool or {})
 

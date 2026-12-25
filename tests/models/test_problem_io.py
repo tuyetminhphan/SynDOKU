@@ -51,6 +51,28 @@ class TestProblemJSON(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "network.reactions"):
                 ProblemJSON.load(path)
 
+    def test_fixed_assignment_round_trip(self) -> None:
+        """Save fixed assignments and read them separately from ground truth."""
+        problem = ProblemBuilder.from_strings(
+            reactions=["A>>B"], molecular_formulas={"m1": "H2", "m2": "H2"}
+        )
+        fixed_assignment = {"A": "m2"}
+        ground_truth = {"A": "m1", "B": "m2"}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "problem.json"
+            ProblemJSON.dump(
+                problem,
+                path,
+                ground_truth=ground_truth,
+                fixed_assignment=fixed_assignment,
+            )
+            loaded, truth, fixed = ProblemJSON.load_with_fixed_assignment(path)
+            self.assertEqual(ProblemJSON.load(path), (loaded, truth))
+
+        self.assertEqual(loaded, problem)
+        self.assertEqual(truth, ground_truth)
+        self.assertEqual(fixed, fixed_assignment)
+
     def test_loads_smiles_only_records(self) -> None:
         problem, _ = ProblemJSON.from_dict(
             {

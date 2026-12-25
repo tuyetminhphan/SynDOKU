@@ -25,7 +25,7 @@ class TestCheckAbstract(unittest.TestCase):
             reactions=["2A>>B"],
             tpool={},
             ground_truth={"A": "[H][H]", "B": "[H][H].[H][H]"},
-            mol_to_letter={},
+            mol_to_entity_label={},
         )
 
     def test_assignments_and_rsmi(self) -> None:

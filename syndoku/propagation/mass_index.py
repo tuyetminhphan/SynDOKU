@@ -16,11 +16,14 @@ from typing import (
     Tuple,
 )
 
+from ..chem.elements import MONOISOTOPIC_MASSES
+from ..chem.formula import HillFormula
+
 
 @dataclass(frozen=True)
 class MassIndexEntry:
     """
-    Per-letter mass index.
+    Per-entity label mass index.
 
     - masses: sorted known masses (integers, already scaled)
     - ids: candidate ids aligned with masses
@@ -40,11 +43,15 @@ def default_mass_getter(formula_obj: Any) -> float:
     Default mass getter using ``formula_obj.monoisotopic_mass()``.
 
     :param formula_obj: Formula-like object.
-    :type formula_obj: Any
     :return: Monoisotopic mass.
-    :rtype: float
     :raises TypeError: If the object does not implement
         ``.monoisotopic_mass()``.
+
+    **Example**
+
+    .. code-block:: python
+
+        mass = default_mass_getter(HillFormula.parse("H2O"))
     """
     fn = getattr(formula_obj, "monoisotopic_mass", None)
     if fn is None or not callable(fn):
@@ -60,53 +67,70 @@ def compute_candidate_masses(
     unknown_token: str = "__UNKNOWN__",
 ) -> Dict[str, Optional[int]]:
     """
-    Precompute quantized masses for pool candidates.
+    Precompute quantized masses for molecule candidates.
 
-    Returns ``candidate_id -> scaled_int_mass`` or ``None`` if unknown.
+    For molecular formulas, scale each element's mass before summing its
+    contributions. This keeps scaled mass additive across balanced reactions.
 
     :param candidate_formula: Mapping from candidate ID to formula-like object.
-    :type candidate_formula: Mapping[str, Any]
     :param mass_scale: Integer quantization scale.
-    :type mass_scale: int
-    :param mass_getter: Optional custom mass getter.
-    :type mass_getter: Optional[Callable[[Any], float]]
-    :param unknown_token: Special token representing an unknown species.
-    :type unknown_token: str
-    :return: Mapping from candidate ID to quantized mass or ``None``.
-    :rtype: Dict[str, Optional[int]]
+    :param mass_getter: Optional custom molecular mass getter. Its results
+        are scaled and rounded per candidate.
+    :param unknown_token: Special token representing an unknown entity.
+    :return: Scaled mass by candidate ID, with ``None`` for unknown masses.
+
+    **Example**
+
+    .. code-block:: pycon
+
+        >>> from syndoku.chem.formula import HillFormula
+        >>> from syndoku.propagation.mass_index import compute_candidate_masses
+        >>> water = HillFormula.parse("H2O")
+        >>> compute_candidate_masses({"water": water}, mass_scale=1000)
+        {'water': 18011}
     """
     getter = mass_getter or default_mass_getter
+    scaled_element_masses = {
+        element: round(mass * mass_scale) for element, mass in MONOISOTOPIC_MASSES.items()
+    }
     out: Dict[str, Optional[int]] = {}
     for cid, obj in candidate_formula.items():
         if str(cid) == str(unknown_token):
             out[str(cid)] = None
             continue
         try:
-            m = float(getter(obj))
-            out[str(cid)] = int(round(m * float(mass_scale)))
+            if mass_getter is None and isinstance(obj, HillFormula):
+                out[str(cid)] = sum(
+                    scaled_element_masses[element] * count
+                    for element, count in obj.elements.items()
+                )
+            else:
+                out[str(cid)] = round(float(getter(obj)) * mass_scale)
         except Exception:
             out[str(cid)] = None
     return out
 
 
-def build_mass_index_for_letter(
+def build_mass_index_for_entity_label(
     cids: Sequence[str],
     candidate_mass: Mapping[str, Optional[int]],
     unknown_token: str = "__UNKNOWN__",
 ) -> MassIndexEntry:
     """
-    Build a mass index for one letter domain.
+    Build a mass index for one entity label domain.
 
     Unknown masses and the unknown token are placed in ``entry.unknown``.
 
-    :param cids: Candidate IDs for one letter.
-    :type cids: Sequence[str]
+    :param cids: Candidate IDs for one entity label.
     :param candidate_mass: Mapping from candidate ID to quantized mass or ``None``.
-    :type candidate_mass: Mapping[str, Optional[int]]
-    :param unknown_token: Special token representing an unknown species.
-    :type unknown_token: str
+    :param unknown_token: Special token representing an unknown entity.
     :return: Mass index entry.
-    :rtype: MassIndexEntry
+
+    **Example**
+
+    .. code-block:: python
+
+        entry = build_mass_index_for_entity_label(["H2", "H4"], {"H2": 2, "H4": 4})
     """
     pairs: List[Tuple[int, str]] = []
     unknown: List[str] = []
@@ -134,19 +158,24 @@ def build_mass_index(
     unknown_token: str = "__UNKNOWN__",
 ) -> MassIndex:
     """
-    Build per-letter mass indexes.
+    Build a mass index for each entity.
 
-    :param domains: Mapping from letter to domain candidates.
-    :type domains: Mapping[str, Sequence[str]]
+    :param domains: Mapping from entity label to domain candidates.
     :param candidate_mass: Mapping from candidate ID to quantized mass or ``None``.
-    :type candidate_mass: Mapping[str, Optional[int]]
-    :param unknown_token: Special token representing an unknown species.
-    :type unknown_token: str
-    :return: Per-letter mass index.
-    :rtype: MassIndex
+    :param unknown_token: Special token representing an unknown entity.
+    :return: Per-entity label mass index.
+
+    **Example**
+
+    .. code-block:: pycon
+
+        >>> from syndoku.propagation.mass_index import build_mass_index
+        >>> index = build_mass_index({"A": ["H2", "H4"]}, {"H2": 2, "H4": 4})
+        >>> index["A"].masses
+        [2, 4]
     """
     return {
-        L: build_mass_index_for_letter(
+        L: build_mass_index_for_entity_label(
             domains[L], candidate_mass, unknown_token=unknown_token
         )
         for L in domains
@@ -158,9 +187,13 @@ def mass_min_max(masses: Sequence[int]) -> Tuple[Optional[int], Optional[int]]:
     Return minimum and maximum of a sorted mass list.
 
     :param masses: Sorted mass sequence.
-    :type masses: Sequence[int]
     :return: ``(min_mass, max_mass)`` or ``(None, None)`` if empty.
-    :rtype: Tuple[Optional[int], Optional[int]]
+
+    **Example**
+
+    .. code-block:: python
+
+        bounds = mass_min_max([2, 4, 8])
     """
     if not masses:
         return None, None
@@ -168,11 +201,39 @@ def mass_min_max(masses: Sequence[int]) -> Tuple[Optional[int], Optional[int]]:
 
 
 def keep_leq(entry: MassIndexEntry, ub: int) -> List[str]:
+    """
+    Keep candidates at or below an upper mass bound and retain candidates with unknown mass.
+
+    :param entry: Sorted mass index for one entity domain.
+    :param ub: Inclusive upper mass bound.
+    :return: Candidates at or below the bound and candidates with unknown mass.
+
+    **Example**
+
+    .. code-block:: python
+
+        entry = build_mass_index_for_entity_label(["H2", "H4"], {"H2": 2, "H4": 4})
+        kept = keep_leq(entry, 2)
+    """
     j = bisect_right(entry.masses, int(ub))
     return entry.ids[:j] + entry.unknown
 
 
 def keep_geq(entry: MassIndexEntry, lb: int) -> List[str]:
+    """
+    Keep candidates at or above a lower mass bound and retain candidates with unknown mass.
+
+    :param entry: Sorted mass index for one entity domain.
+    :param lb: Inclusive lower mass bound.
+    :return: Candidates at or above the bound and candidates with unknown mass.
+
+    **Example**
+
+    .. code-block:: python
+
+        entry = build_mass_index_for_entity_label(["H2", "H4"], {"H2": 2, "H4": 4})
+        kept = keep_geq(entry, 4)
+    """
     j = bisect_left(entry.masses, int(lb))
     return entry.ids[j:] + entry.unknown
 
@@ -184,13 +245,16 @@ def keep_between(entry: MassIndexEntry, lo: int, hi: int) -> List[str]:
     Unknown-mass candidates are retained conservatively.
 
     :param entry: Mass index entry.
-    :type entry: MassIndexEntry
     :param lo: Lower bound.
-    :type lo: int
     :param hi: Upper bound.
-    :type hi: int
     :return: Retained candidate IDs.
-    :rtype: List[str]
+
+    **Example**
+
+    .. code-block:: python
+
+        entry = build_mass_index_for_entity_label(["H2", "H4"], {"H2": 2, "H4": 4})
+        kept = keep_between(entry, 2, 3)
     """
     lo = int(lo)
     hi = int(hi)
@@ -204,6 +268,17 @@ def keep_between(entry: MassIndexEntry, lo: int, hi: int) -> List[str]:
 def keep_in_set(entry: MassIndexEntry, allowed: Iterable[int]) -> List[str]:
     """
     Keep candidates whose (known) mass is in `allowed`. Unknowns are kept.
+
+    :param entry: Sorted mass index for one entity domain.
+    :param allowed: Permitted quantized mass values.
+    :return: Candidates with an allowed mass and candidates with unknown mass.
+
+    **Example**
+
+    .. code-block:: python
+
+        entry = build_mass_index_for_entity_label(["H2", "H4"], {"H2": 2, "H4": 4})
+        kept = keep_in_set(entry, {4})
     """
     allowed_set = set(int(x) for x in allowed)
     kept = [cid for (m, cid) in zip(entry.masses, entry.ids) if int(m) in allowed_set]
@@ -211,7 +286,7 @@ def keep_in_set(entry: MassIndexEntry, allowed: Iterable[int]) -> List[str]:
 
 
 def range_sum_min_max(
-    letters_to_coeff: Mapping[str, int],
+    entity_labels_to_coeff: Mapping[str, int],
     *,
     assigned: Mapping[str, str],
     domains: Mapping[str, Sequence[str]],
@@ -224,27 +299,32 @@ def range_sum_min_max(
     If any required assigned variable is bound to the unknown token or to a
     candidate with unknown mass, returns ``(None, None)`` conservatively.
 
-    For unassigned letters, only known masses in the domain contribute to
+    For unassigned entity labels, only known masses in the domain contribute to
     min/max bounds; if none are known, returns ``(None, None)``.
 
-    :param letters_to_coeff: Linear expression ``letter -> coeff``.
-    :type letters_to_coeff: Mapping[str, int]
+    :param entity_labels_to_coeff: Linear expression ``entity_label -> coeff``.
     :param assigned: Current partial assignment.
-    :type assigned: Mapping[str, str]
     :param domains: Current domains.
-    :type domains: Mapping[str, Sequence[str]]
     :param candidate_mass: Mapping from candidate ID to quantized mass or ``None``.
-    :type candidate_mass: Mapping[str, Optional[int]]
-    :param unknown_token: Special token representing an unknown species.
-    :type unknown_token: str
+    :param unknown_token: Special token representing an unknown entity.
     :return: ``(min_sum, max_sum)`` as scaled ints, or ``(None, None)`` if not
         computable conservatively.
-    :rtype: Tuple[Optional[int], Optional[int]]
+
+    **Example**
+
+    .. code-block:: python
+
+        bounds = range_sum_min_max(
+            {"A": 2},
+            assigned={},
+            domains={"A": ["H2", "H4"]},
+            candidate_mass={"H2": 2, "H4": 4},
+        )
     """
     mn = 0
     mx = 0
 
-    for L, coeff in letters_to_coeff.items():
+    for L, coeff in entity_labels_to_coeff.items():
         c = int(coeff)
         if c <= 0:
             continue

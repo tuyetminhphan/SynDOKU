@@ -23,7 +23,18 @@ REACTION_PATTERN_ORDER: tuple[str, ...] = (
 def classify_reaction_pattern(
     reaction: str | Reaction,
 ) -> str:
-    """Return the coarse pattern defined by :attr:`Reaction.pattern`."""
+    """
+    Return the coarse pattern defined by :attr:`Reaction.pattern`.
+
+    :param reaction: Reaction to process.
+    :return: The coarse pattern defined by :attr:`Reaction.pattern`.
+
+    **Example**
+
+    .. code-block:: python
+
+        pattern = classify_reaction_pattern("2A>>B")
+    """
     parsed = reaction if isinstance(reaction, Reaction) else Reaction.parse(reaction)
     return parsed.pattern
 
@@ -31,7 +42,18 @@ def classify_reaction_pattern(
 def reaction_pattern_rank(
     reaction: str | Reaction,
 ) -> int:
-    """Return the ascending pattern rank defined by ``Reaction``."""
+    """
+    Return the ascending pattern rank defined by ``Reaction``.
+
+    :param reaction: Reaction to process.
+    :return: The ascending pattern rank defined by ``Reaction``.
+
+    **Example**
+
+    .. code-block:: python
+
+        rank = reaction_pattern_rank("A+B>>C")
+    """
     parsed = reaction if isinstance(reaction, Reaction) else Reaction.parse(reaction)
     return parsed.pattern_rank
 
@@ -40,10 +62,20 @@ def sort_reactions_by_pattern(
     reactions: Iterable[str | Reaction],
     order: str = "ascending",
 ) -> tuple[str | Reaction, ...]:
-    """Sort strings or ``Reaction`` objects through ``ReactionNetwork``.
-
+    """
+    Sort strings or ``Reaction`` objects through ``ReactionNetwork``.
     The returned item type matches the input type when all supplied values
     have the same type.
+
+    :param reactions: Reactions to process.
+    :param order: Ordering policy for the result.
+    :return: Reactions in the requested pattern order.
+
+    **Example**
+
+    .. code-block:: python
+
+        sort_reactions_by_pattern(["A+B>>C", "A>>B"])
     """
     values = tuple(reactions)
     if not values:
@@ -70,7 +102,18 @@ def sort_reactions_by_pattern(
 def normalize_pattern_ratios(
     ratios: Sequence[float] | Mapping[str, float],
 ) -> dict[str, float]:
-    """Normalize ``(1, 1, 2)`` or a pattern-name mapping."""
+    """
+    Normalize ``(1, 1, 2)`` or a pattern-name mapping.
+
+    :param ratios: Relative target frequencies for the supported reaction patterns.
+    :return: Normalized fractions keyed by pattern name.
+
+    **Example**
+
+    .. code-block:: python
+
+        ratios = normalize_pattern_ratios((1, 1, 2))
+    """
     if isinstance(ratios, Mapping):
         normalized = {
             name: float(ratios.get(name, 0.0)) for name in REACTION_PATTERN_ORDER
@@ -96,7 +139,19 @@ def pattern_target_counts(
     total_reactions: int,
     ratios: Sequence[float] | Mapping[str, float],
 ) -> dict[str, int]:
-    """Convert a ratio to integer counts using largest remainders."""
+    """
+    Convert a ratio to integer counts using largest remainders.
+
+    :param total_reactions: Target total number of reactions.
+    :param ratios: Relative target frequencies for the supported reaction patterns.
+    :return: Integer reaction counts keyed by pattern.
+
+    **Example**
+
+    .. code-block:: python
+
+        targets = pattern_target_counts(8, (1, 1, 2))
+    """
     total_reactions = int(total_reactions)
     if total_reactions < 0:
         raise ValueError("total_reactions cannot be negative")
@@ -202,6 +257,18 @@ class PatternAnalysis:
     stoichiometric_arity_counts: dict[str, int]
 
     def to_dict(self) -> dict[str, object]:
+        """
+        Convert the pattern counts and arities into a serializable mapping.
+
+        :return: Reaction pattern and arity statistics in a plain mapping.
+
+        **Example**
+
+        .. code-block:: python
+
+            analysis = analyse_reaction_patterns(["A>>B", "A+B>>C"])
+            analysis.to_dict()
+        """
         return {
             "n_reactions": self.n_reactions,
             "counts": dict(self.counts),
@@ -217,10 +284,20 @@ def analyse_reaction_patterns(
     *,
     example_index: int | None = None,
 ) -> PatternAnalysis:
-    """Analyze reactions or a SynDOKU example/benchmark.
-
+    """
+    Analyze reactions or a SynDOKU example/benchmark.
     Classification and both arity definitions are read directly from the
     canonical ``Reaction`` class.
+
+    :param source: Input network, reaction list, or benchmark data to analyze.
+    :param example_index: Zero-based index of the example in a benchmark file.
+    :return: Reaction counts, fractions, and arity profiles.
+
+    **Example**
+
+    .. code-block:: python
+
+        analyse_reaction_patterns(["A>>B", "B>>C"])
     """
     reaction_strings = _extract_reaction_strings(
         source,
@@ -274,18 +351,56 @@ class ReactionPatternController:
         ratios: Sequence[float] | Mapping[str, float],
         existing_reactions: Any = (),
     ) -> "ReactionPatternController":
+        """
+        Create a pattern controller with targets and initial reaction counts.
+
+        :param total_reactions: Target total number of reactions.
+        :param ratios: Relative target frequencies for the supported reaction patterns.
+        :param existing_reactions: Reactions already counted toward the pattern targets.
+        :return: Controller initialized with targets and any existing reactions.
+
+        **Example**
+
+        .. code-block:: python
+
+            controller = ReactionPatternController.create(total_reactions=8, ratios=(1, 1, 2))
+        """
         targets = pattern_target_counts(total_reactions, ratios)
         strings = _extract_reaction_strings(existing_reactions)
         current = Counter(Reaction.parse(reaction).pattern for reaction in strings)
         return cls(target_counts=targets, current_counts=current)
 
     def remaining(self, pattern: str) -> int:
+        """
+        Return how many more reactions of this pattern are needed.
+
+        :param pattern: Reaction pattern to inspect.
+        :return: How many more reactions of this pattern are needed.
+
+        **Example**
+
+        .. code-block:: python
+
+            controller.remaining("one_to_one")
+        """
         return max(
             0,
             self.target_counts[pattern] - self.current_counts[pattern],
         )
 
     def deficit_fraction(self, pattern: str) -> float:
+        """
+        Return the share of the pattern target still unfilled.
+
+        :param pattern: Reaction pattern to inspect.
+        :return: The share of the pattern target still unfilled.
+
+        **Example**
+
+        .. code-block:: python
+
+            controller.deficit_fraction("one_to_one")
+        """
         target = self.target_counts[pattern]
         return self.remaining(pattern) / target if target else 0.0
 
@@ -295,27 +410,85 @@ class ReactionPatternController:
         *,
         strict: bool = True,
     ) -> bool:
+        """
+        Check whether a reaction fits the pattern quota.
+
+        :param reaction: Reaction to process.
+        :param strict: Whether a filled quota prevents accepting the reaction.
+        :return: Whether the reaction is permitted by the pattern limits.
+
+        **Example**
+
+        .. code-block:: python
+
+            accepted = controller.can_accept("A>>B", strict=True)
+        """
         if not strict:
             return True
         pattern = classify_reaction_pattern(reaction)
         return self.current_counts[pattern] < self.target_counts[pattern]
 
     def score(self, reaction: str | Reaction) -> float:
+        """
+        Return the current deficit fraction for the reaction pattern.
+
+        :param reaction: Reaction to process.
+        :return: The current deficit fraction for the reaction pattern.
+
+        **Example**
+
+        .. code-block:: python
+
+            priority = controller.score("A>>B")
+        """
         pattern = classify_reaction_pattern(reaction)
         if self.target_counts[pattern] <= 0:
             return float("-inf")
         return self.deficit_fraction(pattern)
 
     def add(self, reaction: str | Reaction) -> None:
+        """
+        Record a reaction against its pattern quota.
+
+        :param reaction: Reaction to process.
+
+        **Example**
+
+        .. code-block:: python
+
+            controller.add("A>>B")
+        """
         self.current_counts[classify_reaction_pattern(reaction)] += 1
 
     def complete(self) -> bool:
+        """
+        Check whether all pattern targets have been met.
+
+        :return: Whether the pattern targets have been met.
+
+        **Example**
+
+        .. code-block:: python
+
+            controller.complete()
+        """
         return all(
             self.current_counts[name] >= self.target_counts[name]
             for name in REACTION_PATTERN_ORDER
         )
 
     def summary(self) -> dict[str, dict[str, int]]:
+        """
+        Return target, current, and remaining counts for every pattern.
+
+        :return: Target, current, and remaining counts for every pattern.
+
+        **Example**
+
+        .. code-block:: python
+
+            controller.summary()
+        """
         return {
             name: {
                 "target": self.target_counts[name],

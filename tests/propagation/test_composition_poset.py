@@ -27,18 +27,23 @@ def _problem(reaction, formulas):
     )
 
 
-def _prune(problem, *, enabled=True, assigned=None, composition_before_io=True):
+def _prune(problem, *, enabled=True, assigned=None, composition_before_io=True, io=False):
     return DomainPruner(
         mass=False,
         composition=enabled,
-        composition_poset_before_io=composition_before_io,
-        io=False,
+        composition_before_io=composition_before_io,
+        io=io,
     ).iterative_prune(
         problem,
         assigned=assigned,
         affected_only=False,
         max_iters=10,
     )
+
+
+def test_composition_runs_before_io_by_default() -> None:
+    assert DomainPruner().composition_before_io is True
+    assert DomainPruner(composition_before_io=False).composition_before_io is False
 
 
 def test_poset_groups_isomers_and_stores_hasse_dag():
@@ -69,7 +74,7 @@ def test_single_side_dag_arc_consistency_reduces_initial_domains():
     baseline = _prune(problem, enabled=False)
     pruned = _prune(problem, enabled=True)
 
-    assert {letter: len(values) for letter, values in baseline.items()} == {
+    assert {entity_label: len(values) for entity_label, values in baseline.items()} == {
         "A": 3,
         "B": 3,
         "C": 3,
@@ -130,13 +135,13 @@ def test_composition_and_io_orders_reach_same_fixed_point():
     }
     problem = _problem("A+B>>C", formulas)
 
-    composition_first = _prune(problem, composition_before_io=True)
-    io_first = _prune(problem, composition_before_io=False)
+    composition_first = _prune(problem, composition_before_io=True, io=True)
+    io_first = _prune(problem, composition_before_io=False, io=True)
 
     assert composition_first == io_first
 
 
-def test_general_reaction_prunes_without_any_assigned_species():
+def test_general_reaction_prunes_without_any_assigned_entities():
     counts = {
         "c1": {"C": 1},
         "c2": {"C": 2},

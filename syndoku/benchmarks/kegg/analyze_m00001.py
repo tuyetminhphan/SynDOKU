@@ -33,7 +33,24 @@ def analyze_m00001(
     decimal_places: int = 3,
     append: bool = False,
 ) -> Any:
-    """Analyze M00001 and save the standard network-information table."""
+    """
+    Analyze M00001 and save the standard network-information table.
+
+    :param input_json: Path to the source JSON file.
+    :param output_csv: Destination CSV path.
+    :param example_index: Zero-based index of the example in a benchmark file.
+    :param max_io_level: Largest formula multiplier included in isomer and oligomer
+        analysis.
+    :param decimal_places: Number of decimal places used for numerical output.
+    :param append: Whether to include the new results in the existing output.
+    :return: Table of structural metrics for the selected M00001 example.
+
+    **Example**
+
+    .. code-block:: python
+
+        analyze_m00001()
+    """
     source = Path(input_json).expanduser().resolve()
     if not source.is_file():
         raise FileNotFoundError(f"KEGG M00001 dataset does not exist: {source}")
@@ -51,6 +68,18 @@ def analyze_m00001(
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """
+    Build the command-line argument parser for this benchmark.
+
+    :return: Configured argument parser.
+
+    **Example**
+
+    .. code-block:: python
+
+        parser = build_parser()
+        parser.print_help()
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, default=DEFAULT_INPUT)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
@@ -66,6 +95,19 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    """
+    Run this benchmark command.
+
+    :param argv: Command-line arguments without the program name. Use ``None`` for the
+        process arguments.
+    :return: Process exit status.
+
+    **Example**
+
+    .. code-block:: console
+
+        $ python -m syndoku.benchmarks.kegg.analyze_m00001 --help
+    """
     options = build_parser().parse_args(argv)
     analyze_m00001(
         input_json=options.input,

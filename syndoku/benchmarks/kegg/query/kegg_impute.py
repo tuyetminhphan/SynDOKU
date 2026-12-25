@@ -36,7 +36,6 @@ class KEGGImputer:
         Optional high-level KEGG extractor used for atom-mapping utilities and
         missing-compound report generation. When omitted, a default
         :class:`KEGGExtractor` instance is created.
-    :type extractor: Optional[KEGGExtractor]
 
     Example
     -------
@@ -80,17 +79,13 @@ class KEGGImputer:
 
         :param original_molecules:
             Original molecule records.
-        :type original_molecules: List[dict[str, Any]]
         :param molecules_by_id:
             Updated molecule mapping keyed by identifier.
-        :type molecules_by_id: Dict[str, dict[str, Any]]
         :param id_key:
             Dictionary key used as the molecule identifier.
-        :type id_key: str
 
         :returns:
             Restored molecule list.
-        :rtype: List[dict[str, Any]]
 
         Example
         -------
@@ -133,17 +128,13 @@ class KEGGImputer:
 
         :param fixes:
             Mixed fix records.
-        :type fixes: List[dict[str, str]]
         :param reaction_id_key:
             Key used to identify reactions.
-        :type reaction_id_key: str
         :param equation_key:
             Key used to store reaction equations.
-        :type equation_key: str
 
         :returns:
             Tuple ``(reaction_fixes, molecule_fixes)``.
-        :rtype: Tuple[List[dict[str, str]], List[dict[str, str]]]
 
         Example
         -------
@@ -185,26 +176,19 @@ class KEGGImputer:
 
         :param reactions:
             Reaction records to update in place.
-        :type reactions: List[dict[str, Any]]
         :param reaction_fixes:
             Reaction-level fix records.
-        :type reaction_fixes: List[dict[str, str]]
         :param reaction_id_key:
             Dictionary key storing reaction identifiers.
-        :type reaction_id_key: str
         :param equation_key:
             Dictionary key storing equation strings.
-        :type equation_key: str
         :param reaction_smiles_key:
             Dictionary key used for reaction SMILES.
-        :type reaction_smiles_key: str
         :param reaction_rule_key:
             Dictionary key used for atom-mapped rules.
-        :type reaction_rule_key: str
 
         :returns:
             Set of edited reaction identifiers.
-        :rtype: Set[str]
 
         :raises KeyError:
             If a reaction fix refers to a reaction identifier that is not
@@ -259,17 +243,13 @@ class KEGGImputer:
 
         :param molecules_by_id:
             Molecule mapping keyed by identifier.
-        :type molecules_by_id: Dict[str, dict[str, Any]]
         :param molecule_fixes:
             Molecule-level fix records.
-        :type molecule_fixes: List[dict[str, str]]
         :param molecule_id_key:
             Dictionary key used as the molecule identifier.
-        :type molecule_id_key: str
 
         :returns:
             Set of updated compound identifiers.
-        :rtype: Set[str]
 
         Example
         -------
@@ -321,20 +301,15 @@ class KEGGImputer:
 
         :param reactions:
             Reaction records from a module block.
-        :type reactions: List[Dict[str, Any]]
         :param updated_compound_ids:
             Compound identifiers whose records were changed by imputation.
-        :type updated_compound_ids: Set[str]
         :param reaction_id_key:
             Dictionary key storing reaction identifiers.
-        :type reaction_id_key: str
         :param equation_key:
             Dictionary key storing equation text.
-        :type equation_key: str
 
         :returns:
             Set of impacted reaction identifiers.
-        :rtype: Set[str]
 
         Example
         -------
@@ -379,32 +354,23 @@ class KEGGImputer:
 
         :param reactions:
             Reaction records to update in place.
-        :type reactions: List[Dict[str, Any]]
         :param molecules:
             Molecule records containing current SMILES values.
-        :type molecules: List[Dict[str, Any]]
         :param impacted_reaction_ids:
             Reaction identifiers requiring recomputation.
-        :type impacted_reaction_ids: Set[str]
         :param reaction_id_key:
             Dictionary key storing reaction identifiers.
-        :type reaction_id_key: str
         :param equation_key:
             Dictionary key storing reaction equation strings.
-        :type equation_key: str
         :param reaction_smiles_key:
             Dictionary key used for reaction SMILES.
-        :type reaction_smiles_key: str
         :param reaction_rule_key:
             Dictionary key used for atom-mapped reaction rules.
-        :type reaction_rule_key: str
         :param molecule_id_key:
             Dictionary key storing molecule identifiers.
-        :type molecule_id_key: str
 
         :returns:
             ``None``.
-        :rtype: None
 
         Example
         -------
@@ -488,34 +454,25 @@ class KEGGImputer:
 
         :param module_data:
             Module JSON dictionary.
-        :type module_data: Dict[str, Any]
         :param fixes:
             List of mixed fix records. Reaction fixes must contain the reaction
             identifier key and the equation key. Molecule fixes use molecule
             identifiers and optional ``"name"`` / ``"smiles"`` fields.
-        :type fixes: List[Dict[str, str]]
         :param save_as:
             Optional output path.
-        :type save_as: Optional[str]
         :param molecule_id_key:
             Molecule identifier key.
-        :type molecule_id_key: str
         :param reaction_id_key:
             Reaction identifier key.
-        :type reaction_id_key: str
         :param equation_key:
             Equation text key.
-        :type equation_key: str
         :param reaction_smiles_key:
             Reaction SMILES field key.
-        :type reaction_smiles_key: str
         :param reaction_rule_key:
             Atom-mapped rule field key.
-        :type reaction_rule_key: str
 
         :returns:
             Updated module JSON dictionary.
-        :rtype: Dict[str, Any]
 
         Example
         -------
@@ -643,32 +600,23 @@ class KEGGImputer:
 
         :param pathway_data:
             Pathway JSON dictionary with ``"by_module"``.
-        :type pathway_data: Dict[str, Any]
         :param fixes:
             Mixed reaction and molecule fix records.
-        :type fixes: List[Dict[str, str]]
         :param save_as:
             Optional output path.
-        :type save_as: Optional[str]
         :param molecule_id_key:
             Molecule identifier key.
-        :type molecule_id_key: str
         :param reaction_id_key:
             Reaction identifier key.
-        :type reaction_id_key: str
         :param equation_key:
             Equation text key.
-        :type equation_key: str
         :param reaction_smiles_key:
             Reaction SMILES field key.
-        :type reaction_smiles_key: str
         :param reaction_rule_key:
             Atom-mapped rule field key.
-        :type reaction_rule_key: str
 
         :returns:
             Updated pathway JSON dictionary.
-        :rtype: Dict[str, Any]
 
         Example
         -------

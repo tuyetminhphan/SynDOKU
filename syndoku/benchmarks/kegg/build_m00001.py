@@ -11,7 +11,6 @@ from typing import Any, Mapping
 
 import networkx as nx
 from synkit.IO import its_to_rsmi, rsmi_to_its
-from syntemp.SynRule.rc_cluster import RCCluster
 
 from syndoku.benchmarks.kegg.query.kegg_extract import KEGGExtractor
 from syndoku.benchmarks.kegg.query.kegg_impute import KEGGImputer
@@ -136,6 +135,16 @@ def build_abs(
 
     ``input_path`` may point to either a raw module JSON or a pathway JSON with
     ``by_module.M00001``. When omitted, the module is fetched from KEGG.
+
+    :param output_path: Destination path for the generated file.
+    :param input_path: Path to the input file.
+    :return: Abstracted and atom-mapped M00001 data written to the destination.
+
+    **Example**
+
+    .. code-block:: python
+
+        payload = build_abs(output_path=Path("m00001_abstract.json"))
     """
     extractor = KEGGExtractor(make_hydrogens_explicit=True)
     if input_path is None:
@@ -208,11 +217,37 @@ def _reaction_center_with_charge_changes(rule: str) -> nx.Graph:
     return reaction_center
 
 
+def _cluster_reaction_centers(graphs: list[nx.Graph]) -> list[int | None]:
+    """Cluster reaction centers using the optional SynTemp dependency."""
+    from syntemp.SynRule.rc_cluster import RCCluster
+
+    return RCCluster(
+        node_label_names=["element", "charge"],
+        node_label_default=["*", 0],
+        edge_attribute="order",
+    ).fit_graphs(graphs, attribute=None)
+
+
 def build_rc(
     abs_path: Path = DEFAULT_ABS_PATH,
     output_path: Path = DEFAULT_RC_PATH,
 ) -> dict[str, Any]:
-    """Convert the mapped template pool to clustered typesGH RC graphs."""
+    """
+    Convert the mapped template pool to clustered typesGH RC graphs.
+
+    :param abs_path: Path to the abstract network JSON.
+    :param output_path: Destination path for the generated file.
+    :return: M00001 data with the clustered reaction-center template pool.
+
+    **Example**
+
+    .. code-block:: python
+
+        payload = build_rc(
+            abs_path=Path("m00001_abstract.json"),
+            output_path=Path("m00001_rc.json"),
+        )
+    """
     source = _read_json(abs_path)
     if not source.get("examples"):
         raise ValueError(f"No examples found in {abs_path}")
@@ -237,12 +272,7 @@ def build_rc(
             }
         )
 
-    clusterer = RCCluster(
-        node_label_names=["element", "charge"],
-        node_label_default=["*", 0],
-        edge_attribute="order",
-    )
-    classes = clusterer.fit_graphs(graphs, attribute=None)
+    classes = _cluster_reaction_centers(graphs)
     for record, class_id in zip(records, classes):
         record["class"] = class_id
 
@@ -314,6 +344,15 @@ def _parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
+    """
+    Run this benchmark command.
+
+    **Example**
+
+    .. code-block:: console
+
+        $ python -m syndoku.benchmarks.kegg.build_m00001 --help
+    """
     args = _parse_args()
     if not args.rc_only:
         build_abs(args.abs_output, input_path=args.input)

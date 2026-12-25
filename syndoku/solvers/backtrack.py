@@ -11,7 +11,7 @@ from collections import Counter, defaultdict
 from ..models.result import SolveResult
 from ..models.domain import Domain
 from ..propagation.domain_pruner import DomainPruner
-from ..search.letter_selector import LetterSelector
+from ..search.entity_selector import EntitySelector
 from ..models.problem import Problem
 from ..models.problem_analysis import ProblemAnalysis, ProblemAnalyzer
 from ..models.search_state import SearchState
@@ -29,6 +29,8 @@ from ..templates.backend import (
 from ..validation.base import Constraint
 from ..search.tuple_constraint import TupleConstraint
 from ..symmetry import SymmetryBreaking
+from ..symmetry.detection import independent_symmetry_blocks
+from ..symmetry.lex_leader import _lex_leader_constraints
 from ..utils.trace import PruningTrace
 from ..utils.log_helpers import log_pruning_traces
 
@@ -43,9 +45,6 @@ class BacktrackSolver:
     The complete problem is solved in one search so all-different and
     propagation state remain global.
 
-    Domain pruning behavior
-    -----------------------
-
     Initial pruning is always global.
 
     Recursive pruning can be either:
@@ -53,8 +52,8 @@ class BacktrackSolver:
     - frontier-based, when ``frontier=True``
     - global at every recursive branch, when ``frontier=False``
 
-    In frontier mode, after assigning a letter ``L``, only reactions touched by
-    ``L`` and other newly changed letters are reconsidered by
+    In frontier mode, after assigning an entity label ``L``, only reactions touched by
+    ``L`` and other newly changed entity labels are reconsidered by
     :class:`DomainPruner`.
     """
 
@@ -81,54 +80,45 @@ class BacktrackSolver:
         implicit_temp: Optional[bool] = None,
     ) -> None:
         """
-        Initialize the backtracking solver.
-
-        :param atom: Optional atom-balance validator.
-        :type atom: Optional[Constraint]
-        :param temp: Optional reaction-template validator.
-        :type temp: Optional[Constraint]
-        :param mass: Whether to enable mass propagation in
-            :class:`DomainPruner`.
-        :type mass: bool
-        :param decimals: Decimal precision used for mass scaling.
-        :type decimals: int
-        :param composition: Enable the paper's componentwise
-            composition-subset DAG pruning. If ``None``, enable it when an
-            ``AtomBalance`` constraint is present.
-        :type composition: Optional[bool]
-        :param io: Whether to enable isomer & oligomer pruning.
-        :type io: bool
-        :param frontier: Whether recursive domain pruning should use
-            affected-letter frontier propagation.
-        :type frontier: bool
-        :param sbds: Enable SBDS.
-        :type sbds: bool
-        :param sbdd: Enable SBDD.
-        :type sbdd: bool
-        :param lex_leader: Enable orbit-order / lex-leader pruning.
-        :type lex_leader: bool
-        :param rule_backend: Backend used to execute reaction templates during
-            complete-side rule propagation.
-        :type rule_backend: Optional[ReactionBackend]
-        :param propagate_temp: Whether normal closed-domain solving
-            should execute a fully assigned reaction LHS immediately and
-            intersect generated products with RHS domains. This is independent
-            of unknown-mode generation.
-        :type propagate_temp: bool
-        :param rule_relaxed: Whether template arity matching is relaxed.
-        :type rule_relaxed: bool
-        :param output_permutations: Whether multi-output rule results are
-            stored with output permutations.
-        :type output_permutations: bool
+        :param atom: Validator for elemental balance. Pass ``AtomBalance()`` to
+            check the assigned molecular formulas for each reaction.
+        :param temp: Validator for reaction templates. Pass ``TemplateValidation()``
+            to check assigned molecular structures against the problem's rules.
+        :param mass: Prune candidates using the mass ranges compatible with
+            each reaction's stoichiometry.
+        :param decimals: Number of decimal places used when converting
+            candidate masses to scaled integers for mass propagation.
+        :param composition: Prune candidates using componentwise comparisons
+            of elemental compositions. The default ``None`` enables this when
+            an atom-balance validator is supplied.
+        :param io: Prune candidates using isomer and oligomer groups inferred
+            from the network's conservation laws.
+        :param frontier: Revisit only reactions affected by changed domains
+            during recursive propagation. Set to ``False`` to revisit the full network.
+        :param sbds: Enable symmetry breaking during search by recording
+            forbidden partial assignments derived from equivalent branches.
+        :param sbdd: Enable symmetry breaking by dominance detection. Skip a
+            partial assignment if an equivalent state has already been visited.
+        :param lex_leader: Enforce ordering constraints on equivalent entity
+            labels to retain one representative per symmetry class.
+        :param max_iters: Maximum propagation rounds in each domain-pruning call.
+            Propagation can stop earlier when no domains change.
+        :param rule_backend: Backend for applying templates during propagation.
+            If omitted, the solver configures a SynReactor backend.
+        :param propagate_temp: Apply rules as soon as a reaction's left-hand
+            side is assigned and use the generated products to narrow the
+            right-hand domains. This option applies to complete solves.
+        :param rule_relaxed: Allow candidate templates with at least as many
+            components on each side as the reaction. Set to ``False`` to
+            require exact component counts.
+        :param output_permutations: Consider different orderings of products
+            when matching generated tuples to right-hand entity labels.
         :param max_rule_tuples: Maximum generated tuples kept for one
             complete-side rule application.
-        :type max_rule_tuples: int
-        :param explicit_h: Optional SynReactor explicit-H override for exact
-            template validation.
-        :type explicit_h: Optional[bool]
-        :param implicit_temp: Optional SynReactor implicit-template override
-            for exact template validation.
-        :type implicit_temp: Optional[bool]
+        :param explicit_h: Override SynReactor's explicit-hydrogen mode for
+            template validation and the default propagation backend.
+        :param implicit_temp: Override SynReactor's implicit-template mode.
+            Cannot be enabled together with ``explicit_h``.
         """
         self.atom = atom
         self.temp = temp
@@ -211,11 +201,8 @@ class BacktrackSolver:
         support them, while keeping older constraints compatible.
 
         :param fn: Callable to inspect.
-        :type fn: Any
         :param name: Keyword name.
-        :type name: str
         :return: Whether the callable accepts the keyword.
-        :rtype: bool
         """
         try:
             params = signature(fn).parameters
@@ -237,13 +224,9 @@ class BacktrackSolver:
         Append ``obj.last_traces`` to ``out`` when tracing is enabled.
 
         :param obj: Object that may expose ``last_traces``.
-        :type obj: Any
         :param out: Trace accumulator.
-        :type out: List[PruningTrace]
         :param enabled: Whether tracing is enabled.
-        :type enabled: bool
         :return: None.
-        :rtype: None
         """
         if not enabled:
             return
@@ -266,21 +249,13 @@ class BacktrackSolver:
         Call an object method, passing trace keywords only if supported.
 
         :param obj: Object containing the method.
-        :type obj: Any
         :param method_name: Method name.
-        :type method_name: str
         :param trace_events: Trace accumulator.
-        :type trace_events: List[PruningTrace]
         :param trace_enabled: Whether traces are enabled.
-        :type trace_enabled: bool
         :param depth: Optional search depth.
-        :type depth: Optional[int]
         :param args: Positional method arguments.
-        :type args: Any
         :param kwargs: Keyword method arguments.
-        :type kwargs: Any
         :return: Method return value.
-        :rtype: Any
         """
         method = getattr(obj, method_name)
 
@@ -307,13 +282,9 @@ class BacktrackSolver:
         Others may return ``(domains, traces)`` when tracing is enabled.
 
         :param result: Pruner return value.
-        :type result: Any
         :param trace_events: Trace accumulator.
-        :type trace_events: List[PruningTrace]
         :param trace_enabled: Whether tracing is enabled.
-        :type trace_enabled: bool
         :return: Domain mapping.
-        :rtype: Dict[str, List[str]]
         """
         if isinstance(result, tuple) and len(result) == 2:
             domains, traces = result
@@ -357,25 +328,75 @@ class BacktrackSolver:
         stop_at_first: bool = False,
         *,
         traces: bool = False,
+        fixed_assignment: Optional[Mapping[str, str]] = None,
     ) -> SolveResult:
         """
         Solve the assignment problem using backtracking.
 
         If ``traces=True``, trace events are stored in :attr:`last_traces`.
+        In complete mode, a network without a strictly positive conservation
+        law returns zero solutions before search with termination code
+        ``nonconservative_network``.
+        A fixed assignment restricts the initial domains before propagation.
+        Symmetry pruning is disabled for that solve so the search respects
+        the supplied entity labels.
 
-        :param problem: Problem to solve.
-        :type problem: Problem
-        :param stop_at_first: Whether to stop after the first solution.
-        :type stop_at_first: bool
-        :param traces: Whether to collect pruning/validation traces.
-        :type traces: bool
-        :return: Solve result.
-        :rtype: SolveResult
+        For complete solves with lex-leader or SBDD enabled, coupled
+        symmetries use lex-leader constraints derived from automorphisms of
+        the whole network. The constraints propagate during search.
+
+        :param problem: Abstract reactions, candidate molecules, and optional
+            reaction rules to use for this search.
+        :param stop_at_first: Return as soon as an assignment passes the enabled
+            validation checks. The default enumerates solutions subject to
+            symmetry pruning.
+        :param traces: Record pruning and validation events in
+            ``solver.last_traces`` for this solve.
+        :param fixed_assignment: Known entity labels mapped to candidate IDs
+            from the problem's molecule library.
+        :return: Assignments, elapsed time, backend name, and search diagnostics.
+        :raises ValueError: If a fixed entity label or candidate ID is unknown, or
+            if more than one entity is fixed to the same candidate ID.
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.models.problem import Problem
+            >>> from syndoku.solvers.backtrack import BacktrackSolver
+            >>> from syndoku.validation.atom_balance import AtomBalance
+            >>> problem = Problem.parse(
+            ...     reactions=["2A >> B"],
+            ...     molecular_formulas={"m1": "H2", "m2": "H4"},
+            ... )
+            >>> solver = BacktrackSolver(atom=AtomBalance())
+            >>> result = solver.solve(
+            ...     problem, stop_at_first=True, fixed_assignment={"A": "m1"}
+            ... )
+            >>> result.solutions
+            [{'A': 'm1', 'B': 'm2'}]
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.models.problem import Problem
+            >>> from syndoku.solvers.backtrack import BacktrackSolver
+            >>> problem = Problem.parse(
+            ...     reactions=["A >> B + C", "A >> C"],
+            ...     molecular_formulas=["H2", "H4", "H6"],
+            ... )
+            >>> solver = BacktrackSolver()
+            >>> result = solver.solve(problem, traces=True)
+            >>> result.info["termination"]
+            'nonconservative_network'
+            >>> solver.last_traces[0].reason
+            'No strictly positive entity masses balance all reactions.'
         """
         trace_enabled = bool(traces)
         self.last_traces = []
         logger.info(
-            "Backtrack solve started | letters=%d reactions=%d candidates=%d "
+            "Backtrack solve started | entity_labels=%d reactions=%d candidates=%d "
             "mode=%s stop_at_first=%s traces=%s",
             len(problem.entities),
             len(problem.network),
@@ -403,6 +424,7 @@ class BacktrackSolver:
             stop_at_first=stop_at_first,
             log_tag="",
             traces=trace_enabled,
+            fixed_assignment=fixed_assignment,
         )
 
     # Core solve
@@ -414,26 +436,23 @@ class BacktrackSolver:
         *,
         log_tag: str = "",
         traces: bool = False,
+        fixed_assignment: Optional[Mapping[str, str]] = None,
     ) -> SolveResult:
         """
         Solve the complete problem.
 
         :param problem: Problem to solve.
-        :type problem: Problem
         :param stop_at_first: Whether to stop after the first solution.
-        :type stop_at_first: bool
         :param log_tag: Log prefix.
-        :type log_tag: str
         :param traces: Whether to collect trace events.
-        :type traces: bool
+        :param fixed_assignment: Known entity labels mapped to candidate IDs.
         :return: Solve result.
-        :rtype: SolveResult
         """
         stats: Dict[str, Any] = {
             # Search-tree size
             "nodes": 0,  # number of recursive states visited
             "branches": 0,  # number of candidate assignments tried
-            "max_assigned_species": 0,
+            "max_assigned_entities": 0,
             # Exact validation
             "full_reaction_checks": 0,  # fully assigned reactions checked
             "full_reaction_failures": 0,
@@ -460,26 +479,96 @@ class BacktrackSolver:
         }
 
         start = perf_counter()
-        logger.info("%sBacktrack search started", log_tag)
-
         trace_enabled = bool(traces)
-        trace_events: List[PruningTrace] = []
         self.last_traces = []
-
         self.symmetry = None
+        self.last_analysis = None
+
+        fixed = dict(fixed_assignment or {})
+        reserved: Set[str] = set()
+        for entity_label, candidate in fixed.items():
+            if entity_label not in problem.entities:
+                raise ValueError(f"Unknown entity in fixed assignment: {entity_label!r}")
+            if candidate not in problem.molecules.formulas:
+                raise ValueError(
+                    f"Unknown candidate in fixed assignment: {candidate!r}"
+                )
+            if candidate in reserved:
+                raise ValueError(
+                    f"Candidate {candidate!r} is fixed to multiple entities."
+                )
+            reserved.add(candidate)
 
         unknown_mode = bool(self.allow_unknown)
+        if not unknown_mode and not problem.network.is_conservative():
+            termination = "nonconservative_network"
+            reason = "No strictly positive entity masses balance all reactions."
+            logger.info(
+                "%sBacktrack solve terminated before search | termination=%s | %s",
+                log_tag,
+                termination,
+                reason,
+            )
+            rejection_info: Dict[str, Any] = {
+                "solution_count": 0,
+                "frontier": self.frontier,
+                "allow_unknown": unknown_mode,
+                "propagate_temp": False,
+                "max_assigned_entities": 0,
+                "termination": termination,
+                "termination_reason": reason,
+                "stats": stats,
+            }
+            if trace_enabled:
+                self.last_traces.append(
+                    PruningTrace(
+                        kind="precheck",
+                        event=termination,
+                        entity_labels=problem.entities,
+                        result=False,
+                        reason=reason,
+                    )
+                )
+                rejection_info["trace_count"] = len(self.last_traces)
+                log_pruning_traces(
+                    logger,
+                    self.last_traces,
+                    title=f"{log_tag}BacktrackSolver last_traces",
+                )
+
+            return SolveResult(
+                solutions=[],
+                elapsed_sec=perf_counter() - start,
+                backend="backtrack",
+                info=rejection_info,
+            )
+
+        logger.info("%sBacktrack search started", log_tag)
+        trace_events: List[PruningTrace] = []
         unknown_token = str(self.unknown_token or "__UNKNOWN__")
-        letters: List[str] = list(problem.entities)
+        entity_labels: List[str] = list(problem.entities)
         search_state = SearchState.initial(
             problem,
             include_unknown=unknown_mode,
             unknown_token=unknown_token,
         )
         domains: Dict[str, List[str]] = search_state.domains.as_dict()
+        if fixed:
+            domains = {
+                entity_label: (
+                    [fixed[entity_label]]
+                    if entity_label in fixed
+                    else [
+                        candidate
+                        for candidate in candidates
+                        if candidate not in reserved
+                    ]
+                )
+                for entity_label, candidates in domains.items()
+            }
         pool_set: Set[str] = set(problem.molecules)
 
-        symmetry_enabled = self.sbds or self.sbdd or self.lex_leader
+        symmetry_enabled = not fixed and (self.sbds or self.sbdd or self.lex_leader)
         self.last_analysis = ProblemAnalyzer().analyze(
             problem,
             detect_symmetry=symmetry_enabled,
@@ -495,9 +584,9 @@ class BacktrackSolver:
                     "ReactionBackend implementation."
                 )
 
-            for letter in letters:
-                if unknown_token not in domains.get(letter, []):
-                    domains.setdefault(letter, []).append(unknown_token)
+            for entity_label in entity_labels:
+                if unknown_token not in domains.get(entity_label, []):
+                    domains.setdefault(entity_label, []).append(unknown_token)
 
         pruner = DomainPruner(
             io=self.io,
@@ -522,52 +611,69 @@ class BacktrackSolver:
         self._collect_last_traces(pruner, trace_events, trace_enabled)
 
         if unknown_mode:
-            for letter in letters:
-                if unknown_token not in domains.get(letter, []):
-                    domains.setdefault(letter, []).append(unknown_token)
+            for entity_label in entity_labels:
+                if unknown_token not in domains.get(entity_label, []):
+                    domains.setdefault(entity_label, []).append(unknown_token)
 
         logger.info(
             "%sInitial domain sizes after domain pruning: %s",
             log_tag,
-            {letter: len(domains[letter]) for letter in letters},
+            {entity_label: len(domains[entity_label]) for entity_label in entity_labels},
         )
 
-        if symmetry_enabled:
-            maybe_orbits = self.last_analysis.symmetry_orbits
+        swap_blocks: Tuple[frozenset[str], ...] = ()
+        order_pairs: Tuple[Tuple[str, str], ...] = ()
+        if symmetry_enabled and not unknown_mode and (self.lex_leader or self.sbdd):
+            swap_blocks, order_pairs = _lex_leader_constraints(problem.network, domains)
+        elif self.last_analysis.symmetry_orbits:
+            swap_blocks = independent_symmetry_blocks(
+                problem.network.text(), self.last_analysis.symmetry_orbits
+            )
 
-            if maybe_orbits:
-                value_keys: Dict[str, Tuple] = {}
-                for candidate_id, formula in problem.molecules.formulas.items():
-                    try:
-                        value_keys[candidate_id] = (
-                            0,
-                            float(formula.monoisotopic_mass()),
-                            candidate_id,
-                        )
-                    except Exception:
-                        value_keys[candidate_id] = (1, candidate_id)
+        order_pairs_by_entity_label: Dict[str, List[Tuple[str, str]]] = defaultdict(list)
+        if order_pairs:
+            for lower, upper in order_pairs:
+                order_pairs_by_entity_label[lower].append((lower, upper))
+                order_pairs_by_entity_label[upper].append((lower, upper))
+            logger.info(
+                "%sSymmetry enabled with %d automorphism-derived ordering constraints",
+                log_tag,
+                len(order_pairs),
+            )
 
-                def value_key(cid: str) -> Tuple:
-                    return value_keys.get(cid, (1, cid))
+        elif swap_blocks:
+            value_keys: Dict[str, Tuple] = {}
+            for candidate_id, formula in problem.molecules.formulas.items():
+                try:
+                    value_keys[candidate_id] = (
+                        0,
+                        float(formula.monoisotopic_mass()),
+                        candidate_id,
+                    )
+                except Exception:
+                    value_keys[candidate_id] = (1, candidate_id)
 
-                self.symmetry = SymmetryBreaking.from_orbits(
-                    maybe_orbits,
-                    domains_at_init=domains,
-                    value_key=value_key,
-                    enforce_orbit_order=self.lex_leader,
-                    sbds_enabled=self.sbds,
-                    sbdd_enabled=self.sbdd,
-                    require_equal_init_domains=True,
-                )
+            def value_key(cid: str) -> Tuple:
+                return value_keys.get(cid, (1, cid))
 
-                logger.info(
-                    "%sSymmetry enabled with %d orbit(s) | SBDS=%s SBDD=%s LEX=%s",
-                    log_tag,
-                    len(maybe_orbits),
-                    self.sbds,
-                    self.sbdd,
-                    self.lex_leader,
-                )
+            self.symmetry = SymmetryBreaking.from_orbits(
+                swap_blocks,
+                domains_at_init=domains,
+                value_key=value_key,
+                enforce_orbit_order=self.lex_leader,
+                sbds_enabled=self.sbds,
+                sbdd_enabled=self.sbdd,
+                require_equal_init_domains=True,
+            )
+
+            logger.info(
+                "%sSymmetry enabled with %d independent block(s) | SBDS=%s SBDD=%s LEX=%s",
+                log_tag,
+                len(swap_blocks),
+                self.sbds,
+                self.sbdd,
+                self.lex_leader,
+            )
 
         expanded_rxs = [
             (rxn.lhs_expanded, rxn.rhs_expanded, rxn) for rxn in problem.network
@@ -576,55 +682,55 @@ class BacktrackSolver:
         assigned: Dict[str, str] = {}
         solutions: List[Dict[str, str]] = []
         depth = 0
-        max_assigned_species = 0
+        max_assigned_entities = 0
 
         logger.info(
-            "%sAssignment progress: 0/%d species assigned",
+            "%sAssignment progress: 0/%d entities assigned",
             log_tag,
-            len(letters),
+            len(entity_labels),
         )
 
         def select_unassigned() -> Optional[str]:
-            unassigned = [letter for letter in letters if letter not in assigned]
+            unassigned = [label for label in entity_labels if label not in assigned]
 
             if unknown_mode:
                 unassigned = [
-                    letter
-                    for letter in unassigned
-                    if any(value != unknown_token for value in domains[letter])
+                    entity_label
+                    for entity_label in unassigned
+                    if any(value != unknown_token for value in domains[entity_label])
                 ]
 
             if not unassigned:
                 return None
 
-            dom_obj = Domain({letter: tuple(domains[letter]) for letter in letters})
-            selector = LetterSelector(
+            dom_obj = Domain({label: tuple(domains[label]) for label in entity_labels})
+            selector = EntitySelector(
                 problem,
                 dom_obj,
                 conservation_law=self.last_analysis.conservation_law,
                 use_side_completion_gain=unknown_mode,
             )
 
-            return selector.next_letter(set(unassigned))
+            return selector.next_entity_label(set(unassigned))
 
-        def order_values(letter: str) -> List[str]:
+        def order_values(entity_label: str) -> List[str]:
             score = {}
 
-            for value in domains[letter]:
+            for value in domains[entity_label]:
                 s = sum(
                     1
-                    for other in letters
-                    if other != letter and value in domains[other]
+                    for other in entity_labels
+                    if other != entity_label and value in domains[other]
                 )
                 score[value] = s
 
             if unknown_mode:
                 return sorted(
-                    domains[letter],
+                    domains[entity_label],
                     key=lambda value: (value == unknown_token, score[value]),
                 )
 
-            return sorted(domains[letter], key=lambda value: score[value])
+            return sorted(domains[entity_label], key=lambda value: score[value])
 
         def call_constraint_check(
             constraint: Constraint,
@@ -657,19 +763,19 @@ class BacktrackSolver:
         def check_full_reaction(rxn: Reaction) -> bool:
             stats["full_reaction_checks"] += 1
 
-            present = {term.letter for term in (*rxn.lhs, *rxn.rhs)}
+            present = {term.entity_label for term in (*rxn.lhs, *rxn.rhs)}
 
             if unknown_mode and any(
-                assigned.get(letter) == unknown_token for letter in present
+                assigned.get(entity_label) == unknown_token for entity_label in present
             ):
                 return True
 
             mapping = {
-                letter: problem.molecules.formulas[assigned[letter]]
-                for letter in present
-                if assigned[letter] in problem.molecules.formulas
+                entity_label: problem.molecules.formulas[assigned[entity_label]]
+                for entity_label in present
+                if assigned[entity_label] in problem.molecules.formulas
             }
-            temp_mapping = {letter: assigned[letter] for letter in present}
+            temp_mapping = {entity_label: assigned[entity_label] for entity_label in present}
 
             for constraint in self.validations:
                 is_temp = "temp" in getattr(constraint, "name", "").lower()
@@ -707,15 +813,15 @@ class BacktrackSolver:
 
             return True
 
-        def changed_letters_from_snapshot(
+        def changed_entity_labels_from_snapshot(
             before: Mapping[str, Sequence[str]],
             after: Mapping[str, Sequence[str]],
         ) -> Set[str]:
             changed: Set[str] = set()
 
-            for letter in letters:
-                if len(before.get(letter, ())) != len(after.get(letter, ())):
-                    changed.add(letter)
+            for entity_label in entity_labels:
+                if len(before.get(entity_label, ())) != len(after.get(entity_label, ())):
+                    changed.add(entity_label)
 
             return changed
 
@@ -726,15 +832,15 @@ class BacktrackSolver:
             after: Mapping[str, List[str]],
             result: Optional[bool] = None,
             reason: Optional[str] = None,
-            focus_letter: Optional[str] = None,
+            focus_entity_label: Optional[str] = None,
         ) -> None:
             if not trace_enabled:
                 return
 
             if result is None:
                 any_change = any(
-                    len(before.get(letter, [])) != len(after.get(letter, []))
-                    for letter in before
+                    len(before.get(entity_label, [])) != len(after.get(entity_label, []))
+                    for entity_label in before
                 )
                 if not any_change:
                     return
@@ -750,7 +856,7 @@ class BacktrackSolver:
                     assignment=assigned,
                     result=result,
                     reason=reason,
-                    focus_letter=focus_letter,
+                    focus_entity_label=focus_entity_label,
                 )
             )
 
@@ -799,56 +905,58 @@ class BacktrackSolver:
         permit_rule_gaps = bool(unknown_mode and self.allow_rule_gaps)
         permit_generated_values = bool(unknown_mode and self.allow_generated)
 
-        def side_letters(rxn: Reaction, side: str) -> Tuple[str, ...]:
+        def side_entity_labels(rxn: Reaction, side: str) -> Tuple[str, ...]:
             terms = rxn.lhs if side == "lhs" else rxn.rhs
             expanded: List[str] = []
 
             for term in terms:
-                expanded.extend([str(term.letter)] * int(term.coeff))
+                expanded.extend([str(term.entity_label)] * int(term.coeff))
 
             return tuple(expanded)
 
         def side_complete_known(side: Sequence[str]) -> bool:
             return all(
-                letter in assigned and assigned[letter] != unknown_token
-                for letter in side
+                entity_label in assigned and assigned[entity_label] != unknown_token
+                for entity_label in side
             )
 
-        def tuple_respects_repeated_letters(
-            output_letters: Sequence[str],
+        def tuple_respects_repeated_entity_labels(
+            output_entity_labels: Sequence[str],
             output_values: Sequence[str],
         ) -> bool:
             seen: Dict[str, str] = {}
 
-            for letter, value in zip(output_letters, output_values):
-                old = seen.get(letter)
+            for entity_label, value in zip(output_entity_labels, output_values):
+                old = seen.get(entity_label)
 
                 if old is not None and old != value:
                     return False
 
-                seen[letter] = value
+                seen[entity_label] = value
 
             return True
 
         def unique_output_tuple(
-            output_letters: Sequence[str],
+            output_entity_labels: Sequence[str],
             output_values: Sequence[str],
         ) -> Tuple[Tuple[str, ...], Tuple[str, ...]]:
-            seen_letters: List[str] = []
-            value_by_letter: Dict[str, str] = {}
+            seen_entity_labels: List[str] = []
+            value_by_entity_label: Dict[str, str] = {}
 
-            for letter, value in zip(output_letters, output_values):
-                if letter not in value_by_letter:
-                    seen_letters.append(letter)
-                    value_by_letter[letter] = value
+            for entity_label, value in zip(output_entity_labels, output_values):
+                if entity_label not in value_by_entity_label:
+                    seen_entity_labels.append(entity_label)
+                    value_by_entity_label[entity_label] = value
 
-            return tuple(seen_letters), tuple(value_by_letter[L] for L in seen_letters)
+            return tuple(seen_entity_labels), tuple(
+                value_by_entity_label[label] for label in seen_entity_labels
+            )
 
         def append_rule_trace(
             event: str,
             rxn: Reaction,
             *,
-            letters_in_event: Sequence[str] = (),
+            entity_labels_in_event: Sequence[str] = (),
             result: Optional[bool] = None,
             reason: Optional[str] = None,
             meta: Optional[Mapping[str, Any]] = None,
@@ -861,7 +969,7 @@ class BacktrackSolver:
                     kind="partial",
                     event=event,
                     reaction=getattr(rxn, "rxn_str", str(rxn)),
-                    letters=tuple(sorted(set(str(x) for x in letters_in_event))),
+                    entity_labels=tuple(sorted(set(str(x) for x in entity_labels_in_event))),
                     depth=depth,
                     assignment={str(k): str(v) for k, v in assigned.items()},
                     result=result,
@@ -889,7 +997,7 @@ class BacktrackSolver:
             append_rule_trace(
                 event,
                 rxn,
-                letters_in_event=side_letters(rxn, input_side),
+                entity_labels_in_event=side_entity_labels(rxn, input_side),
                 result=None,
                 reason=reason,
                 meta={
@@ -908,12 +1016,12 @@ class BacktrackSolver:
             changed = False
             affected: Set[str] = set()
             new_constraints: List[TupleConstraint] = []
-            domain_sets = {letter: set(domains.get(letter, [])) for letter in letters}
+            domain_sets = {label: set(domains.get(label, [])) for label in entity_labels}
 
             for constraint in tuple_constraints:
                 if any(
-                    assigned.get(letter) == unknown_token
-                    for letter in constraint.letters
+                    assigned.get(entity_label) == unknown_token
+                    for entity_label in constraint.entity_labels
                 ):
                     new_constraints.append(constraint)
                     continue
@@ -928,7 +1036,7 @@ class BacktrackSolver:
                             PruningTrace(
                                 kind="partial",
                                 event="tuple_constraint_empty",
-                                letters=constraint.letters,
+                                entity_labels=constraint.entity_labels,
                                 depth=depth,
                                 assignment={
                                     str(k): str(v) for k, v in assigned.items()
@@ -945,12 +1053,12 @@ class BacktrackSolver:
                 if len(filtered.tuples) != len(constraint.tuples):
                     changed = True
 
-                for idx, letter in enumerate(filtered.letters):
-                    if letter in assigned:
+                for idx, entity_label in enumerate(filtered.entity_labels):
+                    if entity_label in assigned:
                         continue
 
                     projection = {tup[idx] for tup in filtered.tuples}
-                    old_values = list(domains.get(letter, []))
+                    old_values = list(domains.get(entity_label, []))
                     expanded = list(old_values)
 
                     if permit_generated_values:
@@ -968,9 +1076,9 @@ class BacktrackSolver:
                         return False, changed, affected
 
                     if new_values != old_values:
-                        domains[letter] = new_values
+                        domains[entity_label] = new_values
                         changed = True
-                        affected.add(letter)
+                        affected.add(entity_label)
                         stats["tuple_constraint_prunes"] += 1
 
                 new_constraints.append(filtered)
@@ -979,11 +1087,11 @@ class BacktrackSolver:
             return True, changed, affected
 
         def domain_add_generated_then_intersect(
-            letter: str,
+            entity_label: str,
             supported: Set[str],
             rxn: Reaction,
         ) -> Tuple[bool, bool]:
-            current = list(domains.get(letter, []))
+            current = list(domains.get(entity_label, []))
             expanded = list(current)
 
             if permit_generated_values:
@@ -1000,7 +1108,7 @@ class BacktrackSolver:
                 append_rule_trace(
                     "domain_empty_after_rule",
                     rxn,
-                    letters_in_event=[letter],
+                    entity_labels_in_event=[entity_label],
                     result=False,
                     reason="domain emptied by complete-side rule support",
                     meta={"supported": sorted(supported), "current": current[:30]},
@@ -1008,15 +1116,15 @@ class BacktrackSolver:
                 return False, False
 
             if new_domain != current:
-                before = {letter: current}
-                domains[letter] = new_domain
-                after = {letter: new_domain}
+                before = {entity_label: current}
+                domains[entity_label] = new_domain
+                after = {entity_label: new_domain}
                 append_domain_trace(
                     event="rule_domain_update",
                     before=before,
                     after=after,
                     reason="domain updated by complete-side rule support",
-                    focus_letter=letter,
+                    focus_entity_label=entity_label,
                 )
                 stats["generated_value_events"] += sum(
                     1 for value in new_domain if value not in pool_set
@@ -1033,12 +1141,12 @@ class BacktrackSolver:
             if template_use_index is None or template_cache is None:
                 return True, False, set()
 
-            input_letters = side_letters(rxn, input_side)
+            input_entity_labels = side_entity_labels(rxn, input_side)
 
-            if not side_complete_known(input_letters):
+            if not side_complete_known(input_entity_labels):
                 return True, False, set()
 
-            input_values = tuple(assigned[letter] for letter in input_letters)
+            input_values = tuple(assigned[entity_label] for entity_label in input_entity_labels)
             app_key = (rxn.rxn_str, input_side, input_values)
 
             if (
@@ -1081,12 +1189,12 @@ class BacktrackSolver:
                     support_labels.add(use.label())
 
             output_side = "rhs" if input_side == "lhs" else "lhs"
-            output_letters = side_letters(rxn, output_side)
+            output_entity_labels = side_entity_labels(rxn, output_side)
             allowed = {
                 tuple(output_tuple)
                 for output_tuple in all_tuples
-                if len(output_tuple) == len(output_letters)
-                and tuple_respects_repeated_letters(output_letters, output_tuple)
+                if len(output_tuple) == len(output_entity_labels)
+                and tuple_respects_repeated_entity_labels(output_entity_labels, output_tuple)
             }
 
             # Respect already assigned values on the output side.
@@ -1094,10 +1202,10 @@ class BacktrackSolver:
                 output_tuple
                 for output_tuple in allowed
                 if all(
-                    output_letters[i] not in assigned
-                    or assigned[output_letters[i]] == unknown_token
-                    or assigned[output_letters[i]] == output_tuple[i]
-                    for i in range(len(output_letters))
+                    output_entity_labels[i] not in assigned
+                    or assigned[output_entity_labels[i]] == unknown_token
+                    or assigned[output_entity_labels[i]] == output_tuple[i]
+                    for i in range(len(output_entity_labels))
                 )
             }
 
@@ -1118,7 +1226,8 @@ class BacktrackSolver:
                         "complete side could not generate compatible opposite side",
                         meta={
                             "candidate_rule_uses": [use.label() for _, use in entries],
-                            "output_letters": list(output_letters),
+                            "output_entity_labels": list(output_entity_labels),
+                            "output_letters": list(output_entity_labels),
                         },
                     )
                     return True, False, set()
@@ -1130,10 +1239,10 @@ class BacktrackSolver:
             affected: Set[str] = set()
 
             if all(
-                letter in assigned and assigned[letter] != unknown_token
-                for letter in output_letters
+                entity_label in assigned and assigned[entity_label] != unknown_token
+                for entity_label in output_entity_labels
             ):
-                actual = tuple(assigned[letter] for letter in output_letters)
+                actual = tuple(assigned[entity_label] for entity_label in output_entity_labels)
 
                 if actual not in allowed:
                     if permit_rule_gaps:
@@ -1162,29 +1271,29 @@ class BacktrackSolver:
                 append_rule_trace(
                     "rule_validate",
                     rxn,
-                    letters_in_event=output_letters,
+                    entity_labels_in_event=output_entity_labels,
                     result=True,
                     reason="assigned output side is generated by a compatible rule",
                     meta={"input_side": input_side, "support": sorted(support_labels)},
                 )
                 return True, False, set()
 
-            for letter in tuple(dict.fromkeys(output_letters)):
+            for entity_label in tuple(dict.fromkeys(output_entity_labels)):
                 supported = {
                     output_tuple[i]
                     for output_tuple in allowed
-                    for i, output_letter in enumerate(output_letters)
-                    if output_letter == letter
+                    for i, output_entity_label in enumerate(output_entity_labels)
+                    if output_entity_label == entity_label
                 }
 
-                if letter in assigned and assigned[letter] != unknown_token:
-                    if assigned[letter] not in supported:
+                if entity_label in assigned and assigned[entity_label] != unknown_token:
+                    if assigned[entity_label] not in supported:
                         stats["rule_generation_failures"] += 1
                         return False, changed, affected
                     continue
 
                 ok, changed_here = domain_add_generated_then_intersect(
-                    letter,
+                    entity_label,
                     supported,
                     rxn,
                 )
@@ -1195,31 +1304,31 @@ class BacktrackSolver:
 
                 if changed_here:
                     changed = True
-                    affected.add(letter)
+                    affected.add(entity_label)
 
             projected: Set[Tuple[str, ...]] = set()
-            projected_letters: Optional[Tuple[str, ...]] = None
+            projected_entity_labels: Optional[Tuple[str, ...]] = None
 
             for output_tuple in allowed:
-                unique_letters, unique_tuple = unique_output_tuple(
-                    output_letters,
+                unique_entity_labels, unique_tuple = unique_output_tuple(
+                    output_entity_labels,
                     output_tuple,
                 )
-                projected_letters = unique_letters
+                projected_entity_labels = unique_entity_labels
                 projected.add(unique_tuple)
 
-            if projected_letters and len(projected_letters) >= 2:
+            if projected_entity_labels and len(projected_entity_labels) >= 2:
                 cname = f"{rxn.rxn_str}:{input_side}->{output_side}:{input_values}"
 
                 if not any(c.name == cname for c in tuple_constraints):
                     tuple_constraints.append(
                         TupleConstraint(
                             cname,
-                            projected_letters,
+                            projected_entity_labels,
                             projected,
                             provenance=(
                                 f"{rxn.rxn_str} from {input_side}="
-                                f"{input_values} supports {projected_letters}"
+                                f"{input_values} supports {projected_entity_labels}"
                             ),
                         )
                     )
@@ -1230,9 +1339,9 @@ class BacktrackSolver:
             propagated_rule_inputs.add(app_key)
 
             for output_tuple in allowed:
-                for out_letter, out_value in zip(output_letters, output_tuple):
+                for out_entity_label, out_value in zip(output_entity_labels, output_tuple):
                     if out_value not in pool_set:
-                        generated_by[out_letter].add(
+                        generated_by[out_entity_label].add(
                             f"{rxn.rxn_str}:{input_side}->{output_side}"
                         )
 
@@ -1240,7 +1349,7 @@ class BacktrackSolver:
             append_rule_trace(
                 "rule_propagate",
                 rxn,
-                letters_in_event=output_letters,
+                entity_labels_in_event=output_entity_labels,
                 result=True,
                 reason="complete side generated support for the opposite side",
                 meta={
@@ -1296,9 +1405,9 @@ class BacktrackSolver:
                 return False
 
             return all(
-                letter in assigned
-                or not any(value != unknown_token for value in domains[letter])
-                for letter in letters
+                entity_label in assigned
+                or not any(value != unknown_token for value in domains[entity_label])
+                for entity_label in entity_labels
             )
 
         def used_input_molecules(
@@ -1324,7 +1433,7 @@ class BacktrackSolver:
             in domains, but every molecule originally present in
             ``problem.molecules.formulas`` must appear in the accepted assignment.  This
             check performs a small bipartite matching test between missing input
-            molecules and remaining unassigned letters.
+            molecules and remaining unassigned entity labels.
             """
             if not unknown_mode:
                 return True
@@ -1334,16 +1443,16 @@ class BacktrackSolver:
             if not missing:
                 return True
 
-            remaining_letters = [letter for letter in letters if letter not in assigned]
+            remaining_entity_labels = [label for label in entity_labels if label not in assigned]
 
-            if len(missing) > len(remaining_letters):
+            if len(missing) > len(remaining_entity_labels):
                 return False
 
             candidates_by_value: Dict[str, List[str]] = {
                 value: [
-                    letter
-                    for letter in remaining_letters
-                    if value in domains.get(letter, [])
+                    entity_label
+                    for entity_label in remaining_entity_labels
+                    if value in domains.get(entity_label, [])
                 ]
                 for value in missing
             }
@@ -1355,7 +1464,7 @@ class BacktrackSolver:
                 missing,
                 key=lambda value: (len(candidates_by_value[value]), value),
             )
-            used_letters: Set[str] = set()
+            used_entity_labels: Set[str] = set()
 
             def match(idx: int) -> bool:
                 if idx == len(ordered_missing):
@@ -1363,16 +1472,16 @@ class BacktrackSolver:
 
                 value = ordered_missing[idx]
 
-                for letter in candidates_by_value[value]:
-                    if letter in used_letters:
+                for entity_label in candidates_by_value[value]:
+                    if entity_label in used_entity_labels:
                         continue
 
-                    used_letters.add(letter)
+                    used_entity_labels.add(entity_label)
 
                     if match(idx + 1):
                         return True
 
-                    used_letters.remove(letter)
+                    used_entity_labels.remove(entity_label)
 
                 return False
 
@@ -1399,7 +1508,7 @@ class BacktrackSolver:
                 )
 
         def accept_unknown_solution(reason: str) -> bool:
-            sol = {letter: assigned.get(letter, unknown_token) for letter in letters}
+            sol = {label: assigned.get(label, unknown_token) for label in entity_labels}
 
             if not input_pool_covered(sol):
                 stats["input_coverage_failures"] += 1
@@ -1468,30 +1577,30 @@ class BacktrackSolver:
         def recurse() -> bool:
             nonlocal domains
             nonlocal depth
-            nonlocal max_assigned_species
+            nonlocal max_assigned_entities
 
             depth += 1
             stats["nodes"] += 1
 
-            assigned_species = len(assigned)
-            if assigned_species > max_assigned_species:
-                max_assigned_species = assigned_species
-                stats["max_assigned_species"] = max_assigned_species
+            assigned_entities = len(assigned)
+            if assigned_entities > max_assigned_entities:
+                max_assigned_entities = assigned_entities
+                stats["max_assigned_entities"] = max_assigned_entities
                 logger.info(
-                    "%sAssignment progress: %d/%d species assigned",
+                    "%sAssignment progress: %d/%d entities assigned",
                     log_tag,
-                    max_assigned_species,
-                    len(letters),
+                    max_assigned_entities,
+                    len(entity_labels),
                 )
 
             if unknown_mode and not input_pool_coverage_possible():
                 reject_input_coverage(
-                    "remaining unassigned letters cannot cover all input molecules"
+                    "remaining unassigned entity_labels cannot cover all input molecules"
                 )
                 depth -= 1
                 return False
 
-            if len(assigned) == len(letters):
+            if len(assigned) == len(entity_labels):
                 if unknown_mode:
                     stop = accept_unknown_solution(
                         "complete assignment with all input molecules used"
@@ -1518,9 +1627,9 @@ class BacktrackSolver:
                 depth -= 1
                 return stop
 
-            letter = select_unassigned()
+            entity_label = select_unassigned()
 
-            if letter is None:
+            if entity_label is None:
                 if unknown_mode:
                     stop = accept_unknown_solution("no selectable non-unknown variable")
                     depth -= 1
@@ -1530,29 +1639,29 @@ class BacktrackSolver:
                 return False
 
             logger.debug(
-                "%s%sSelect letter %s domain=%d",
+                "%s%sSelect entity_label %s domain=%d",
                 log_tag,
                 "  " * (depth - 1),
-                letter,
-                len(domains[letter]),
+                entity_label,
+                len(domains[entity_label]),
             )
 
-            for value in order_values(letter):
+            for value in order_values(entity_label):
                 stats["branches"] += 1
                 logger.debug(
                     "%s%sTry %s = %s",
                     log_tag,
                     "  " * (depth - 1),
-                    letter,
+                    entity_label,
                     value,
                 )
 
-                assigned[letter] = value
-                orig_domains = {other: domains[other][:] for other in letters}
+                assigned[entity_label] = value
+                orig_domains = {other: domains[other][:] for other in entity_labels}
                 orig_tuple_constraints = [
                     TupleConstraint(
                         c.name,
-                        c.letters,
+                        c.entity_labels,
                         set(c.tuples),
                         c.provenance,
                     )
@@ -1576,13 +1685,13 @@ class BacktrackSolver:
                     nonlocal rule_gaps
                     nonlocal propagated_rule_inputs
 
-                    for other in letters:
+                    for other in entity_labels:
                         domains[other] = orig_domains[other]
 
                     tuple_constraints = [
                         TupleConstraint(
                             c.name,
-                            c.letters,
+                            c.entity_labels,
                             set(c.tuples),
                             c.provenance,
                         )
@@ -1599,14 +1708,14 @@ class BacktrackSolver:
                     rule_gaps = set(orig_rule_gaps)
                     propagated_rule_inputs = set(orig_propagated_rule_inputs)
 
-                affected_letters: Set[str] = {letter}
+                affected_entity_labels: Set[str] = {entity_label}
 
                 # All-different forward checking.
                 failed = False
-                before_forward = {other: domains[other][:] for other in letters}
+                before_forward = {other: domains[other][:] for other in entity_labels}
 
-                for other in letters:
-                    if other == letter:
+                for other in entity_labels:
+                    if other == entity_label:
                         continue
 
                     if unknown_mode and value == unknown_token:
@@ -1614,7 +1723,7 @@ class BacktrackSolver:
 
                     if value in domains[other]:
                         domains[other] = [x for x in domains[other] if x != value]
-                        affected_letters.add(other)
+                        affected_entity_labels.add(other)
 
                         if not domains[other]:
                             failed = True
@@ -1626,7 +1735,7 @@ class BacktrackSolver:
                     after=domains,
                     result=False if failed else None,
                     reason="all-different removed assigned value from other domains",
-                    focus_letter=letter,
+                    focus_entity_label=entity_label,
                 )
 
                 if failed:
@@ -1635,7 +1744,7 @@ class BacktrackSolver:
                         "%s%sForward-check failed at %s = %s",
                         log_tag,
                         "  " * (depth - 1),
-                        letter,
+                        entity_label,
                         value,
                     )
 
@@ -1647,11 +1756,11 @@ class BacktrackSolver:
                             trace_enabled,
                             depth,
                             assigned,
-                            focus_letter=letter,
+                            focus_entity_label=entity_label,
                         )
 
                     restore_branch_state()
-                    assigned.pop(letter, None)
+                    assigned.pop(entity_label, None)
                     continue
 
                 # Symmetry pre-branch pruning.
@@ -1664,7 +1773,7 @@ class BacktrackSolver:
                         depth,
                         domains,
                         assigned,
-                        focus_letter=letter,
+                        focus_entity_label=entity_label,
                     )
 
                     if not ok_sym:
@@ -1677,18 +1786,18 @@ class BacktrackSolver:
                                 trace_enabled,
                                 depth,
                                 assigned,
-                                focus_letter=letter,
+                                focus_entity_label=entity_label,
                             )
 
                         restore_branch_state()
-                        assigned.pop(letter, None)
+                        assigned.pop(entity_label, None)
                         continue
 
-                    affected_letters |= self.symmetry.last_changed_letters
+                    affected_entity_labels |= self.symmetry.last_changed_entity_labels
 
                     if any(
                         other not in assigned and not domains[other]
-                        for other in letters
+                        for other in entity_labels
                     ):
                         stats["domain_wipeouts"] += 1
                         if self.sbds:
@@ -1699,22 +1808,64 @@ class BacktrackSolver:
                                 trace_enabled,
                                 depth,
                                 assigned,
-                                focus_letter=letter,
+                                focus_entity_label=entity_label,
                             )
 
                         restore_branch_state()
-                        assigned.pop(letter, None)
+                        assigned.pop(entity_label, None)
                         continue
 
+                for lower, upper in order_pairs_by_entity_label.get(entity_label, ()):
+                    other = upper if entity_label == lower else lower
+                    candidates = (
+                        [assigned[other]] if other in assigned else domains[other]
+                    )
+                    if entity_label == lower:
+                        supported = [
+                            candidate for candidate in candidates if value < candidate
+                        ]
+                    else:
+                        supported = [
+                            candidate for candidate in candidates if candidate < value
+                        ]
+
+                    if trace_enabled and len(supported) != len(candidates):
+                        trace_events.append(
+                            PruningTrace.from_domains(
+                                kind="symmetry",
+                                event="automorphism_order",
+                                rule="LEX_LEADER",
+                                before={other: candidates},
+                                after={other: supported},
+                                assignment=assigned,
+                                depth=depth,
+                                focus_entity_label=entity_label,
+                                result=bool(supported),
+                                reason=f"Candidate ID for {lower} must precede {upper}.",
+                            )
+                        )
+                    if not supported:
+                        failed = True
+                        break
+                    if other not in assigned and len(supported) != len(candidates):
+                        domains[other] = supported
+                        affected_entity_labels.add(other)
+
+                if failed:
+                    stats["symmetry_prunes"] += 1
+                    restore_branch_state()
+                    assigned.pop(entity_label, None)
+                    continue
+
                 # Domain pruning:
-                # - frontier mode: only reactions touched by affected letters
+                # - frontier mode: only reactions touched by affected entity_labels
                 # - global mode: all reactions
                 domains = pruner.iterative_prune(
                     problem,
                     domains=domains,
                     assigned=assigned,
                     max_iters=self.max_iters,
-                    affected_letters=(affected_letters if self.frontier else None),
+                    affected_entity_labels=(affected_entity_labels if self.frontier else None),
                     affected_only=self.frontier,
                     traces=trace_enabled,
                     depth=depth,
@@ -1732,7 +1883,7 @@ class BacktrackSolver:
                         depth,
                         domains,
                         assigned,
-                        focus_letter=letter,
+                        focus_entity_label=entity_label,
                     )
 
                 if template_propagation_enabled:
@@ -1749,23 +1900,23 @@ class BacktrackSolver:
                                 trace_enabled,
                                 depth,
                                 assigned,
-                                focus_letter=letter,
+                                focus_entity_label=entity_label,
                             )
 
                         restore_branch_state()
-                        assigned.pop(letter, None)
+                        assigned.pop(entity_label, None)
                         continue
 
-                    affected_letters |= rule_affected
+                    affected_entity_labels |= rule_affected
 
                 if any(
-                    other not in assigned and not domains[other] for other in letters
+                    other not in assigned and not domains[other] for other in entity_labels
                 ):
                     logger.debug(
                         "%s%sWipe-out after pruning at %s = %s",
                         log_tag,
                         "  " * (depth - 1),
-                        letter,
+                        entity_label,
                         value,
                     )
 
@@ -1777,29 +1928,29 @@ class BacktrackSolver:
                             trace_enabled,
                             depth,
                             assigned,
-                            focus_letter=letter,
+                            focus_entity_label=entity_label,
                         )
 
                     restore_branch_state()
-                    assigned.pop(letter, None)
+                    assigned.pop(entity_label, None)
                     continue
 
                 ok = True
 
                 for lhs_list, rhs_list, rxn in expanded_rxs:
-                    letters_in_rx = set(lhs_list + rhs_list)
+                    entity_labels_in_rx = set(lhs_list + rhs_list)
 
-                    if letter not in letters_in_rx:
+                    if entity_label not in entity_labels_in_rx:
                         continue
 
-                    if all(x in assigned for x in letters_in_rx):
+                    if all(x in assigned for x in entity_labels_in_rx):
                         if not check_full_reaction(rxn):
                             logger.debug(
                                 "%s%sFull check failed in %s at %s = %s",
                                 log_tag,
                                 "  " * (depth - 1),
                                 rxn,
-                                letter,
+                                entity_label,
                                 value,
                             )
                             ok = False
@@ -1817,7 +1968,7 @@ class BacktrackSolver:
                         "%s%sBacktrack %s = %s",
                         log_tag,
                         "  " * (depth - 1),
-                        letter,
+                        entity_label,
                         value,
                     )
 
@@ -1829,7 +1980,7 @@ class BacktrackSolver:
                             trace_enabled,
                             depth,
                             assigned,
-                            focus_letter=letter,
+                            focus_entity_label=entity_label,
                         )
 
                 if self.symmetry is not None and self.sbdd:
@@ -1840,11 +1991,11 @@ class BacktrackSolver:
                         trace_enabled,
                         depth,
                         assigned,
-                        focus_letter=letter,
+                        focus_entity_label=entity_label,
                     )
 
                 restore_branch_state()
-                assigned.pop(letter, None)
+                assigned.pop(entity_label, None)
 
             depth -= 1
             return False
@@ -1864,7 +2015,7 @@ class BacktrackSolver:
             elapsed,
             termination,
             stats["nodes"],
-            max_assigned_species,
+            max_assigned_entities,
         )
 
         info: Dict[str, Any] = {
@@ -1872,7 +2023,7 @@ class BacktrackSolver:
             "frontier": self.frontier,
             "allow_unknown": unknown_mode,
             "propagate_temp": closed_template_propagation,
-            "max_assigned_species": max_assigned_species,
+            "max_assigned_entities": max_assigned_entities,
             "termination": termination,
             "stats": stats,
         }

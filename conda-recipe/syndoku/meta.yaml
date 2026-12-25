@@ -1,5 +1,5 @@
 {% set name = "syndoku" %}
-{% set version = "0.3.0" %}
+{% set version = "0.4.0" %}
 
 package:
   name: {{ name|lower }}
@@ -17,7 +17,7 @@ requirements:
   host:
     - python >=3.11
     - pip
-    - setuptools >=68
+    - setuptools >=77
   run:
     - python >=3.11
     - networkx ==3.5
@@ -25,7 +25,6 @@ requirements:
     - rdkit >=2024.3
     - sympy ==1.14.0
     - synkit ==1.6.1b1
-    - syntemp >=1.0.3
 
 test:
   imports:
@@ -37,7 +36,7 @@ about:
   home: https://github.com/tuyetminhphan/SynDOKU
   license: Apache-2.0
   license_file: LICENSE
-  summary: Constraint-based reconstruction of species assignments in reaction networks
+  summary: Constraint-based reconstruction of entity assignments in reaction networks
 
 extra:
   recipe-maintainers:

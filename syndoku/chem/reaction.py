@@ -5,21 +5,39 @@ from dataclasses import dataclass
 from typing import Dict, Iterable, Tuple, List, Sequence, Set, Iterator
 
 import numpy as np
+from numpy.typing import NDArray
 
 
 @dataclass(frozen=True)
 class ReactionTerm:
     """
-    Stoichiometric term: coefficient x letter (e.g., '2A').
+    A stoichiometric coefficient and an entity label, such as ``2A``.
 
     :param coeff: Positive integer coefficient.
-    :type coeff: int
-    :param letter: Single uppercase species label, e.g., 'A'.
-    :type letter: str
+    :param entity_label: Alphabetic entity label, such as ``A`` or ``ATP``.
+    :param letter: Compatibility keyword for ``entity_label``. Supply one label.
     """
 
     coeff: int
-    letter: str
+    #: Identifier of the abstract entity in this term.
+    entity_label: str
+
+    def __init__(
+        self, coeff: int, entity_label: str | None = None, *, letter: str | None = None
+    ) -> None:
+        if entity_label is None:
+            entity_label = letter
+        elif letter is not None:
+            raise TypeError("Pass either entity_label or letter.")
+        if entity_label is None:
+            raise TypeError("An entity label is required.")
+        object.__setattr__(self, "coeff", coeff)
+        object.__setattr__(self, "entity_label", entity_label)
+
+    @property
+    def letter(self) -> str:
+        """Compatibility alias for :attr:`entity_label`."""
+        return self.entity_label
 
 
 @dataclass(frozen=True)
@@ -27,32 +45,25 @@ class Reaction:
     """
     A reaction: sum(lhs) >> sum(rhs).
 
+    :param rxn_str: Text representation stored as the reaction identifier.
     :param lhs: Left-hand side terms.
-    :type lhs: Tuple[ReactionTerm, ...]
     :param rhs: Right-hand side terms.
-    :type rhs: Tuple[ReactionTerm, ...]
 
     **Example**
 
-    .. code-block:: python
+    .. code-block:: pycon
 
         >>> from syndoku.chem.reaction import Reaction
 
         >>> rxn = Reaction.parse("2A+H >> B")
-        >>> rxn
-        Reaction(
-            lhs=(
-                ReactionTerm(coeff=2, letter='A'),
-                ReactionTerm(coeff=1, letter='H')
-                ),
-            rhs=(ReactionTerm(coeff=1, letter='B'),)
-        )
+        >>> rxn.text()
+        '2A+H>>B'
 
         >>> rxn.lhs
-        (ReactionTerm(coeff=2, letter='A'), ReactionTerm(coeff=1, letter='H'))
+        (ReactionTerm(coeff=2, entity_label='A'), ReactionTerm(coeff=1, entity_label='H'))
 
         >>> rxn.rhs
-        (ReactionTerm(coeff=1, letter='B'),)
+        (ReactionTerm(coeff=1, entity_label='B'),)
 
     """
 
@@ -66,13 +77,12 @@ class Reaction:
         Parse a compact reaction string like '2A>>B', 'H+3C>>G'.
 
         :param text: Reaction text '...>>...'; terms separated by '+'; coeff optional (=1).
-        :type text: str
         :return: Reaction object.
-        :rtype: Reaction
+        :param split_by: Separator between entities on either side of an abstract reaction.
 
         **Example**
 
-        .. code-block:: python
+        .. code-block:: pycon
 
             >>> f = Reaction.parse("A.B>>C", split_by=".")
             >>> f.text(join_by="+")
@@ -92,44 +102,61 @@ class Reaction:
         )
 
     @property
-    def species(self) -> Set[str]:
+    def entities(self) -> Set[str]:
         """
-        Return all species letters appearing in the reaction.
+        Return all entity labels appearing in the reaction.
 
-        :return: Set of species labels.
-        :rtype: Set[str]
+        :return: Set of entity labels.
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> rxn = Reaction.parse("2A+H>>B")
+            >>> sorted(rxn.entities)
+            ['A', 'B', 'H']
+        """
+        return {term.entity_label for term in self.lhs} | {term.entity_label for term in self.rhs}
+
+    @property
+    def distinct_arity(self) -> Tuple[int, int]:
+        """
+        Return the number of distinct entities on each reaction side.
+        Stoichiometric coefficients do not increase this count. Therefore
+        ``2A>>B`` has distinct arity ``(1, 1)``.
+
+        :return: The number of distinct entities on each reaction side.
 
         **Example**
 
         .. code-block:: python
 
-            >>> rxn = Reaction.parse("2A+H>>B")
-            >>> rxn.species
-            {'A', 'H', 'B'}
+            reaction = Reaction.parse("2A>>B")
+            reaction.distinct_arity
         """
-        return {term.letter for term in self.lhs} | {term.letter for term in self.rhs}
-
-    @property
-    def distinct_arity(self) -> Tuple[int, int]:
-        """Return the number of distinct species on each reaction side.
-
-        Stoichiometric coefficients do not increase this count. Therefore
-        ``2A>>B`` has distinct arity ``(1, 1)``.
-        """
-        return len({term.letter for term in self.lhs}), len(
-            {term.letter for term in self.rhs}
+        return len({term.entity_label for term in self.lhs}), len(
+            {term.entity_label for term in self.rhs}
         )
 
     @property
     def pattern(self) -> str:
-        """Return the coarse reaction-pattern class.
+        """
+        Return the coarse reaction-pattern class.
+        Classes are based on distinct entity counts:
 
-        Classes are based on distinct species counts:
-
-        - ``one_to_one``: one distinct species on both sides;
-        - ``one_to_many``: one distinct species on one side and at least two
+        - ``one_to_one``: one distinct entity on both sides;
+        - ``one_to_many``: one distinct entity on one side and at least two
           on the other;
-        - ``many_to_many``: at least two distinct species on both sides.
+        - ``many_to_many``: at least two distinct entities on both sides.
+
+        :return: The coarse reaction-pattern class.
+
+        **Example**
+
+        .. code-block:: python
+
+            reaction = Reaction.parse("2A>>B")
+            reaction.pattern
         """
         n_lhs, n_rhs = self.distinct_arity
 
@@ -141,7 +168,18 @@ class Reaction:
 
     @property
     def pattern_rank(self) -> int:
-        """Return the ascending sort rank of :attr:`pattern`."""
+        """
+        Return the ascending sort rank of :attr:`pattern`.
+
+        :return: The ascending sort rank of :attr:`pattern`.
+
+        **Example**
+
+        .. code-block:: python
+
+            reaction = Reaction.parse("2A>>B")
+            reaction.pattern_rank
+        """
         return {
             "one_to_one": 0,
             "one_to_many": 1,
@@ -156,11 +194,10 @@ class Reaction:
         This property delegates to :meth:`reaction_arity` using ``include_coeff=True``.
 
         :return: Tuple ``(n_lhs, n_rhs)``.
-        :rtype: Tuple[int, int]
 
         **Example**
 
-        .. code-block:: python
+        .. code-block:: pycon
 
             >>> rxn = Reaction.parse("2A+B>>C")
             >>> rxn.arity
@@ -181,17 +218,14 @@ class Reaction:
         For example, ``"2A+B"`` counts as ``3``.
 
         :param reaction: Abstract reaction string using ``">>"`` as the arrow.
-        :type reaction: str
         :param include_coeff: Whether to count stoichiometric coefficients.
-        :type include_coeff: bool
         :return: Tuple ``(n_lhs, n_rhs)``.
-        :rtype: Tuple[int, int]
 
         :raises ValueError: If the reaction string does not contain ``">>"``.
 
         **Example**
 
-        .. code-block:: python
+        .. code-block:: pycon
 
             >>> Reaction.reaction_arity("A+B>>C+D")
             (2, 2)
@@ -213,16 +247,14 @@ class Reaction:
     @staticmethod
     def _expand_side(side: Sequence[ReactionTerm]) -> List[str]:
         """
-        Expand a reaction side to a flat list of letters respecting stoichiometry.
+        Expand a reaction side to a flat list of entity labels respecting stoichiometry.
 
         :param side: Reaction side.
-        :type side: Sequence[ReactionTerm]
-        :return: Expanded list of species labels.
-        :rtype: List[str]
+        :return: Expanded list of entity labels.
 
         **Example**
 
-        .. code-block:: python
+        .. code-block:: pycon
 
             >>> Reaction._expand_side((ReactionTerm(2, "A"), ReactionTerm(1, "B")))
             ['A', 'A', 'B']
@@ -230,20 +262,19 @@ class Reaction:
 
         out: List[str] = []
         for term in side:
-            out.extend([term.letter] * term.coeff)
+            out.extend([term.entity_label] * term.coeff)
         return out
 
     @property
     def lhs_expanded(self) -> List[str]:
         """
-        Left-hand side as a flat list of letters, respecting stoichiometry.
+        Left-hand side as a flat list of entity labels, respecting stoichiometry.
 
         :return: Expanded left-hand side.
-        :rtype: List[str]
 
         **Example**
 
-        .. code-block:: python
+        .. code-block:: pycon
 
             >>> rxn = Reaction.parse("2A+B>>C")
             >>> rxn.lhs_expanded
@@ -255,14 +286,13 @@ class Reaction:
     @property
     def rhs_expanded(self) -> List[str]:
         """
-        Right-hand side as a flat list of letters, respecting stoichiometry.
+        Right-hand side as a flat list of entity labels, respecting stoichiometry.
 
         :return: Expanded right-hand side.
-        :rtype: List[str]
 
         **Example**
 
-        .. code-block:: python
+        .. code-block:: pycon
 
             >>> rxn = Reaction.parse("A>>2C")
             >>> rxn.rhs_expanded
@@ -275,19 +305,17 @@ class Reaction:
         Return one side of the reaction.
 
         :param side: Side name, either ``"lhs"`` or ``"rhs"``.
-        :type side: str
         :return: Requested reaction side.
-        :rtype: Tuple[ReactionTerm, ...]
 
         :raises ValueError: If ``side`` is not ``"lhs"`` or ``"rhs"``.
 
         **Example**
 
-        .. code-block:: python
+        .. code-block:: pycon
 
             >>> rxn = Reaction.parse("A>>B")
             >>> rxn.side("lhs")
-            (ReactionTerm(coeff=1, letter='A'),)
+            (ReactionTerm(coeff=1, entity_label='A'),)
         """
 
         if side == "lhs":
@@ -301,15 +329,13 @@ class Reaction:
         Return the opposite side name.
 
         :param side: Side name, either ``"lhs"`` or ``"rhs"``.
-        :type side: str
         :return: Opposite side name.
-        :rtype: str
 
         :raises ValueError: If ``side`` is not ``"lhs"`` or ``"rhs"``.
 
         **Example**
 
-        .. code-block:: python
+        .. code-block:: pycon
 
             >>> rxn = Reaction.parse("A>>B")
             >>> rxn.opposite_side("lhs")
@@ -326,14 +352,12 @@ class Reaction:
         """
         Render reaction as text.
 
-        :param join_by: Separator used when joining species.
-        :type join_by: str
+        :param join_by: Separator used when joining entities.
         :return: Rendered reaction string.
-        :rtype: str
 
         **Example**
 
-        .. code-block:: python
+        .. code-block:: pycon
 
             >>> rxn = Reaction.parse("A.B>>C", split_by=".")
             >>> rxn.text(join_by="+")
@@ -341,7 +365,7 @@ class Reaction:
         """
 
         def fmt(term: ReactionTerm) -> str:
-            return f"{term.coeff}{term.letter}" if term.coeff != 1 else term.letter
+            return f"{term.coeff}{term.entity_label}" if term.coeff != 1 else term.entity_label
 
         lhs = join_by.join(fmt(term) for term in self.lhs)
         rhs = join_by.join(fmt(term) for term in self.rhs)
@@ -357,20 +381,17 @@ class Reaction:
         integer coefficient prefix.
 
         :param side: Reaction side string, e.g. ``"2A+H"``.
-        :type side: str
         :param split_by: Delimiter separating terms.
-        :type split_by: str
         :return: Parsed reaction terms.
-        :rtype: Iterable[ReactionTerm]
 
         :raises ValueError: If a term is malformed.
 
         **Example**
 
-        .. code-block:: python
+        .. code-block:: pycon
 
             >>> list(Reaction._parse_side("2A+H"))
-            [ReactionTerm(coeff=2, letter='A'), ReactionTerm(coeff=1, letter='H')]
+            [ReactionTerm(coeff=2, entity_label='A'), ReactionTerm(coeff=1, entity_label='H')]
         """
 
         side = side.strip()
@@ -389,14 +410,14 @@ class Reaction:
             coeff = int(chunk[:k]) if k else 1
 
             if k >= len(chunk):
-                raise ValueError(f"Missing letter in term '{chunk}'")
+                raise ValueError(f"Missing entity label in term '{chunk}'")
 
-            letter = chunk[k:].upper()
+            entity_label = chunk[k:].upper()
 
-            if not letter.isalpha():
-                raise ValueError(f"Expected uppercase letters, got '{letter}'")
+            if not entity_label.isalpha():
+                raise ValueError(f"Expected an alphabetic entity label, got '{entity_label}'")
 
-            yield ReactionTerm(coeff, letter)
+            yield ReactionTerm(coeff, entity_label)
 
     @staticmethod
     def _count_side(side: str, include_coeff: bool = False) -> int:
@@ -404,15 +425,12 @@ class Reaction:
         Count terms or stoichiometric molecules on one reaction side.
 
         :param side: One reaction side string.
-        :type side: str
         :param include_coeff: Whether to count stoichiometric coefficients.
-        :type include_coeff: bool
         :return: Side count.
-        :rtype: int
 
         **Example**
 
-        .. code-block:: python
+        .. code-block:: pycon
 
             >>> Reaction._count_side("2A+B")
             2
@@ -448,7 +466,6 @@ class ReactionNetwork:
     Container for a collection of Reaction objects.
 
     :param reactions: Tuple of Reaction instances that form the network.
-    :type reactions: Tuple[Reaction, ...]
     """
 
     reactions: Tuple["Reaction", ...]
@@ -463,9 +480,17 @@ class ReactionNetwork:
         Example reaction strings: "2A+H>>B", "A>>B+C", ">>A" (empty lhs allowed).
 
         :param reactions: Iterable of reaction text strings.
-        :type reactions: Iterable[str]
         :return: ReactionNetwork
-        :rtype: ReactionNetwork
+        :param split_by: Separator between entities on either side of an abstract reaction.
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.chem.reaction import ReactionNetwork
+            >>> network = ReactionNetwork.from_str(["2A>>B", "B>>C"])
+            >>> network.text()
+            ('2A>>B', 'B>>C')
         """
         return cls(tuple(Reaction.parse(s, split_by=split_by) for s in reactions))
 
@@ -475,8 +500,14 @@ class ReactionNetwork:
         Build a ReactionNetwork from existing Reaction objects.
 
         :param reactions: Iterable of Reaction instances.
-        :type reactions: Iterable[Reaction]
         :return: ReactionNetwork
+
+        **Example**
+
+        .. code-block:: python
+
+            reaction = Reaction.parse("2A>>B")
+            network = ReactionNetwork.from_rxn([reaction])
         """
         return cls(tuple(reactions))
 
@@ -486,11 +517,10 @@ class ReactionNetwork:
         Return the number of reactions in the network.
 
         :return: Number of reactions.
-        :rtype: int
 
         **Example**
 
-        .. code-block:: python
+        .. code-block:: pycon
 
             >>> rn = ReactionNetwork.from_str(["A>>B", "B>>C"])
             >>> rn.n_reactions
@@ -499,128 +529,126 @@ class ReactionNetwork:
         return len(self.reactions)
 
     @property
-    def species(self) -> Tuple[str, ...]:
+    def entities(self) -> Tuple[str, ...]:
         """
-        Return sorted tuple of unique species (single-letter labels) appearing
-        in the network (lhs or rhs).
+        Return the sorted entity labels appearing in the network.
 
-        :return: tuple of species letters (e.g., ('A', 'B', 'C'))
-        :rtype: Tuple[str, ...]
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.chem.reaction import ReactionNetwork
+            >>> network = ReactionNetwork.from_str(["2A>>B"])
+            >>> network.entities
+            ('A', 'B')
         """
         s = set()
         for rxn in self.reactions:
             for term in rxn.lhs:
-                s.add(term.letter)
+                s.add(term.entity_label)
             for term in rxn.rhs:
-                s.add(term.letter)
+                s.add(term.entity_label)
         return tuple(sorted(s))
 
     @property
-    def n_species(self) -> int:
+    def n_entities(self) -> int:
         """
-        Return the number of unique species in the network.
+        Return the number of unique entities in the network.
 
-        :return: Number of species.
-        :rtype: int
+        :return: Number of entities.
 
         **Example**
 
-        .. code-block:: python
+        .. code-block:: pycon
 
             >>> rn = ReactionNetwork.from_str(["A>>B", "B>>C"])
-            >>> rn.n_species
+            >>> rn.n_entities
             3
         """
-        return len(self.species)
+        return len(self.entities)
 
     @property
-    def lhs_species(self) -> Tuple[str, ...]:
+    def lhs_entities(self) -> Tuple[str, ...]:
         """
-        Return sorted unique species appearing on left-hand sides.
+        Return sorted unique entities appearing on left-hand sides.
 
-        :return: Left-hand-side species labels.
-        :rtype: Tuple[str, ...]
+        :return: Left-hand-side entity labels.
 
         **Example**
 
-        .. code-block:: python
+        .. code-block:: pycon
 
             >>> rn = ReactionNetwork.from_str(["A+B>>C", "C>>D"])
-            >>> rn.lhs_species
+            >>> rn.lhs_entities
             ('A', 'B', 'C')
         """
         return tuple(
-            sorted({term.letter for rxn in self.reactions for term in rxn.lhs})
+            sorted({term.entity_label for rxn in self.reactions for term in rxn.lhs})
         )
 
     @property
-    def rhs_species(self) -> Tuple[str, ...]:
+    def rhs_entities(self) -> Tuple[str, ...]:
         """
-        Return sorted unique species appearing on right-hand sides.
+        Return sorted unique entities appearing on right-hand sides.
 
-        :return: Right-hand-side species labels.
-        :rtype: Tuple[str, ...]
+        :return: Right-hand-side entity labels.
 
         **Example**
 
-        .. code-block:: python
+        .. code-block:: pycon
 
             >>> rn = ReactionNetwork.from_str(["A+B>>C", "C>>D"])
-            >>> rn.rhs_species
+            >>> rn.rhs_entities
             ('C', 'D')
         """
         return tuple(
-            sorted({term.letter for rxn in self.reactions for term in rxn.rhs})
+            sorted({term.entity_label for rxn in self.reactions for term in rxn.rhs})
         )
 
     @property
-    def source_species(self) -> Tuple[str, ...]:
+    def source_entities(self) -> Tuple[str, ...]:
         """
-        Return species that appear only on the left-hand side.
+        Return entities that appear only on the left-hand side.
 
-        :return: Species consumed but never produced.
-        :rtype: Tuple[str, ...]
+        :return: Entities consumed but never produced.
 
         **Example**
 
-        .. code-block:: python
+        .. code-block:: pycon
 
             >>> rn = ReactionNetwork.from_str(["A>>B", "B>>C"])
-            >>> rn.source_species
+            >>> rn.source_entities
             ('A',)
         """
-        return tuple(sorted(set(self.lhs_species) - set(self.rhs_species)))
+        return tuple(sorted(set(self.lhs_entities) - set(self.rhs_entities)))
 
     @property
-    def sink_species(self) -> Tuple[str, ...]:
+    def sink_entities(self) -> Tuple[str, ...]:
         """
-        Return species that appear only on the right-hand side.
+        Return entities that appear only on the right-hand side.
 
-        :return: Species produced but never consumed.
-        :rtype: Tuple[str, ...]
+        :return: Entities produced but never consumed.
 
         **Example**
 
-        .. code-block:: python
+        .. code-block:: pycon
 
             >>> rn = ReactionNetwork.from_str(["A>>B", "B>>C"])
-            >>> rn.sink_species
+            >>> rn.sink_entities
             ('C',)
         """
-        return tuple(sorted(set(self.rhs_species) - set(self.lhs_species)))
+        return tuple(sorted(set(self.rhs_entities) - set(self.lhs_entities)))
 
     def text(self, join_by: str = "+") -> Tuple[str, ...]:
         """
         Render all reactions as text strings.
 
         :param join_by: Delimiter used to join terms on each reaction side.
-        :type join_by: str
         :return: Tuple of reaction strings.
-        :rtype: Tuple[str, ...]
 
         **Example**
 
-        .. code-block:: python
+        .. code-block:: pycon
 
             >>> rn = ReactionNetwork.from_str(["A.B>>C"], split_by=".")
             >>> rn.text(join_by="+")
@@ -633,13 +661,11 @@ class ReactionNetwork:
         Return indexed reaction text.
 
         :param join_by: Delimiter used to join terms on each reaction side.
-        :type join_by: str
         :return: Mapping from reaction index to reaction text.
-        :rtype: Dict[int, str]
 
         **Example**
 
-        .. code-block:: python
+        .. code-block:: pycon
 
             >>> rn = ReactionNetwork.from_str(["A>>B", "B>>C"])
             >>> rn.as_dict()
@@ -652,14 +678,12 @@ class ReactionNetwork:
         Return the index of a reaction in the network.
 
         :param reaction: Reaction to locate.
-        :type reaction: Reaction
         :return: Zero-based reaction index.
-        :rtype: int
         :raises ValueError: If the reaction is not present.
 
         **Example**
 
-        .. code-block:: python
+        .. code-block:: pycon
 
             >>> r = Reaction.parse("A>>B")
             >>> rn = ReactionNetwork.from_rxn([r])
@@ -668,42 +692,47 @@ class ReactionNetwork:
         """
         return self.reactions.index(reaction)
 
-    def reactions_involving(self, species: str) -> Tuple["Reaction", ...]:
+    def reactions_involving(self, entity_label: str) -> Tuple["Reaction", ...]:
         """
-        Return reactions involving a given species.
+        Return reactions involving a given entity.
 
-        :param species: Species label to search for.
-        :type species: str
-        :return: Reactions containing the species on either side.
-        :rtype: Tuple[Reaction, ...]
+        :param entity_label: Entity label to search for.
+        :return: Reactions containing the entity on either side.
 
         **Example**
 
-        .. code-block:: python
+        .. code-block:: pycon
 
             >>> rn = ReactionNetwork.from_str(["A>>B", "C>>D"])
             >>> rn.reactions_involving("A")
             (Reaction(...),)
         """
-        species = species.upper()
+        entity_label = entity_label.upper()
         return tuple(
             rxn
             for rxn in self.reactions
-            if any(term.letter == species for term in (*rxn.lhs, *rxn.rhs))
+            if any(term.entity_label == entity_label for term in (*rxn.lhs, *rxn.rhs))
         )
 
     def sorted_by_pattern(
         self,
         order: str = "ascending",
     ) -> "ReactionNetwork":
-        """Return a new network sorted by coarse reaction pattern.
-
+        """
+        Return a new network sorted by coarse reaction pattern.
         Ascending order is ``one_to_one``, then ``one_to_many``, then
         ``many_to_many``. Sorting is stable, so reactions within the same
         pattern retain their original relative order.
 
         :param order: ``"ascending"``, ``"descending"``, or ``"none"``.
         :return: New reaction network with the requested order.
+
+        **Example**
+
+        .. code-block:: python
+
+            network = ReactionNetwork.from_str(["A+B>>C", "A>>B"])
+            ordered = network.sorted_by_pattern("ascending")
         """
         normalized = str(order).strip().lower()
 
@@ -735,18 +764,15 @@ class ReactionNetwork:
         as reaction strings, which are parsed using ``split_by``.
 
         :param rxns: Reactions to append.
-        :type rxns: Iterable[Reaction] | Iterable[str]
         :param split_by: Delimiter used to parse reaction strings.
-        :type split_by: str
         :return: New reaction network.
-        :rtype: ReactionNetwork
 
         :raises TypeError:
             If any item in ``rxns`` is neither a :class:`Reaction` nor a string.
 
         **Example**
 
-        .. code-block:: python
+        .. code-block:: pycon
 
             >>> rn = ReactionNetwork.from_str(["A>>B"])
             >>> rn2 = rn.add_rxns([
@@ -788,11 +814,8 @@ class ReactionNetwork:
         String reactions are parsed using ``split_by`` before comparison.
 
         :param rxns: Reactions to remove, specified by index, string, or object.
-        :type rxns: Iterable[int] | Iterable[str] | Iterable[Reaction]
         :param split_by: Delimiter used to parse reaction strings.
-        :type split_by: str
         :return: New reaction network.
-        :rtype: ReactionNetwork
 
         :raises IndexError:
             If an index is out of range.
@@ -804,7 +827,7 @@ class ReactionNetwork:
 
         **Example**
 
-        .. code-block:: python
+        .. code-block:: pycon
 
             >>> rn = ReactionNetwork.from_str(["A>>B", "B>>C", "C>>D"])
             >>> rn.remove_rxns([0]).text()
@@ -849,48 +872,70 @@ class ReactionNetwork:
             )
         )
 
+    def is_conservative(self) -> bool:
+        """
+        Check whether the network has a strictly positive conservation law.
+
+        :return: Whether strictly positive masses balance every reaction.
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.chem.reaction import ReactionNetwork
+            >>> network = ReactionNetwork.from_str(["A >> B + C", "A >> C"])
+            >>> network.is_conservative()
+            False
+        """
+        from .conservation_law import ConservationLawFinder
+
+        return ConservationLawFinder.has_positive_law(self)
+
     def stoichiometric_matrix(
-        self, species_order: Sequence[str] | None = None
-    ) -> List[List[int]]:
+        self, entity_order: Sequence[str] | None = None
+    ) -> NDArray[np.int_]:
         """
-        Compute stoichiometric matrix as a list-of-lists.
+        Compute the stoichiometric matrix as a two-dimensional integer array.
 
-        Rows correspond to species (in `species_order` or computed order),
-        columns correspond to reactions in the stored order.
+        Rows follow ``entity_order`` or the sorted entity labels. Columns follow
+        the stored reaction order. Each entry is the product coefficient minus
+        the reactant coefficient.
 
-        Each matrix entry is: (coef_on_rhs) - (coef_on_lhs).
+        :param entity_order: Entity labels in row order. Defaults to ``self.entities``.
+        :return: Integer array with one row per entity and one column per reaction.
 
-        :param species_order: Optional sequence specifying row order. If None,
-                              uses `self.species`.
-        :type species_order: Sequence[str] | None
-        :return: stoichiometric matrix (rows=species, cols=reactions)
-        :rtype: List[List[int]]
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> network = ReactionNetwork.from_str(["2A>>B"])
+            >>> network.stoichiometric_matrix(entity_order=("B", "A")).tolist()
+            [[1], [-2]]
         """
-        if species_order is None:
-            species_order = self.species
+        if entity_order is None:
+            entity_order = self.entities
         else:
-            # ensure uppercase single-letter species (no validation beyond that)
-            species_order = tuple(str(s).upper() for s in species_order)
-            missing = set(self.species) - set(species_order)
+            entity_order = tuple(str(s).upper() for s in entity_order)
+            missing = set(self.entities) - set(entity_order)
             if missing:
                 raise ValueError(
-                    "species_order is missing species referenced by the reactions: "
+                    "entity_order is missing entities referenced by the reactions: "
                     f"{sorted(missing)}"
                 )
 
-        # map species -> row index
-        idx = {s: i for i, s in enumerate(species_order)}
+        # map entities -> row index
+        idx = {s: i for i, s in enumerate(entity_order)}
         # initialize matrix rows x cols
-        rows = len(species_order)
+        rows = len(entity_order)
         cols = len(self.reactions)
         S = np.zeros((rows, cols), dtype=int)
 
         for j, rxn in enumerate(self.reactions):
             for term in rxn.rhs:
-                i = idx.get(term.letter)
+                i = idx[term.entity_label]
                 S[i, j] += int(term.coeff)
             for term in rxn.lhs:
-                i = idx.get(term.letter)
+                i = idx[term.entity_label]
                 S[i, j] -= int(term.coeff)
 
         return S
@@ -900,7 +945,6 @@ class ReactionNetwork:
         Return the number of reactions in the network.
 
         :return: Number of reactions.
-        :rtype: int
         """
         return len(self.reactions)
 
@@ -909,7 +953,6 @@ class ReactionNetwork:
         Iterate over reactions in stored order.
 
         :return: Iterator over reactions.
-        :rtype: Iterator[Reaction]
         """
         return iter(self.reactions)
 
@@ -918,13 +961,11 @@ class ReactionNetwork:
         Return a reaction by index.
 
         :param index: Zero-based reaction index.
-        :type index: int
         :return: Reaction at the requested index.
-        :rtype: Reaction
 
         **Example**
 
-        .. code-block:: python
+        .. code-block:: pycon
 
             >>> rn = ReactionNetwork.from_str(["A>>B"])
             >>> rn[0].text()

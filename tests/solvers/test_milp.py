@@ -9,7 +9,7 @@ from syndoku.models.problem import Problem
 from syndoku.models.problem_analysis import ProblemAnalyzer
 from syndoku.solvers.factory import make_solver
 from syndoku.solvers.exhaustive import ExhaustiveSolver
-from syndoku.solvers.milp import _ExactValidationOutcome
+from syndoku.solvers.milp import MILPSolver, _ExactValidationOutcome
 
 
 @unittest.skipUnless(
@@ -41,6 +41,19 @@ class TestMILPSolver(unittest.TestCase):
                 (("A", "H4"), ("B", "H2"), ("C", "H6")),
             },
         )
+
+    def test_encoded_mass_balance_preserves_atom_balanced_assignments_after_scaling(self):
+        problem = Problem.parse(
+            reactions=["2A>>B"], molecular_formulas=["H", "H2", "H3", "H6"]
+        )
+        solver = MILPSolver(
+            atom=AtomBalance(), encode_atom_balance=False, encode_mass_balance=True
+        )
+        result = solver.solve(problem)
+        self.assertCountEqual(
+            result.solutions, [{"A": "H", "B": "H2"}, {"A": "H3", "B": "H6"}]
+        )
+        self.assertEqual(result.info["n_mass_balance_constraints"], 1)
 
     def test_matches_exhaustive_solver(self):
         expected = ExhaustiveSolver(
@@ -101,11 +114,11 @@ class TestMILPSolver(unittest.TestCase):
         )
         model = pulp.LpProblem("reaction_nogood_scope")
         variables = {
-            (letter, candidate): pulp.LpVariable(
-                f"x_{letter}_{candidate}",
+            (entity_label, candidate): pulp.LpVariable(
+                f"x_{entity_label}_{candidate}",
                 cat="Binary",
             )
-            for letter, candidate in (
+            for entity_label, candidate in (
                 ("A", "a"),
                 ("B", "b"),
                 ("C", "c"),

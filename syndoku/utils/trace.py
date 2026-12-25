@@ -7,6 +7,14 @@ from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 from collections import Counter
 
 
+def _resolve_focus_entity_label(
+    focus_entity_label: str | None, focus_letter: str | None
+) -> str | None:
+    if focus_entity_label is not None and focus_letter is not None:
+        raise TypeError("Pass either focus_entity_label or focus_letter.")
+    return focus_entity_label if focus_entity_label is not None else focus_letter
+
+
 @dataclass(frozen=True)
 class PruningTrace:
     """
@@ -20,45 +28,28 @@ class PruningTrace:
 
     :param kind: Trace category, e.g. ``"domain"``, ``"symmetry"``, or
         ``"exact"``.
-    :type kind: str
     :param event: Specific event name, e.g. ``"isomer"``, ``"lt_prune"``,
         ``"sbdd_prune"``, or ``"constraint_failed"``.
-    :type event: str
     :param reaction: Optional reaction string.
-    :type reaction: Optional[str]
-    :param letters: Affected letters.
-    :type letters: Tuple[str, ...]
+    :param entity_labels: Affected entity labels.
     :param iteration: Optional pruning iteration.
-    :type iteration: Optional[int]
     :param depth: Optional search depth.
-    :type depth: Optional[int]
     :param before_sizes: Domain sizes before pruning.
-    :type before_sizes: Dict[str, int]
     :param after_sizes: Domain sizes after pruning.
-    :type after_sizes: Dict[str, int]
-    :param removed: Removed candidates by letter.
-    :type removed: Dict[str, list[str]]
+    :param removed: Removed candidates by entity label.
     :param assignment: Optional assignment snapshot.
-    :type assignment: Dict[str, str]
     :param result: Optional boolean result for validation or branch checks.
-    :type result: Optional[bool]
     :param reason: Optional reason for pruning or validation failure.
-    :type reason: Optional[str]
     :param constraint: Optional constraint name for exact validation.
-    :type constraint: Optional[str]
     :param rule: Optional symmetry rule, e.g. ``"SBDS"``, ``"SBDD"``,
         or ``"LEX_LEADER"``.
-    :type rule: Optional[str]
-    :param focus_letter: Optional currently branched or focused letter.
-    :type focus_letter: Optional[str]
+    :param focus_entity_label: Label of the entity being considered in the current branch.
     :param orbit: Optional symmetry orbit involved in pruning.
-    :type orbit: Tuple[str, ...]
     :param meta: Extra structured metadata for rare stage-specific information.
-    :type meta: Dict[str, Any]
 
     **Example**
 
-    .. code-block:: python
+    .. code-block:: pycon
 
         >>> trace = PruningTrace.domain(
         ...     event="isomer",
@@ -66,16 +57,8 @@ class PruningTrace:
         ...     before={"A": ["x1", "x2", "x3"]},
         ...     after={"A": ["x1", "x3"]},
         ... )
-        >>> trace.to_dict()
-        {
-            'kind': 'domain',
-            'event': 'isomer',
-            'reaction': 'A>>B',
-            'letters': ['A'],
-            'before_sizes': {'A': 3},
-            'after_sizes': {'A': 2},
-            'removed': {'A': ['x2']}
-        }
+        >>> trace.to_dict()["removed"]
+        {'A': ['x2']}
 
     """
 
@@ -83,7 +66,7 @@ class PruningTrace:
     event: str
 
     reaction: Optional[str] = None
-    letters: Tuple[str, ...] = field(default_factory=tuple)
+    entity_labels: Tuple[str, ...] = field(default_factory=tuple)
 
     iteration: Optional[int] = None
     depth: Optional[int] = None
@@ -101,11 +84,21 @@ class PruningTrace:
 
     # Symmetry-breaking fields
     rule: Optional[str] = None
-    focus_letter: Optional[str] = None
+    focus_entity_label: Optional[str] = None
     orbit: Tuple[str, ...] = field(default_factory=tuple)
 
     # Escape hatch for rare extra data
     meta: Dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def letters(self) -> Tuple[str, ...]:
+        """Compatibility alias for :attr:`entity_labels`."""
+        return self.entity_labels
+
+    @property
+    def focus_letter(self) -> Optional[str]:
+        """Compatibility alias for :attr:`focus_entity_label`."""
+        return self.focus_entity_label
 
     @classmethod
     def from_domains(
@@ -123,65 +116,65 @@ class PruningTrace:
         reason: Optional[str] = None,
         constraint: Optional[str] = None,
         rule: Optional[str] = None,
-        focus_letter: Optional[str] = None,
+        focus_entity_label: Optional[str] = None,
         orbit: Optional[Sequence[str]] = None,
         meta: Optional[Mapping[str, Any]] = None,
         preview_limit: int = 10,
+        focus_letter: Optional[str] = None,
     ) -> "PruningTrace":
         """
         Build a trace from before/after domain snapshots.
 
         :param kind: Trace category.
-        :type kind: str
         :param event: Specific event name.
-        :type event: str
         :param before: Domains before pruning.
-        :type before: Mapping[str, Sequence[Any]]
         :param after: Domains after pruning.
-        :type after: Mapping[str, Sequence[Any]]
         :param reaction: Optional reaction object or string.
-        :type reaction: Any
         :param iteration: Optional pruning iteration.
-        :type iteration: Optional[int]
         :param depth: Optional search depth.
-        :type depth: Optional[int]
         :param assignment: Optional assignment snapshot.
-        :type assignment: Optional[Mapping[str, Any]]
         :param result: Optional boolean result.
-        :type result: Optional[bool]
         :param reason: Optional pruning reason.
-        :type reason: Optional[str]
         :param constraint: Optional constraint name.
-        :type constraint: Optional[str]
         :param rule: Optional symmetry rule.
-        :type rule: Optional[str]
-        :param focus_letter: Optional focus letter.
-        :type focus_letter: Optional[str]
+        :param focus_entity_label: Optional focus entity label.
         :param orbit: Optional symmetry orbit.
-        :type orbit: Optional[Sequence[str]]
         :param meta: Extra metadata.
-        :type meta: Optional[Mapping[str, Any]]
-        :param preview_limit: Maximum number of removed candidates per letter.
-        :type preview_limit: int
+        :param preview_limit: Maximum number of removed candidates per entity label.
+        :param focus_letter: Compatibility alias for ``focus_entity_label``.
         :return: Trace event.
-        :rtype: PruningTrace
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.utils.trace import PruningTrace
+            >>> trace = PruningTrace.from_domains(
+            ...     kind="domain",
+            ...     event="mass",
+            ...     before={"A": ["H2", "H4"]},
+            ...     after={"A": ["H2"]},
+            ... )
+            >>> trace.after_sizes
+            {'A': 1}
         """
-        changed_letters = tuple(
+        focus_entity_label = _resolve_focus_entity_label(focus_entity_label, focus_letter)
+        changed_entity_labels = tuple(
             sorted(
-                str(letter)
-                for letter in before
-                if len(after.get(letter, ())) != len(before[letter])
+                str(entity_label)
+                for entity_label in before
+                if len(after.get(entity_label, ())) != len(before[entity_label])
             )
         )
 
-        before_sizes = {letter: len(before[letter]) for letter in changed_letters}
+        before_sizes = {label: len(before[label]) for label in changed_entity_labels}
 
-        after_sizes = {letter: len(after.get(letter, ())) for letter in changed_letters}
+        after_sizes = {label: len(after.get(label, ())) for label in changed_entity_labels}
 
-        removed = cls._removed_by_letter(
+        removed = cls._removed_by_entity_label(
             before,
             after,
-            letters=changed_letters,
+            entity_labels=changed_entity_labels,
             limit=preview_limit,
         )
 
@@ -189,7 +182,7 @@ class PruningTrace:
             kind=str(kind),
             event=str(event),
             reaction=cls._reaction_to_str(reaction),
-            letters=changed_letters,
+            entity_labels=changed_entity_labels,
             iteration=iteration,
             depth=depth,
             before_sizes=before_sizes,
@@ -200,7 +193,9 @@ class PruningTrace:
             reason=reason,
             constraint=constraint,
             rule=rule,
-            focus_letter=str(focus_letter) if focus_letter is not None else None,
+            focus_entity_label=(
+                str(focus_entity_label) if focus_entity_label is not None else None
+            ),
             orbit=tuple(str(x) for x in orbit) if orbit is not None else tuple(),
             meta=dict(meta or {}),
         )
@@ -225,29 +220,30 @@ class PruningTrace:
         Build a domain-pruning trace.
 
         :param event: Domain pruning event name.
-        :type event: str
         :param before: Domains before pruning.
-        :type before: Mapping[str, Sequence[Any]]
         :param after: Domains after pruning.
-        :type after: Mapping[str, Sequence[Any]]
         :param reaction: Optional reaction object or string.
-        :type reaction: Any
         :param iteration: Optional pruning iteration.
-        :type iteration: Optional[int]
         :param depth: Optional search depth.
-        :type depth: Optional[int]
         :param assignment: Optional assignment snapshot.
-        :type assignment: Optional[Mapping[str, Any]]
         :param result: Optional boolean result.
-        :type result: Optional[bool]
         :param reason: Optional pruning reason.
-        :type reason: Optional[str]
         :param meta: Extra metadata.
-        :type meta: Optional[Mapping[str, Any]]
-        :param preview_limit: Maximum number of removed candidates per letter.
-        :type preview_limit: int
+        :param preview_limit: Maximum number of removed candidates per entity label.
         :return: Trace event.
-        :rtype: PruningTrace
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.utils.trace import PruningTrace
+            >>> trace = PruningTrace.domain(
+            ...     event="mass",
+            ...     before={"A": ["H2", "H4"]},
+            ...     after={"A": ["H2"]},
+            ... )
+            >>> trace.removed
+            {'A': ['H4']}
         """
         return cls.from_domains(
             kind="domain",
@@ -274,44 +270,48 @@ class PruningTrace:
         before: Optional[Mapping[str, Sequence[Any]]] = None,
         after: Optional[Mapping[str, Sequence[Any]]] = None,
         depth: Optional[int] = None,
-        focus_letter: Optional[str] = None,
+        focus_entity_label: Optional[str] = None,
         orbit: Optional[Sequence[str]] = None,
         result: Optional[bool] = None,
         reason: Optional[str] = None,
         meta: Optional[Mapping[str, Any]] = None,
         preview_limit: int = 10,
+        focus_letter: Optional[str] = None,
     ) -> "PruningTrace":
         """
         Build a symmetry-breaking trace.
 
         :param event: Symmetry event name.
-        :type event: str
         :param rule: Symmetry rule, e.g. ``"SBDS"``, ``"SBDD"``,
             or ``"LEX_LEADER"``.
-        :type rule: str
         :param assignment: Current assignment snapshot.
-        :type assignment: Optional[Mapping[str, Any]]
         :param before: Optional domains before pruning.
-        :type before: Optional[Mapping[str, Sequence[Any]]]
         :param after: Optional domains after pruning.
-        :type after: Optional[Mapping[str, Sequence[Any]]]
         :param depth: Optional search depth.
-        :type depth: Optional[int]
-        :param focus_letter: Optional focus letter.
-        :type focus_letter: Optional[str]
+        :param focus_entity_label: Optional focus entity label.
         :param orbit: Optional symmetry orbit.
-        :type orbit: Optional[Sequence[str]]
         :param result: Optional branch result.
-        :type result: Optional[bool]
         :param reason: Optional pruning reason.
-        :type reason: Optional[str]
         :param meta: Extra metadata.
-        :type meta: Optional[Mapping[str, Any]]
-        :param preview_limit: Maximum number of removed candidates per letter.
-        :type preview_limit: int
+        :param preview_limit: Maximum number of removed candidates per entity label.
+        :param focus_letter: Compatibility alias for ``focus_entity_label``.
         :return: Trace event.
-        :rtype: PruningTrace
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.utils.trace import PruningTrace
+            >>> trace = PruningTrace.symmetry(
+            ...     event="prune",
+            ...     rule="SBDD",
+            ...     assignment={"A": "H2"},
+            ...     result=False,
+            ... )
+            >>> trace.rule, trace.result
+            ('SBDD', False)
         """
+        focus_entity_label = _resolve_focus_entity_label(focus_entity_label, focus_letter)
         if before is not None and after is not None:
             return cls.from_domains(
                 kind="symmetry",
@@ -323,7 +323,7 @@ class PruningTrace:
                 result=result,
                 reason=reason,
                 rule=rule,
-                focus_letter=focus_letter,
+                focus_entity_label=focus_entity_label,
                 orbit=orbit,
                 meta=meta,
                 preview_limit=preview_limit,
@@ -337,7 +337,9 @@ class PruningTrace:
             result=result,
             reason=reason,
             rule=str(rule),
-            focus_letter=str(focus_letter) if focus_letter is not None else None,
+            focus_entity_label=(
+                str(focus_entity_label) if focus_entity_label is not None else None
+            ),
             orbit=tuple(str(x) for x in orbit) if orbit is not None else tuple(),
             meta=dict(meta or {}),
         )
@@ -359,23 +361,28 @@ class PruningTrace:
         Build an exact final-validation trace.
 
         :param event: Exact validation event name.
-        :type event: str
         :param reaction: Reaction object or reaction string.
-        :type reaction: Any
         :param constraint: Constraint name.
-        :type constraint: str
         :param assignment: Current assignment snapshot.
-        :type assignment: Optional[Mapping[str, Any]]
         :param result: Validation result.
-        :type result: bool
         :param depth: Optional search depth.
-        :type depth: Optional[int]
         :param reason: Optional failure reason.
-        :type reason: Optional[str]
         :param meta: Extra metadata.
-        :type meta: Optional[Mapping[str, Any]]
         :return: Trace event.
-        :rtype: PruningTrace
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.utils.trace import PruningTrace
+            >>> trace = PruningTrace.exact(
+            ...     event="validated",
+            ...     reaction="A>>B",
+            ...     constraint="AtomBalance",
+            ...     result=True,
+            ... )
+            >>> trace.result
+            True
         """
         return cls(
             kind="exact",
@@ -396,7 +403,16 @@ class PruningTrace:
         Empty fields are omitted.
 
         :return: Serializable trace dictionary.
-        :rtype: Dict[str, object]
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.utils.trace import PruningTrace
+            >>> trace = PruningTrace(kind="precheck", event="nonconservative_network", result=False)
+            >>> payload = trace.to_dict()
+            >>> payload
+            {'kind': 'precheck', 'event': 'nonconservative_network', 'result': False}
         """
         out: Dict[str, object] = {
             "kind": self.kind,
@@ -406,8 +422,9 @@ class PruningTrace:
         if self.reaction is not None:
             out["reaction"] = self.reaction
 
-        if self.letters:
-            out["letters"] = list(self.letters)
+        if self.entity_labels:
+            out["entity_labels"] = list(self.entity_labels)
+            out["letters"] = list(self.entity_labels)
 
         if self.iteration is not None:
             out["iteration"] = self.iteration
@@ -439,8 +456,9 @@ class PruningTrace:
         if self.rule is not None:
             out["rule"] = self.rule
 
-        if self.focus_letter is not None:
-            out["focus_letter"] = self.focus_letter
+        if self.focus_entity_label is not None:
+            out["focus_entity_label"] = self.focus_entity_label
+            out["focus_letter"] = self.focus_entity_label
 
         if self.orbit:
             out["orbit"] = list(self.orbit)
@@ -456,9 +474,7 @@ class PruningTrace:
         Convert a reaction-like object to string.
 
         :param reaction: Reaction object or reaction string.
-        :type reaction: Any
         :return: Reaction string, if available.
-        :rtype: Optional[str]
         """
         if reaction is None:
             return None
@@ -476,9 +492,7 @@ class PruningTrace:
         Convert an assignment mapping to ``dict[str, str]``.
 
         :param assignment: Assignment mapping.
-        :type assignment: Optional[Mapping[str, Any]]
         :return: Stringified assignment.
-        :rtype: Dict[str, str]
         """
         if assignment is None:
             return {}
@@ -486,37 +500,32 @@ class PruningTrace:
         return {str(k): str(v) for k, v in assignment.items()}
 
     @classmethod
-    def _removed_by_letter(
+    def _removed_by_entity_label(
         cls,
         before: Mapping[str, Sequence[Any]],
         after: Mapping[str, Sequence[Any]],
         *,
-        letters: Sequence[str],
+        entity_labels: Sequence[str],
         limit: int,
     ) -> Dict[str, list[str]]:
         """
-        Compute removed candidates by letter.
+        Compute removed candidates by entity label.
 
         :param before: Domains before pruning.
-        :type before: Mapping[str, Sequence[Any]]
         :param after: Domains after pruning.
-        :type after: Mapping[str, Sequence[Any]]
-        :param letters: Letters to inspect.
-        :type letters: Sequence[str]
-        :param limit: Maximum number of removed candidates per letter.
-        :type limit: int
-        :return: Removed candidates by letter.
-        :rtype: Dict[str, list[str]]
+        :param entity_labels: Entity labels to inspect.
+        :param limit: Maximum number of removed candidates per entity label.
+        :return: Removed candidates by entity label.
         """
         removed: Dict[str, list[str]] = {}
 
-        for letter in letters:
-            old_values = [str(x) for x in before.get(letter, ())]
-            new_values = {str(x) for x in after.get(letter, ())}
+        for entity_label in entity_labels:
+            old_values = [str(x) for x in before.get(entity_label, ())]
+            new_values = {str(x) for x in after.get(entity_label, ())}
 
             gone = [x for x in old_values if x not in new_values]
             if gone:
-                removed[str(letter)] = gone[:limit]
+                removed[str(entity_label)] = gone[:limit]
 
         return removed
 
@@ -526,9 +535,7 @@ class PruningTrace:
         Convert common Python objects into JSON-friendly values.
 
         :param value: Input value.
-        :type value: Any
         :return: Serializable value.
-        :rtype: Any
         """
         if value is None:
             return None
@@ -555,6 +562,24 @@ class PruningTrace:
 
 
 def summarize_traces(traces: Sequence[PruningTrace]) -> Dict[str, Any]:
+    """
+    Aggregate trace counts and domain sizes before and after pruning.
+
+    :param traces: Trace events to summarize or log.
+    :return: Counts of trace events, removed values, exact checks, and symmetry rules.
+
+    **Example**
+
+    .. code-block:: pycon
+
+        >>> from syndoku.utils.trace import PruningTrace, summarize_traces
+        >>> trace = PruningTrace.domain(
+        ...     event="mass", before={"A": ["H2", "H4"]}, after={"A": ["H2"]}
+        ... )
+        >>> summary = summarize_traces([trace])
+        >>> summary["removed_total"]
+        1
+    """
     event_counts = Counter()
     removed_by_event = Counter()
     exact_by_constraint = Counter()
@@ -568,8 +593,8 @@ def summarize_traces(traces: Sequence[PruningTrace]) -> Dict[str, Any]:
         # Use before_sizes/after_sizes, not len(tr.removed).
         # tr.removed is only a preview and may be truncated.
         removed_n = 0
-        for letter, before_n in tr.before_sizes.items():
-            after_n = tr.after_sizes.get(letter, before_n)
+        for entity_label, before_n in tr.before_sizes.items():
+            after_n = tr.after_sizes.get(entity_label, before_n)
             removed_n += max(0, int(before_n) - int(after_n))
 
         if removed_n:

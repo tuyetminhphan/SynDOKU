@@ -128,7 +128,7 @@ class TestRelationDensity(unittest.TestCase):
 
     def test_symmetry_and_io_analysis(self):
         """Count pairwise orbit, isomer, and oligomer relations."""
-        orbit = SimpleNamespace(letters=("B", "A", "A"))
+        orbit = SimpleNamespace(entity_labels=("B", "A", "A"))
         symmetry = analyze_symmetry_relations([orbit, ("C",), ("D", "E", "F")])
         self.assertEqual(symmetry["n_orbits"], 2)
         self.assertEqual(symmetry["pairwise_relations"], 4)

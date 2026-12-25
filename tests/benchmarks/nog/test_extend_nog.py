@@ -366,7 +366,7 @@ class TestExtensionConstraints(unittest.TestCase):
             subject._normalize_reaction_pattern_ratio_values((1, -1, 1))
 
     def test_reaction_key_swaps_both_sides(self) -> None:
-        """Apply a species swap consistently to both reaction sides."""
+        """Apply an entity swap consistently to both reaction sides."""
         key = (("A", "C"), ("B",))
         self.assertEqual(
             subject._reaction_key_under_swap(key, {"A": "B", "B": "A"}),

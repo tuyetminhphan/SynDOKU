@@ -1,7 +1,7 @@
 SynDOKU
 *******
 
-SynDOKU reconstructs species assignments in abstract reaction networks using
+SynDOKU reconstructs entity assignments in abstract reaction networks using
 constraint propagation, chemical validation, and symmetry-aware search.
 
 .. toctree::

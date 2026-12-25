@@ -17,7 +17,24 @@ class ProblemView(Protocol):
     rules: RuleLibrary
 
     @property
-    def entities(self) -> tuple[str, ...]: ...
+    def entities(self) -> tuple[str, ...]:
+        """
+        Expose the entity labels referenced by the reaction network.
+
+        :return: Ordered abstract entity labels.
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.models import ProblemBuilder
+            >>> problem = ProblemBuilder.from_strings(
+            ...     reactions=["2A>>B"], molecular_formulas=["H2", "H4"]
+            ... )
+            >>> problem.entities
+            ('A', 'B')
+        """
+        ...
 
 
 __all__ = ["ProblemView"]

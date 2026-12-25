@@ -18,15 +18,15 @@ class MassConstraintPropagator:
     General bound-consistency propagator for stoichiometric mass equalities.
 
     For each reaction:
-      sum_LHS(coeff*mass(letter)) == sum_RHS(coeff*mass(letter))
+      sum_LHS(coeff*mass(entity label)) == sum_RHS(coeff*mass(entity label))
 
-    It uses only per-letter mass ranges induced by current domains and performs:
+    It uses only per-entity mass ranges induced by current domains and performs:
       - infeasibility check via side interval overlap
       - per-variable tightening via interval algebra
 
     Notes:
       - Unknown-mass candidates are kept conservatively.
-      - If a letter has no known masses in its domain, the reaction is skipped.
+      - If an entity label has no known masses in its domain, the reaction is skipped.
     """
 
     def __init__(self, *, mass_scale: int, unknown_token: str = "__UNKNOWN__") -> None:
@@ -34,9 +34,7 @@ class MassConstraintPropagator:
         Initialize the propagator.
 
         :param mass_scale: Integer mass quantization scale.
-        :type mass_scale: int
-        :param unknown_token: Special token representing an unknown species.
-        :type unknown_token: str
+        :param unknown_token: Special token representing an unknown entity.
         """
         self.mass_scale = int(mass_scale)
         self.unknown_token = str(unknown_token)
@@ -44,16 +42,14 @@ class MassConstraintPropagator:
     @staticmethod
     def _collapse_terms(terms: Iterable[Any]) -> Dict[str, int]:
         """
-        Collapse repeated letters by summing stoichiometric coefficients.
+        Collapse repeated entity labels by summing stoichiometric coefficients.
 
         :param terms: Iterable of reaction terms.
-        :type terms: Iterable[Any]
-        :return: Mapping from letter to total coefficient.
-        :rtype: Dict[str, int]
+        :return: Mapping from entity label to total coefficient.
         """
         d: Dict[str, int] = Counter()
         for t in terms:
-            d[str(t.letter)] += int(t.coeff)
+            d[str(t.entity_label)] += int(t.coeff)
         return dict(d)
 
     @staticmethod
@@ -62,11 +58,8 @@ class MassConstraintPropagator:
         Integer ceil division for positive divisor.
 
         :param a: Numerator.
-        :type a: int
         :param b: Positive divisor.
-        :type b: int
         :return: ``ceil(a / b)``.
-        :rtype: int
         """
         return (a + b - 1) // b
 
@@ -86,18 +79,30 @@ class MassConstraintPropagator:
         conservative and may skip tightening.
 
         :param rxn: Reaction object.
-        :type rxn: Any
         :param domains: Current working domains.
-        :type domains: Dict[str, List[str]]
         :param assigned: Current partial assignment.
-        :type assigned: Mapping[str, str]
         :param candidate_mass: Mapping from candidate ID to quantized mass or
             ``None``.
-        :type candidate_mass: Mapping[str, Optional[int]]
-        :param mass_index: Per-letter mass index.
-        :type mass_index: MassIndex
+        :param mass_index: Per-entity label mass index.
         :return: ``(updates, contradiction)``.
-        :rtype: Tuple[Dict[str, List[str]], bool]
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.propagation.mass_pruning import MassConstraintPropagator
+            >>> from syndoku.chem.reaction import Reaction
+            >>> from syndoku.propagation.mass_index import build_mass_index
+            >>> reaction = Reaction.parse("2A>>B")
+            >>> domains = {"A": ["H2"], "B": ["H2", "H4"]}
+            >>> masses = {"H2": 2, "H4": 4}
+            >>> index = build_mass_index(domains, masses)
+            >>> propagator = MassConstraintPropagator(mass_scale=1)
+            >>> propagator.prune(
+            ...     reaction, domains=domains, assigned={"A": "H2"},
+            ...     candidate_mass=masses, mass_index=index,
+            ... )
+            ({'B': ['H4']}, False)
         """
         lhs = self._collapse_terms(rxn.lhs)
         rhs = self._collapse_terms(rxn.rhs)

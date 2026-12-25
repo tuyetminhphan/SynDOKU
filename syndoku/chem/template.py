@@ -10,7 +10,7 @@ import networkx as nx
 from synkit.IO import its_to_rsmi
 
 TemplateRecord = Mapping[str, Any]
-TemplateLike = Union[str, "Template", TemplateRecord]
+TemplateLike = Union[str, nx.Graph, "Template", TemplateRecord]
 
 
 @dataclass(frozen=True)
@@ -23,15 +23,11 @@ class Template:
     - ``rule``: string rule / SMIRKS / reaction-SMILES-like rule
     - ``rc``: optional NetworkX reaction-center / ITS graph
 
-    Execution priority
-    ------------------
     When passing a template to SynReactor, use :attr:`template`:
 
     - if ``rc`` is not ``None``, return ``rc``
     - otherwise return ``rule``
 
-    Arity priority
-    --------------
     Arity matching needs a string rule. Use :meth:`get_rule`:
 
     - if ``rule`` is not ``None``, return ``rule``
@@ -39,19 +35,14 @@ class Template:
     - otherwise return ``None``
 
     :param tid: Template identifier.
-    :type tid: str
     :param rule: Optional rule string.
-    :type rule: Optional[str]
     :param lhs: Parsed left-hand side of the rule used for arity matching.
-    :type lhs: str
     :param rhs: Parsed right-hand side of the rule used for arity matching.
-    :type rhs: str
     :param rc: Optional reaction-center / ITS graph.
-    :type rc: Optional[nx.Graph]
 
     **Example**
 
-    .. code-block:: python
+    .. code-block:: pycon
 
         >>> tmpl = Template.from_rule("T1", "[C:1].[O:2]>>[C:1][O:2]")
         >>> tmpl.rule
@@ -79,14 +70,20 @@ class Template:
             object.__setattr__(self, "rhs", rhs)
 
     @property
-    def template(self) -> Any:
+    def template(self) -> nx.Graph | str | None:
         """
         Object to pass to SynReactor as ``template=...``.
 
         If ``rc`` exists, return the graph. Otherwise return the string rule.
 
-        :return: NetworkX graph or rule string.
-        :rtype: Any
+        :return: Reaction-center graph, rule string, or ``None`` if both are absent.
+
+        **Example**
+
+        .. code-block:: python
+
+            template = Template.from_rule("T1", "[C:1][O:2]>>[C:1]=[O:2]")
+            template.template
         """
         return self.rc if self.rc is not None else self.rule
 
@@ -103,7 +100,13 @@ class Template:
         - otherwise convert ``rc`` to a rule string with ``its_to_rsmi(rc)``
 
         :return: Rule string, if available.
-        :rtype: Optional[str]
+
+        **Example**
+
+        .. code-block:: python
+
+            template = Template.from_rule("T1", "[C:1][O:2]>>[C:1]=[O:2]")
+            template.get_rule()
         """
         if self.rule:
             return str(self.rule).strip()
@@ -119,7 +122,13 @@ class Template:
         Backward-compatible alias for ``rule``.
 
         :return: Rule string.
-        :rtype: Optional[str]
+
+        **Example**
+
+        .. code-block:: python
+
+            template = Template.from_rule("T1", "[C:1][O:2]>>[C:1]=[O:2]")
+            template.smirks
         """
         return self.rule
 
@@ -135,13 +144,18 @@ class Template:
         Construct a Template from a rule string and optional reaction-center graph.
 
         :param tid: Template identifier.
-        :type tid: str
         :param rule: Optional rule string.
-        :type rule: Optional[str]
         :param rc: Optional reaction-center graph.
-        :type rc: Optional[nx.Graph]
         :return: Template instance.
-        :rtype: Template
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.chem.template import Template
+            >>> template = Template.from_rule("T1", "[C:1][O:2]>>[C:1]=[O:2]")
+            >>> template.arity
+            (1, 1)
         """
         clean_rule = None if rule is None else str(rule).strip()
         return cls(tid=str(tid), rule=clean_rule or None, rc=rc)
@@ -158,13 +172,15 @@ class Template:
         Backward-compatible constructor.
 
         :param tid: Template identifier.
-        :type tid: str
         :param smirks: Optional SMIRKS/rule string.
-        :type smirks: Optional[str]
         :param rc: Optional reaction-center graph.
-        :type rc: Optional[nx.Graph]
         :return: Template instance.
-        :rtype: Template
+
+        **Example**
+
+        .. code-block:: python
+
+            template = Template.from_smirks("T1", "[C:1][O:2]>>[C:1]=[O:2]")
         """
         return cls.from_rule(tid=tid, rule=smirks, rc=rc)
 
@@ -183,11 +199,17 @@ class Template:
         for SynReactor execution through ``template``.
 
         :param record: Template data record.
-        :type record: Mapping[str, Any]
         :param tid: Optional fallback template ID.
-        :type tid: Optional[str]
         :return: Template instance.
-        :rtype: Template
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.chem.template import Template
+            >>> template = Template.from_record({"rule": "[C:1][O:2]>>[C:1]=[O:2]"}, tid="T1")
+            >>> template.rule
+            '[C:1][O:2]>>[C:1]=[O:2]'
         """
         template_id = tid or record.get("id") or record.get("tid")
         if template_id is None:
@@ -218,9 +240,7 @@ class Template:
         Supports both ``lhs>>rhs`` and ``lhs>agents>rhs``.
 
         :param rule: Rule string.
-        :type rule: str
         :return: Tuple ``(lhs, rhs)``.
-        :rtype: Tuple[str, str]
         """
         text = str(rule).strip()
 
@@ -241,9 +261,7 @@ class Template:
         Count dot-separated molecular components on one rule side.
 
         :param side: One side of a rule string.
-        :type side: str
         :return: Number of molecular components.
-        :rtype: int
         """
         return sum(1 for mol in str(side).split(".") if mol.strip())
 
@@ -253,7 +271,13 @@ class Template:
         Return ``(n_reactants, n_products)`` for this template.
 
         :return: Template arity.
-        :rtype: Tuple[int, int]
+
+        **Example**
+
+        .. code-block:: python
+
+            template = Template.from_rule("T1", "[C:1][O:2]>>[C:1]=[O:2]")
+            template.arity
         """
         return self.n_reactants, self.n_products
 
@@ -263,7 +287,13 @@ class Template:
         Number of reactant components.
 
         :return: Number of reactants.
-        :rtype: int
+
+        **Example**
+
+        .. code-block:: python
+
+            template = Template.from_rule("T1", "[C:1][O:2]>>[C:1]=[O:2]")
+            template.n_reactants
         """
         return self._count_side(self.lhs)
 
@@ -273,7 +303,13 @@ class Template:
         Number of product components.
 
         :return: Number of products.
-        :rtype: int
+
+        **Example**
+
+        .. code-block:: python
+
+            template = Template.from_rule("T1", "[C:1][O:2]>>[C:1]=[O:2]")
+            template.n_products
         """
         return self._count_side(self.rhs)
 
@@ -290,11 +326,8 @@ def _template_from_tpool_item(tid: str, value: TemplateLike) -> Template:
     - ``tid -> {"id": ..., "rule": ..., "rc": ...}``
 
     :param tid: Template ID from the mapping key.
-    :type tid: str
     :param value: Template-like value.
-    :type value: TemplateLike
     :return: Template instance.
-    :rtype: Template
     """
     if isinstance(value, Template):
         return value
@@ -321,9 +354,7 @@ def records_to_tpool(
     Convert records like your data into a tpool mapping.
 
     :param records: Iterable of records with ``id``.
-    :type records: Iterable[Mapping[str, Any]]
     :return: Mapping from record ID to full record.
-    :rtype: Dict[str, Mapping[str, Any]]
 
     **Example**
 

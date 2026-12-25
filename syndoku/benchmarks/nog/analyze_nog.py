@@ -66,7 +66,18 @@ def _target_reactions(size: int, multiplier: Fraction) -> int:
 def load_multiplier_search_result(
     search_result: Path,
 ) -> tuple[Path, Fraction, dict[str, Any]]:
-    """Resolve a winning range-search directory and its exact multiplier."""
+    """
+    Resolve a winning range-search directory and its exact multiplier.
+
+    :param search_result: Path to the saved multiplier search result.
+    :return: Path to the winning directory, the exact multiplier, and its metadata.
+
+    **Example**
+
+    .. code-block:: python
+
+        load_multiplier_search_result("results/multiplier_search")
+    """
     search_result = search_result.resolve()
     if search_result.is_file():
         manifests = [search_result]
@@ -111,7 +122,26 @@ def build_reaction_count_network_paths(
     ] = DEFAULT_REACTION_MULTIPLIERS,
     extended_data_dir: Path | None = None,
 ) -> dict[str, Path]:
-    """Build adjacent original/extended paths for every size and seed."""
+    """
+    Build adjacent original/extended paths for every size and seed.
+
+    :param data_dir: Directory containing the benchmark input files.
+    :param sizes: Network molecule counts to include.
+    :param seeds: Seed identifiers to include.
+    :param reaction_multipliers: Ratios of extended to original reaction counts.
+    :param extended_data_dir: Directory containing the extended networks.
+    :return: Input paths keyed by benchmark display name.
+
+    **Example**
+
+    .. code-block:: python
+
+        paths = build_reaction_count_network_paths(
+            data_dir=Path("data"),
+            sizes=[8],
+            seeds=[0],
+        )
+    """
     normalized_sizes = tuple(int(size) for size in sizes)
     normalized_seeds = tuple(int(seed) for seed in seeds)
     normalized_multipliers = tuple(
@@ -159,7 +189,30 @@ def analyze_reaction_count_nog(
     decimal_places: int = 3,
     append: bool = False,
 ) -> Any:
-    """Analyze paired NOG files and save their combined information table."""
+    """
+    Analyze paired NOG files and save their combined information table.
+
+    :param data_dir: Directory containing the benchmark input files.
+    :param extended_data_dir: Directory containing the extended networks.
+    :param sizes: Network molecule counts to include.
+    :param seeds: Seed identifiers to include.
+    :param reaction_multipliers: Ratios of extended to original reaction counts.
+    :param multiplier_search_result: Path to the multiplier search result used to resolve
+        extended networks.
+    :param output_csv: Destination CSV path.
+    :param example_index: Zero-based index of the example in a benchmark file.
+    :param max_io_level: Largest formula multiplier included in isomer and oligomer
+        analysis.
+    :param decimal_places: Number of decimal places used for numerical output.
+    :param append: Whether to include the new results in the existing output.
+    :return: Combined structural metrics for the original and extended networks.
+
+    **Example**
+
+    .. code-block:: python
+
+        analyze_reaction_count_nog()
+    """
     data_dir = data_dir.resolve()
     if multiplier_search_result is not None:
         if extended_data_dir is not None:
@@ -281,6 +334,15 @@ def _parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
+    """
+    Run this benchmark command.
+
+    **Example**
+
+    .. code-block:: console
+
+        $ python -m syndoku.benchmarks.nog.analyze_nog --help
+    """
     args = _parse_args()
     analyze_reaction_count_nog(
         data_dir=args.data_dir,

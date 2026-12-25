@@ -25,9 +25,7 @@ def _reverse_reaction_for_template_index(reaction: Reaction) -> Reaction:
     reads the reaction arity from the ``Reaction`` object.
 
     :param reaction: Reaction to reverse.
-    :type reaction: Reaction
     :return: Temporary reversed reaction.
-    :rtype: Reaction
     """
     return Reaction(
         rxn_str=f"{reaction.rxn_str}::__reversed_for_template_index__",
@@ -71,20 +69,15 @@ def rxn2temp(
       ``n_R(template) >= n_R(reaction)``
 
     :param reactions: Reactions to match.
-    :type reactions: Iterable[Union[Reaction, str]]
     :param tpool: Mapping from template ID to rule/template/record.
-    :type tpool: Mapping[str, TemplateLike]
     :param relaxed: Whether to use relaxed arity compatibility.
-    :type relaxed: bool
     :param filter: Whether to filter templates by rule availability and arity.
         If ``False``, every reaction receives the whole template pool.
-    :type filter: bool
     :return: Mapping from reaction string to matching Template objects.
-    :rtype: Dict[str, List[Template]]
 
     **Example**
 
-    .. code-block:: python
+    .. code-block:: pycon
 
         >>> rxns = [Reaction.parse("2A>>B")]
         >>> tpool = {
@@ -150,13 +143,15 @@ def template_arity_compatible(
     as the corresponding reaction sides.
 
     :param template_arity: Template arity as ``(n_reactants, n_products)``.
-    :type template_arity: Tuple[int, int]
     :param reaction_arity: Reaction arity as ``(n_lhs, n_rhs)``.
-    :type reaction_arity: Tuple[int, int]
     :param relaxed: Whether to use relaxed arity compatibility.
-    :type relaxed: bool
     :return: Whether the arities are compatible.
-    :rtype: bool
+
+    **Example**
+
+    .. code-block:: python
+
+        compatible = template_arity_compatible((1, 2), (1, 2))
     """
     tmpl_l, tmpl_r = template_arity
     rxn_l, rxn_r = reaction_arity
@@ -197,31 +192,24 @@ def compatible_templates(
     The arity comparison is applied in the execution direction being tested.
 
     :param reaction: Reaction whose complete side is being matched.
-    :type reaction: Reaction
     :param template: Template to test for compatibility.
-    :type template: Template
     :param input_side: Complete side of ``reaction`` to use as input.
         Must be either ``"lhs"`` or ``"rhs"``.
-    :type input_side: str
     :param relaxed: Whether to use relaxed arity compatibility.
-    :type relaxed: bool
     :param invert_template: Whether the same template may be executed in
         reverse when its arity matches.
-    :type invert_template: bool
     :param map_backwards: Whether explicit inverse templates
         may be used from reaction RHS back to LHS.
-    :type map_backwards: bool
     :raises ValueError: If ``input_side`` is not ``"lhs"`` or ``"rhs"``.
     :return: Compatible template-use descriptions.
-    :rtype: List[TemplateUse]
 
     **Example**
 
-    .. code-block:: python
+    .. code-block:: pycon
 
         >>> rxn = Reaction.parse("A+B>>C")
         >>> tmpl = Template.from_smirks("T1", "[C:1].[O:2]>>[C:1][O:2]")
-        >>> uses = compatible_template(rxn, tmpl, "lhs")
+        >>> uses = compatible_templates(rxn, tmpl, "lhs")
         >>> [use.label() for use in uses]
         ['T1->lhs']
     """
@@ -285,17 +273,13 @@ class TemplateUse:
     A concrete way to use a reaction template against one complete side of a reaction.
 
     :param template_id: Template identifier.
-    :type template_id: str
     :param direction: Template execution direction, either ``"forward"`` or ``"reverse"``.
-    :type direction: str
     :param input_side: Complete reaction side used as input, either ``"lhs"`` or ``"rhs"``.
-    :type input_side: str
     :param output_side: Reaction side inferred from the template use, either ``"lhs"`` or ``"rhs"``.
-    :type output_side: str
 
     **Example**
 
-    .. code-block:: python
+    .. code-block:: pycon
 
         >>> use = TemplateUse("T1", "forward", "lhs", "rhs")
         >>> use.label()
@@ -312,11 +296,10 @@ class TemplateUse:
         Return a compact display label for this template use.
 
         :return: Compact template-use label.
-        :rtype: str
 
         **Example**
 
-        .. code-block:: python
+        .. code-block:: pycon
 
             >>> TemplateUse("T1", "reverse", "rhs", "lhs").label()
             'T1<-rhs'
@@ -330,22 +313,18 @@ class TemplateExecutionCache:
     Memoized template-execution wrapper around a reaction backend.
 
     :param backend: Template execution backend.
-    :type backend: ReactionBackend
     :param output_permutations: Whether to add all permutations of
         multi-product outputs.
-    :type output_permutations: bool
     :param max_tuples: Maximum number of generated output tuples to keep.
-    :type max_tuples: int
 
     **Example**
 
-    .. code-block:: python
+    .. code-block:: pycon
 
-        >>> backend = ReactionBackend()
-        >>> cache = TemplateExecutionCache(backend)
-        >>> tmpl = Template.from_smirks("T1", "[C:1]>>[C:1]")
-        >>> isinstance(cache.size, int)
-        True
+        >>> from syndoku.templates.backend import SynReactorBackend
+        >>> cache = TemplateExecutionCache(SynReactorBackend())
+        >>> cache.size
+        0
     """
 
     backend: ReactionBackend
@@ -381,21 +360,18 @@ class TemplateExecutionCache:
         Apply a template according to a concrete :class:`TemplateUse`.
 
         :param template: Template to execute.
-        :type template: Template
         :param input_values: Input molecule values, usually SMILES strings.
-        :type input_values: Sequence[str]
         :param use: Template-use description returned by
             :func:`compatible_templates`.
-        :type use: TemplateUse
         :raises ValueError: If ``use`` refers to a different template.
         :return: Set of generated output tuples.
-        :rtype: Set[Tuple[str, ...]]
 
         **Example**
 
-        .. code-block:: python
+        .. code-block:: pycon
 
-            >>> backend = ReactionBackend()
+            >>> from syndoku.templates.backend import SynReactorBackend
+            >>> backend = SynReactorBackend()
             >>> cache = TemplateExecutionCache(backend)
             >>> tmpl = Template.from_smirks("T1", "[C:1]>>[C:1]")
             >>> use = TemplateUse("T1", "forward", "lhs", "rhs")
@@ -421,22 +397,19 @@ class TemplateExecutionCache:
         Apply a template to input values with memoization.
 
         :param template: Template to execute.
-        :type template: Template
         :param input_values: Input molecule values, usually SMILES strings.
-        :type input_values: Sequence[str]
         :param direction: Execution direction, either ``"forward"`` or
             ``"reverse"``.
-        :type direction: str
         :raises ValueError: If ``direction`` is not ``"forward"`` or
             ``"reverse"``.
         :return: Set of generated output tuples.
-        :rtype: Set[Tuple[str, ...]]
 
         **Example**
 
-        .. code-block:: python
+        .. code-block:: pycon
 
-            >>> backend = ReactionBackend()
+            >>> from syndoku.templates.backend import SynReactorBackend
+            >>> backend = SynReactorBackend()
             >>> cache = TemplateExecutionCache(backend)
             >>> tmpl = Template.from_smirks("T1", "[C:1]>>[C:1]")
             >>> result = cache.apply(tmpl, ["CCO"], "forward")
@@ -502,13 +475,9 @@ class TemplateExecutionCache:
         Apply a template once without reading from or writing to the cache.
 
         :param template: Template to execute.
-        :type template: Template
         :param canonical_input: Canonicalized input SMILES tuple.
-        :type canonical_input: Tuple[str, ...]
         :param direction: Execution direction.
-        :type direction: str
         :return: Canonicalized generated output tuples.
-        :rtype: Set[Tuple[str, ...]]
         """
         generated: Set[Tuple[str, ...]] = set()
 
@@ -555,10 +524,8 @@ class TemplateExecutionCache:
         Validate a template execution direction.
 
         :param direction: Execution direction.
-        :type direction: str
         :raises ValueError: If ``direction`` is invalid.
         :return: None
-        :rtype: None
         """
         if direction not in {"forward", "reverse"}:
             raise ValueError(f"Unknown template direction: {direction!r}")
@@ -572,11 +539,8 @@ class TemplateExecutionCache:
         Return the expected template-side input arity for a direction.
 
         :param template: Template being executed.
-        :type template: Template
         :param direction: Execution direction.
-        :type direction: str
         :return: Number of template-side input components.
-        :rtype: int
         """
         self._validate_direction(direction)
 
@@ -591,7 +555,13 @@ class TemplateExecutionCache:
         Return the number of cached template/input calls.
 
         :return: Number of entries in the internal cache.
-        :rtype: int
+
+        **Example**
+
+        .. code-block:: python
+
+            cache = TemplateExecutionCache(SynReactorBackend())
+            cache.size
         """
         return len(self._cache)
 
@@ -610,22 +580,17 @@ class TemplateUseIndex:
     with ``rhs >> lhs``.
 
     :param reactions: Reactions to index.
-    :type reactions: Iterable[Union[Reaction, str]]
     :param tpool: Mapping from template ID to SMIRKS string.
-    :type tpool: Mapping[str, str]
     :param relaxed: Whether :func:`rxn2temp` and :func:`compatible_templates`
         should use relaxed arity matching.
-    :type relaxed: bool
     :param invert_template: Whether implicit reverse execution of templates is
         allowed.
-    :type invert_template: bool
     :param map_backwards: Whether explicit inverse templates may be used from
         reaction RHS to LHS.
-    :type map_backwards: bool
 
     **Example**
 
-    .. code-block:: python
+    .. code-block:: pycon
 
         >>> rxn = Reaction.parse("A+B>>C")
         >>> tpool = {"T1": "[C:1].[O:2]>>[C:1][O:2]"}
@@ -723,17 +688,14 @@ class TemplateUseIndex:
         Return indexed compatible template uses for a reaction side.
 
         :param reaction: Reaction whose indexed template uses should be returned.
-        :type reaction: Union[Reaction, str]
         :param input_side: Complete side used as input, either ``"lhs"`` or
             ``"rhs"``.
-        :type input_side: str
         :raises ValueError: If ``input_side`` is not ``"lhs"`` or ``"rhs"``.
         :return: Compatible ``(Template, TemplateUse)`` pairs.
-        :rtype: List[Tuple[Template, TemplateUse]]
 
         **Example**
 
-        .. code-block:: python
+        .. code-block:: pycon
 
             >>> rxn = Reaction.parse("A>>B")
             >>> tpool = {"T1": "[C:1]>>[C:1]"}

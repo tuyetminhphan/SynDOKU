@@ -38,7 +38,7 @@ class TestSymmetryOrbitControl(unittest.TestCase):
 
     @staticmethod
     def _asymmetric_candidates():
-        # A directed path A>>B>>C has no nontrivial species orbit.
+        # A directed path A>>B>>C has no nontrivial entities orbit.
         return (
             ConcreteReaction(("C",), ("N",)),
             ConcreteReaction(("N",), ("O",)),
@@ -78,7 +78,7 @@ class TestSymmetryOrbitControl(unittest.TestCase):
 
         self.assertEqual(symmetric_analysis["n_orbits"], 1)
         self.assertEqual(symmetric_analysis["orbit_sizes"], [2])
-        self.assertEqual(symmetric_analysis["n_symmetric_species"], 2)
+        self.assertEqual(symmetric_analysis["n_symmetric_entities"], 2)
         self.assertEqual(symmetric_analysis["factorial_redundancy_proxy"], 2)
         self.assertEqual(asymmetric_analysis["n_orbits"], 0)
         self.assertEqual(asymmetric_analysis["orbit_sizes"], [])
@@ -379,7 +379,7 @@ class TestConcreteNetworkHelpers(unittest.TestCase):
             rule_ids=("r1",),
             dg_edge_id=3,
         )
-        self.assertEqual(reaction.species, {"A", "B", "C"})
+        self.assertEqual(reaction.entities, {"A", "B", "C"})
         self.assertEqual(reaction.key, (("A", "B"), ("C",)))
         self.assertEqual(reaction.text(), "B.A>>C")
         self.assertEqual(ConcreteReaction.from_dict(reaction.to_dict()), reaction)

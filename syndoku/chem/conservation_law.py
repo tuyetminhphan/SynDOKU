@@ -8,6 +8,8 @@ from functools import reduce
 from math import gcd
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from .reaction import ReactionNetwork
+
 try:
     import sympy as sp
 except Exception:
@@ -19,14 +21,14 @@ class IOGroup:
     """
     Compressed formula-scale group inferred from a conservation-law ray.
 
-    Every member letter in this group has a molecular formula equal to an
+    Every member entity label in this group has a molecular formula equal to an
     integer multiple of a shared base formula:
 
     .. math::
 
         F(L) = k_L F_0
 
-    where ``k_L`` is the integer level of the letter.
+    where ``k_L`` is the integer level of the entity label.
 
     Same-level members are obligatory isomers. Different-level members are
     related by formula scaling through the same base formula.
@@ -53,9 +55,7 @@ class IOGroup:
     - ``F(E) = 3F(A)``
 
     :param ray: Primitive conservation-coordinate direction.
-    :type ray: Tuple[Fraction, ...]
     :param levels: Tuple of ``(level, members)`` pairs.
-    :type levels: Tuple[Tuple[int, Tuple[str, ...]], ...]
     """
 
     ray: Tuple[Fraction, ...]
@@ -64,12 +64,18 @@ class IOGroup:
     @property
     def members(self) -> Tuple[str, ...]:
         """
-        Return all member letters.
+        Return all member entity labels.
 
-        :return: All letters contained in the group.
-        :rtype: Tuple[str, ...]
+        :return: All entity labels contained in the group.
+
+        **Example**
+
+        .. code-block:: python
+
+            group = IOGroup(ray=(Fraction(1),), levels=((1, ("A", "B")),))
+            group.members
         """
-        return tuple(letter for _, letters in self.levels for letter in letters)
+        return tuple(label for _, entity_labels in self.levels for label in entity_labels)
 
     @property
     def is_pure_isomer_group(self) -> bool:
@@ -79,7 +85,13 @@ class IOGroup:
         If true, all members are obligatory isomers.
 
         :return: Whether the group has exactly one level.
-        :rtype: bool
+
+        **Example**
+
+        .. code-block:: python
+
+            group = IOGroup(ray=(Fraction(1),), levels=((1, ("A", "B")),))
+            group.is_pure_isomer_group
         """
         return len(self.levels) == 1
 
@@ -91,7 +103,13 @@ class IOGroup:
         If true, the group contains nontrivial formula-scaling relations.
 
         :return: Whether the group has more than one level.
-        :rtype: bool
+
+        **Example**
+
+        .. code-block:: python
+
+            group = IOGroup(ray=(Fraction(1),), levels=((1, ("A",)), (2, ("B",))))
+            group.has_scale_relations
         """
         return len(self.levels) > 1
 
@@ -103,7 +121,13 @@ class IOGroup:
         problems.
 
         :return: Dictionary representation.
-        :rtype: Dict[str, object]
+
+        **Example**
+
+        .. code-block:: python
+
+            group = IOGroup(ray=(Fraction(1),), levels=((1, ("A", "B")),))
+            group.to_dict()
         """
         return {
             "ray": [str(x) for x in self.ray],
@@ -123,20 +147,17 @@ class ConservationLaw:
     Conservation-law summary inferred from the left nullspace.
 
     The ``basis`` field stores left-nullspace basis vectors. Each vector has one
-    coordinate per species in ``species``.
+    coordinate per entity in ``entities``.
 
     The ``io_groups`` field stores compressed formula-scaling relations.
     Same-level members are isomers; cross-level members are formula multiples.
 
-    :param species: Species order used by the nullspace basis.
-    :type species: Tuple[str, ...]
+    :param entities: Entity order used by the nullspace basis.
     :param basis: Left-nullspace basis vectors.
-    :type basis: Tuple[Tuple[Fraction, ...], ...]
     :param io_groups: Compressed formula-scale groups.
-    :type io_groups: Tuple[IOGroup, ...]
     """
 
-    species: Tuple[str, ...]
+    entities: Tuple[str, ...]
     basis: Tuple[Tuple[Fraction, ...], ...]
     io_groups: Tuple[IOGroup, ...] = field(default_factory=tuple)
 
@@ -148,10 +169,20 @@ class ConservationLaw:
         problems.
 
         :return: Dictionary representation.
-        :rtype: Dict[str, object]
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.chem.conservation_law import ConservationLawFinder
+            >>> from syndoku.chem.reaction import ReactionNetwork
+            >>> network = ReactionNetwork.from_str(["2A>>B"])
+            >>> law = ConservationLawFinder.find(network, entities=network.entities)
+            >>> law.to_dict()["entities"]
+            ['A', 'B']
         """
         return {
-            "species": list(self.species),
+            "entities": list(self.entities),
             "basis": [[str(x) for x in row] for row in self.basis],
             "io_groups": [group.to_dict() for group in self.io_groups],
         }
@@ -165,7 +196,7 @@ class ConservationLawFinder:
 
     .. code-block:: text
 
-        n_species x n_reactions
+        n_entities x n_reactions
 
     A conserved quantity ``z`` satisfies:
 
@@ -181,13 +212,13 @@ class ConservationLawFinder:
 
     Therefore this finder computes ``nullspace(S.T)``.
 
-    For each species, we read its coordinate vector across all nullspace basis
-    vectors. Species whose coordinate vectors lie on the same positive
+    For each entity, we read its coordinate vector across all nullspace basis
+    vectors. Entities whose coordinate vectors lie on the same positive
     primitive ray are grouped together.
 
-    If a species coordinate is:
+    If an entity coordinate is:
 
-    .. code-block:: python
+    .. code-block:: text
 
         coord(A) = 1 * ray
         coord(C) = 2 * ray
@@ -195,7 +226,7 @@ class ConservationLawFinder:
 
     then the group means:
 
-    .. code-block:: python
+    .. code-block:: text
 
         F(A) = 1 * base_formula
         F(C) = 2 * base_formula
@@ -203,14 +234,72 @@ class ConservationLawFinder:
     """
 
     @staticmethod
+    def has_positive_law(network: ReactionNetwork) -> bool:
+        r"""
+        Check whether strictly positive entity masses balance the network.
+
+        For the stoichiometric matrix :math:`S`, find a mass vector :math:`m`
+        satisfying
+
+        .. math::
+
+            S^T m = 0, \qquad m_i \ge 1 \quad \text{for all } i.
+
+        The balance equations are homogeneous, so any strictly positive mass
+        vector can be scaled to satisfy the unit bounds.
+
+        An empty entity set is vacuously conservative. A positive result
+        establishes structural mass balance only.
+
+        :param network: Abstract reaction network to check.
+        :return: Whether strictly positive masses balance every reaction.
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.chem.conservation_law import ConservationLawFinder
+            >>> from syndoku.chem.reaction import ReactionNetwork
+            >>> network = ReactionNetwork.from_str(["2A >> B"])
+            >>> ConservationLawFinder.has_positive_law(network)
+            True
+        """
+        if not network.entities:
+            return True
+
+        from sympy.solvers.simplex import InfeasibleLPError, linprog
+
+        balance = sp.Matrix(network.stoichiometric_matrix()).T
+        reduced, pivot_columns = balance.rref()
+        if not pivot_columns:
+            return True
+
+        free_columns = sorted(set(range(balance.cols)) - set(pivot_columns))
+        if not free_columns:
+            return False
+
+        # If R is this block, the pivot masses are -R times the free masses.
+        # Write the free masses as 1 + x so linprog can use x >= 0.
+        relations = reduced.extract(range(len(pivot_columns)), free_columns)
+        free_ones = sp.ones(len(free_columns), 1)
+        upper = -sp.ones(len(pivot_columns), 1) - relations * free_ones
+        try:
+            _, nonnegative = linprog(
+                [0] * len(free_columns), A=relations, b=upper
+            )
+        except InfeasibleLPError:
+            return False
+        free_masses = free_ones + sp.Matrix(nonnegative)
+        pivot_masses = -relations * free_masses
+        return all(mass >= 1 for mass in (*free_masses, *pivot_masses))
+
+    @staticmethod
     def _reaction_sequence(reactions: Any) -> Tuple[Any, ...]:
         """
         Normalize a reaction container into a tuple of reactions.
 
         :param reactions: ReactionNetwork-like object or iterable of reactions.
-        :type reactions: Any
         :return: Tuple of reaction objects.
-        :rtype: Tuple[Any, ...]
         """
         if hasattr(reactions, "reactions"):
             return tuple(reactions.reactions)
@@ -223,9 +312,7 @@ class ConservationLawFinder:
         Convert a SymPy number or Python number into :class:`Fraction`.
 
         :param value: Numeric value.
-        :type value: Any
         :return: Exact fraction.
-        :rtype: Fraction
         """
         if hasattr(value, "p") and hasattr(value, "q"):
             return Fraction(int(value.p), int(value.q))
@@ -245,9 +332,7 @@ class ConservationLawFinder:
         4. deterministic sign choice
 
         :param vec: SymPy vector or sequence of numeric values.
-        :type vec: Sequence[Any]
         :return: Normalized vector as fractions with denominator 1.
-        :rtype: Tuple[Fraction, ...]
         """
         vals = [cls._to_fraction(x) for x in vec]
 
@@ -286,7 +371,7 @@ class ConservationLawFinder:
         The ray retains its orientation, so coordinate vectors on opposite rays
         remain distinct.  The positive scale is normalized only after all
         members of a ray have been collected; this makes IO-group levels
-        independent of the arbitrary nullspace basis and species ordering.
+        independent of the arbitrary nullspace basis and entity ordering.
 
         **Example**
 
@@ -295,10 +380,8 @@ class ConservationLawFinder:
             coord = (Fraction(-2, 3), Fraction(-4, 3))
             returns ((Fraction(-1, 1), Fraction(-2, 1)), Fraction(2, 3))
 
-        :param coord: Species coordinate vector across the nullspace basis.
-        :type coord: Tuple[Fraction, ...]
+        :param coord: Entities coordinate vector across the nullspace basis.
         :return: ``(oriented_primitive_ray, scale)`` or ``None``.
-        :rtype: Optional[Tuple[Tuple[Fraction, ...], Fraction]]
         """
         if all(x == 0 for x in coord):
             return None
@@ -328,18 +411,22 @@ class ConservationLawFinder:
     def left_nullspace_basis(
         cls,
         reactions: Any,
-        species: Sequence[str],
+        entities: Sequence[str],
     ) -> Tuple[Tuple[Fraction, ...], ...]:
         """
         Compute the normalized left-nullspace basis of a reaction network.
 
         :param reactions: ReactionNetwork-like object or iterable of reactions.
-        :type reactions: Any
-        :param species: Species order.
-        :type species: Sequence[str]
+        :param entities: Entity order.
         :return: Tuple of normalized nullspace basis vectors.
-        :rtype: Tuple[Tuple[Fraction, ...], ...]
         :raises ImportError: If SymPy is unavailable.
+
+        **Example**
+
+        .. code-block:: python
+
+            network = ReactionNetwork.from_str(["2A>>B"])
+            basis = ConservationLawFinder.left_nullspace_basis(network, entities=network.entities)
         """
         if sp is None:
             raise ImportError(
@@ -348,12 +435,10 @@ class ConservationLawFinder:
             )
 
         if hasattr(reactions, "stoichiometric_matrix"):
-            S = reactions.stoichiometric_matrix(species_order=species)
+            S = reactions.stoichiometric_matrix(entity_order=entities)
         else:
-            from .reaction import ReactionNetwork
-
             network = ReactionNetwork.from_rxn(cls._reaction_sequence(reactions))
-            S = network.stoichiometric_matrix(species_order=species)
+            S = network.stoichiometric_matrix(entity_order=entities)
 
         raw_basis = sp.Matrix(S).T.nullspace()
 
@@ -373,15 +458,18 @@ class ConservationLawFinder:
 
         :param problem: Problem-like object exposing ``network`` and
             ``entities``.
-        :type problem: Any
         :param max_level: Maximum accepted formula-scale level.
-        :type max_level: int
         :return: Conservation-law summary.
-        :rtype: ConservationLaw
+
+        **Example**
+
+        .. code-block:: python
+
+            law = ConservationLawFinder.from_problem(problem)
         """
         return cls.find(
             reactions=problem.network,
-            species=tuple(problem.entities),
+            entities=tuple(problem.entities),
             max_level=max_level,
         )
 
@@ -390,16 +478,16 @@ class ConservationLawFinder:
         cls,
         reactions: Any,
         *,
-        species: Sequence[str],
+        entities: Sequence[str],
         max_level: int = 12,
     ) -> ConservationLaw:
         """
         Find compressed formula-scale groups.
 
-        Species are grouped by oriented primitive nullspace ray. Positive
+        Entities are grouped by oriented primitive nullspace ray. Positive
         proportional coordinates share a group; coordinates on opposite rays
         remain separate. Member scales are reduced together to relatively
-        prime integer levels, making the result invariant to species ordering
+        prime integer levels, making the result invariant to entity ordering
         and the particular nullspace basis returned by SymPy.
 
         Groups with at least two total members are returned. This includes:
@@ -408,39 +496,46 @@ class ConservationLawFinder:
         - mixed scale groups, such as ``level 1: A`` and ``level 2: C``
 
         :param reactions: ReactionNetwork-like object or iterable of reactions.
-        :type reactions: Any
-        :param species: Species order.
-        :type species: Sequence[str]
+        :param entities: Entity order.
         :param max_level: Maximum accepted formula-scale level.
-        :type max_level: int
         :return: Conservation-law summary.
-        :rtype: ConservationLaw
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.chem.conservation_law import ConservationLawFinder
+            >>> from syndoku.chem.reaction import ReactionNetwork
+            >>> network = ReactionNetwork.from_str(["2A>>B"])
+            >>> law = ConservationLawFinder.find(network, entities=network.entities)
+            >>> law.io_groups[0].to_dict()["levels"]
+            [{'level': 1, 'members': ['A']}, {'level': 2, 'members': ['B']}]
         """
-        species = tuple(str(x) for x in species)
-        basis = cls.left_nullspace_basis(reactions, species)
+        entities = tuple(str(x) for x in entities)
+        basis = cls.left_nullspace_basis(reactions, entities)
 
         if not basis:
             return ConservationLaw(
-                species=species,
+                entities=entities,
                 basis=tuple(),
                 io_groups=tuple(),
             )
 
         coords: Dict[str, Tuple[Fraction, ...]] = {
-            letter: tuple(row[i] for row in basis) for i, letter in enumerate(species)
+            entity_label: tuple(row[i] for row in basis) for i, entity_label in enumerate(entities)
         }
 
         grouped: Dict[Tuple[Fraction, ...], List[Tuple[str, Fraction]]] = {}
 
-        for letter in species:
-            coord = coords[letter]
+        for entity_label in entities:
+            coord = coords[entity_label]
             ray_scale = cls._oriented_primitive_ray(coord)
 
             if ray_scale is None:
                 continue
 
             ray, scale = ray_scale
-            grouped.setdefault(ray, []).append((letter, scale))
+            grouped.setdefault(ray, []).append((entity_label, scale))
 
         io_groups: List[IOGroup] = []
 
@@ -464,13 +559,13 @@ class ConservationLawFinder:
             scale_gcd = reduce(gcd, integer_scales, 0) or 1
 
             by_level: Dict[int, List[str]] = {}
-            for (letter, _), integer_scale in zip(
+            for (entity_label, _), integer_scale in zip(
                 scaled_members,
                 integer_scales,
             ):
                 level = integer_scale // scale_gcd
                 if 1 <= level <= int(max_level):
-                    by_level.setdefault(level, []).append(letter)
+                    by_level.setdefault(level, []).append(entity_label)
 
             total_members = sum(len(members) for members in by_level.values())
 
@@ -494,7 +589,7 @@ class ConservationLawFinder:
             )
 
         return ConservationLaw(
-            species=species,
+            entities=entities,
             basis=basis,
             io_groups=tuple(
                 sorted(

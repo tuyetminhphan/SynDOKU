@@ -9,9 +9,9 @@ from typing import Any, Dict, List, Mapping, Sequence, Tuple
 
 def _extract_orbits(orbits_obj: Any) -> List[Tuple[str, ...]]:
     """
-    Convert SolveResult.info['orbits'] into a list of tuples of letters.
+    Convert SolveResult.info['orbits'] into a list of tuples of entity labels.
     Accepts:
-      - list/tuple of Orbit-like objects with attribute `.letters`
+      - list/tuple of Orbit-like objects with attribute `.entity_labels`
       - list/tuple of iterables of strings
     """
     out: List[Tuple[str, ...]] = []
@@ -19,25 +19,22 @@ def _extract_orbits(orbits_obj: Any) -> List[Tuple[str, ...]]:
         return out
 
     for o in orbits_obj:
-        if hasattr(o, "letters"):
-            letters = tuple(getattr(o, "letters"))
-        else:
-            letters = tuple(o)
-        if not letters:
+        entity_labels = tuple(getattr(o, "entity_labels", getattr(o, "letters", o)))
+        if not entity_labels:
             continue
-        out.append(tuple(letters))
+        out.append(tuple(entity_labels))
     return out
 
 
 def _build_orbit_index(orbits: Sequence[Tuple[str, ...]]) -> Dict[str, int]:
     """
-    letter -> orbit_id, error if a letter appears in multiple orbits.
+    entity label -> orbit_id, error if an entity label appears in multiple orbits.
     """
     idx: Dict[str, int] = {}
     for oid, orb in enumerate(orbits):
         for ltr in orb:
             if ltr in idx and idx[ltr] != oid:
-                raise ValueError(f"Letter {ltr!r} appears in multiple orbits.")
+                raise ValueError(f"Entity label {ltr!r} appears in multiple orbits.")
             idx[ltr] = oid
     return idx
 
@@ -46,11 +43,11 @@ def _build_orbit_index(orbits: Sequence[Tuple[str, ...]]) -> Dict[str, int]:
 class NormalizedAssignment:
     """
     Orbit-invariant representation:
-      - fixed: exact letter->smiles for letters not in any orbit
+      - fixed: exact entity label->smiles for entity labels not in any orbit
       - orbit_values: per-orbit multiset of SMILES values (order-free)
     """
 
-    fixed: Tuple[Tuple[str, str], ...]  # sorted by letter
+    fixed: Tuple[Tuple[str, str], ...]  # sorted by entity_label
     orbit_values: Tuple[Tuple[int, Tuple[Tuple[str, int], ...]], ...]
     # each item: (orbit_id, sorted tuple of (smiles, count))
 
@@ -61,16 +58,26 @@ def normalize_assignment(
 ) -> NormalizedAssignment:
     """
     Normalize an assignment so that permutations within each orbit are treated as equivalent.
+
+    :param assignment: Mapping from abstract entity labels to assigned values.
+    :param orbits: Groups of interchangeable entity labels.
+    :return: Canonical representation under permutations within each orbit.
+
+    **Example**
+
+    .. code-block:: python
+
+        normalize_assignment({"A": "O", "B": "C"}, orbits=[["A", "B"]])
     """
     orbit_index = _build_orbit_index(orbits)
 
     fixed_items: List[Tuple[str, str]] = []
     orbit_multisets: Dict[int, Counter] = {}
 
-    for letter, smiles in assignment.items():
-        oid = orbit_index.get(letter, None)
+    for entity_label, smiles in assignment.items():
+        oid = orbit_index.get(entity_label, None)
         if oid is None:
-            fixed_items.append((letter, smiles))
+            fixed_items.append((entity_label, smiles))
         else:
             orbit_multisets.setdefault(oid, Counter())[smiles] += 1
 
@@ -93,10 +100,10 @@ class MatchReport:
     ok: bool
     missing_in_solution: List[str]
     extra_in_solution: List[str]
-    fixed_mismatches: List[Tuple[str, str, str]]  # (letter, gt, sol)
+    fixed_mismatches: List[Tuple[str, str, str]]  # (entity_label, gt, sol)
     orbit_mismatches: List[
         Tuple[Tuple[str, ...], Any, Any]
-    ]  # (orbit_letters, gt_ctr, sol_ctr)
+    ]  # (orbit_entity_labels, gt_ctr, sol_ctr)
 
 
 def compare_with_orbits(
@@ -105,7 +112,18 @@ def compare_with_orbits(
     orbits: Sequence[Tuple[str, ...]],
 ) -> MatchReport:
     """
-    Compare ground_truth vs solution, treating letters within each orbit as interchangeable.
+    Compare ground_truth vs solution, treating entity labels within each orbit as interchangeable.
+
+    :param ground_truth: Known assignment keyed by abstract entity label.
+    :param solution: Assignment to compare with the ground truth.
+    :param orbits: Groups of interchangeable entity labels.
+    :return: Match report accounting for orbit-equivalent assignments.
+
+    **Example**
+
+    .. code-block:: python
+
+        compare_with_orbits({"A": "O", "B": "C"}, {"A": "C", "B": "O"}, orbits=[["A", "B"]])
     """
     orbit_index = _build_orbit_index(orbits)
 
@@ -115,7 +133,7 @@ def compare_with_orbits(
     missing = sorted(gt_keys - sol_keys)
     extra = sorted(sol_keys - gt_keys)
 
-    # Compare fixed (non-orbit) letters exactly
+    # Compare fixed (non-orbit) entity_labels exactly
     fixed_mismatches: List[Tuple[str, str, str]] = []
     for k in sorted(gt_keys & sol_keys):
         if k in orbit_index:
@@ -129,9 +147,9 @@ def compare_with_orbits(
     orbit_mismatches: List[Tuple[Tuple[str, ...], Any, Any]] = []
     for orb in orbits:
         gt_ctr = Counter(
-            ground_truth[letter] for letter in orb if letter in ground_truth
+            ground_truth[entity_label] for entity_label in orb if entity_label in ground_truth
         )
-        sol_ctr = Counter(solution[letter] for letter in orb if letter in solution)
+        sol_ctr = Counter(solution[label] for label in orb if label in solution)
         if gt_ctr != sol_ctr:
             orbit_mismatches.append((tuple(orb), gt_ctr, sol_ctr))
 
@@ -155,13 +173,20 @@ def assess_solve_result(
     results: Any,  # SolveResult
 ) -> Dict[str, Any]:
     """
-    Returns a summary:
-      {
-        "n_solutions": int,
-        "correct_solution_indices": [0, ...],
-        "is_unique_correct": bool,
-        "reports": {idx: MatchReport, ...},
-      }
+    Compare the solver's assignments with the known assignment.
+
+    The summary includes the solution count, the indices of correct solutions,
+    whether the correct solution is unique, and the match report for each index.
+
+    :param ground_truth: Known assignment keyed by abstract entity label.
+    :param results: Solver output to assess.
+    :return: Summary of the comparison between solver output and ground truth.
+
+    **Example**
+
+    .. code-block:: python
+
+        summary = assess_solve_result({"A": "CCO"}, result)
     """
     orbits = _extract_orbits(getattr(results, "info", {}).get("orbits", None))
     sols: List[Mapping[str, str]] = list(getattr(results, "solutions", []))

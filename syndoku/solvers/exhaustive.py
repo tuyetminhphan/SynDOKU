@@ -15,24 +15,20 @@ from ..validation.base import Constraint
 class ExhaustiveSolver:
     """
     Exhaustive enumerator that attempts all assignments of pool entries to
-    letter labels and returns all assignments that satisfy the provided
+    entity labels and returns all assignments that satisfy the provided
     validators (or a minimal built-in C/H balance check if no validators
     are supplied).
 
     The solver iterates over permutations of the pool keys and builds a
-    mapping from each letter to a pool entry (HillFormula). For each
+    mapping from each entity label to a pool entry (HillFormula). For each
     mapping it checks every reaction with `_passes_constraints`. Matching
     assignments are collected and returned in a SolveResult.
 
-    Complexity
-    ----------
     The algorithm is factorial in the number of pool entries considered
-    (O(n!)) and therefore suitable only for small pools / letter sets.
+    (O(n!)) and therefore suitable only for small pools / entity label sets.
 
     :param atom: Optional atom-balance validator.
-    :type atom: Optional[Constraint]
     :param temp: Optional reaction-template validator.
-    :type temp: Optional[Constraint]
     """
 
     def __init__(
@@ -54,10 +50,10 @@ class ExhaustiveSolver:
     ) -> bool:
         if not self.validations:
             # legacy minimal C/H balance check
-            lC = sum(t.coeff * mapping[t.letter].count("C") for t in reaction.lhs)
-            rC = sum(t.coeff * mapping[t.letter].count("C") for t in reaction.rhs)
-            lH = sum(t.coeff * mapping[t.letter].count("H") for t in reaction.lhs)
-            rH = sum(t.coeff * mapping[t.letter].count("H") for t in reaction.rhs)
+            lC = sum(t.coeff * mapping[t.entity_label].count("C") for t in reaction.lhs)
+            rC = sum(t.coeff * mapping[t.entity_label].count("C") for t in reaction.rhs)
+            lH = sum(t.coeff * mapping[t.entity_label].count("H") for t in reaction.lhs)
+            rH = sum(t.coeff * mapping[t.entity_label].count("H") for t in reaction.rhs)
             return (lC == rC) and (lH == rH)
 
         for cons in self.validations:
@@ -70,46 +66,48 @@ class ExhaustiveSolver:
 
     def solve(self, problem: Problem, stop_at_first: bool = False) -> SolveResult:
         """
-        Exhaustively search for assignments of pool entries to letters that
+        Exhaustively search for assignments of pool entries to entity labels that
         satisfy all reactions.
 
         The solver considers permutations of the pool keys and assigns the
-        i-th element of each permutation to the i-th letter in
-        `problem.entities`. For each complete assignment a mapping of letters
+        i-th element of each permutation to the i-th entity label in
+        `problem.entities`. For each complete assignment a mapping of entity labels
         to HillFormula objects is built and tested against every reaction in
         `problem.network`. Matching assignments are collected into the
         returned SolveResult.
 
-        Notes / assumptions:
-        - It is assumed that the problem pool contains at least as many
-          entries as there are letters (i.e., `len(problem.pool) >= len(problem.entities)`).
-          If this is not the case, the function may raise an IndexError.
-        - The ordering of `problem.entities` determines which elements of a
-          permutation are used (the solver uses the first `len(letters)`
-          items of each permutation).
+        The order of ``problem.entities`` determines which entity label receives each
+        candidate in a permutation. If the pool has fewer entries than the
+        network has entities, there are no complete permutations.
 
-        :param problem: Problem instance containing letters, pool and reactions.
-        :type problem: Problem
+        :param problem: Problem instance containing entity labels, pool and reactions.
         :param stop_at_first: If True, the solver returns after finding the
             first valid assignment. If False, the solver collects all valid
             assignments.
-        :type stop_at_first: bool
-        :return: A SolveResult containing:
-            - solutions: list of dicts mapping letters to pool key names (str)
-            - elapsed_sec: elapsed time in seconds for the search
-            - backend: string identifier ("exhaustive")
-            - info: additional metadata (dict), includes "count": number of
-              solutions found.
-        :rtype: SolveResult
+        :return: Solutions, elapsed search time, backend name, and solver metadata.
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.models import ProblemBuilder
+            >>> from syndoku.solvers.exhaustive import ExhaustiveSolver
+            >>> from syndoku.validation import AtomBalance
+            >>> problem = ProblemBuilder.from_strings(
+            ...     reactions=["2A>>B"], molecular_formulas=["H2", "H4"]
+            ... )
+            >>> result = ExhaustiveSolver(atom=AtomBalance()).solve(problem, stop_at_first=True)
+            >>> result.solutions
+            [{'A': 'H2', 'B': 'H4'}]
         """
         start = perf_counter()
         pool_names = tuple(problem.molecules.formulas.keys())
-        letters = tuple(problem.entities)
+        entity_labels = tuple(problem.entities)
         solutions: List[Dict[str, str]] = []
 
-        for perm in permutations(pool_names, len(letters)):
-            assign = {L: perm[i] for i, L in enumerate(letters)}
-            mapping = {L: problem.molecules.formulas[assign[L]] for L in letters}
+        for perm in permutations(pool_names, len(entity_labels)):
+            assign = {L: perm[i] for i, L in enumerate(entity_labels)}
+            mapping = {L: problem.molecules.formulas[assign[L]] for L in entity_labels}
             ok = True
             for rxn in problem.network:
                 if not self._passes_constraints(rxn, mapping):

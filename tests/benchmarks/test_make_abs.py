@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from syndoku.benchmarks.make_abs import (
-    _excel_letters,
+    _excel_entity_labels,
     _extract_rxn_and_temp,
     _split_rsmi,
     abstract_reactions,
@@ -17,19 +17,19 @@ from syndoku.benchmarks.make_abs import (
 
 
 class TestMakeAbstract(unittest.TestCase):
-    """Test reaction parsing, cleaning, letter assignment, and output."""
+    """Test reaction parsing, cleaning, entity label assignment, and output."""
 
     def test_small_helpers_and_errors(self) -> None:
-        """Exercise canonical splitting, letter numbering, and cleaning."""
+        """Exercise canonical splitting, entity label numbering, and cleaning."""
         reactants, products = _split_rsmi("CC.O>>CCO")
         self.assertEqual(len(reactants), 2)
         self.assertEqual(len(products), 1)
         with self.assertRaises(ValueError):
             _split_rsmi("CC")
-        self.assertEqual(_excel_letters(0), "A")
-        self.assertEqual(_excel_letters(26), "AA")
+        self.assertEqual(_excel_entity_labels(0), "A")
+        self.assertEqual(_excel_entity_labels(26), "AA")
         with self.assertRaises(ValueError):
-            _excel_letters(-1)
+            _excel_entity_labels(-1)
         self.assertEqual(get_molecule_set("B+A"), ["A", "B"])
         self.assertEqual(process_reactions(["A>>A", "A+B>>C", "B+A>>C"]), ["A+B>>C"])
         self.assertEqual(sort_reactions_by_pattern(["A+B>>C", "A>>B"])[0], "A>>B")

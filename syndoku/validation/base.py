@@ -1,32 +1,29 @@
 """Interfaces shared by assignment validators."""
 
 from __future__ import annotations
-from typing import Mapping
+from typing import Any
+
 from ..chem.reaction import Reaction
-from ..chem.formula import HillFormula
 
 
 class Constraint:
     """
     Abstract base for a reaction-level feasibility constraint.
 
-    Implementations must check a single reaction under a given letter->formula assignment.
-
-    :param name: Human-readable constraint name.
-    :type name: str
+    Formula validators receive formulas keyed by entity label. Template
+    validators receive structures and the candidate rules for the reaction.
     """
 
     name: str = "Constraint"
 
-    def check(self, reaction: Reaction, assignment: Mapping[str, HillFormula]) -> bool:
+    def check(self, reaction: Reaction, *args: Any, **kwargs: Any) -> bool:
         """
         Validate one reaction under the provided assignment.
 
         :param reaction: Reaction to validate.
-        :type reaction: Reaction
-        :param assignment: Mapping from species letter (e.g., 'A') to HillFormula.
-        :type assignment: Mapping[str, HillFormula]
+        :param args: Assignment and any positional inputs required by the validator.
+        :param kwargs: Validator-specific options.
         :return: True if the reaction satisfies the constraint.
-        :rtype: bool
+
         """
         raise NotImplementedError

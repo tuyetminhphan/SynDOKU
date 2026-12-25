@@ -13,7 +13,7 @@ class IOGroupPruner:
     """
     Prune domains using compressed isomer/oligomer groups.
 
-    This version uses the old formula-key / letter-index logic directly.
+    This version uses the old formula-key / entity label-index logic directly.
 
     Order:
 
@@ -49,47 +49,39 @@ class IOGroupPruner:
         Build ``level -> members`` for an IOGroup.
 
         :param group: IOGroup.
-        :type group: IOGroup
-        :return: Mapping from level to member letters.
-        :rtype: Dict[int, Tuple[str, ...]]
+        :return: Mapping from level to member entity labels.
         """
         return {
-            int(level): tuple(str(letter) for letter in members)
+            int(level): tuple(str(entity_label) for entity_label in members)
             for level, members in group.levels
         }
 
     @staticmethod
-    def _refresh_letter_index(
-        letter: str,
+    def _refresh_entity_label_index(
+        entity_label: str,
         current: Mapping[str, List[str]],
         formula_key: Mapping[str, Tuple[int, ...]],
-        letter_index: MutableMapping[str, Dict[Tuple[int, ...], Set[str]]],
+        entity_label_index: MutableMapping[str, Dict[Tuple[int, ...], Set[str]]],
         *,
         unknown_token: str = "__UNKNOWN__",
     ) -> None:
         """
-        Refresh one entry of the passed ``letter_index`` in-place.
+        Refresh one entry of the passed ``entity_label_index`` in-place.
 
         This is necessary because same-level isomer pruning may shrink a domain
         before cross-level oligomer pruning runs.
 
-        :param letter: Letter whose index should be refreshed.
-        :type letter: str
+        :param entity_label: Entity label whose index should be refreshed.
         :param current: Current local IOGroup domains.
-        :type current: Mapping[str, List[str]]
         :param formula_key: Formula key by candidate ID.
-        :type formula_key: Mapping[str, Tuple[int, ...]]
-        :param letter_index: Mutable formula-key index by letter.
-        :type letter_index: MutableMapping[str, Dict[Tuple[int, ...], Set[str]]]
+        :param entity_label_index: Mutable formula-key index by entity label.
         :param unknown_token: Unknown candidate token.
-        :type unknown_token: str
         :return: None.
-        :rtype: None
         """
         unknown = str(unknown_token)
         mapping: Dict[Tuple[int, ...], Set[str]] = defaultdict(set)
 
-        for cid in current.get(str(letter), []):
+        for cid in current.get(str(entity_label), []):
             scid = str(cid)
 
             if scid == unknown:
@@ -100,40 +92,34 @@ class IOGroupPruner:
             if key is not None:
                 mapping[key].add(scid)
 
-        letter_index[str(letter)] = mapping
+        entity_label_index[str(entity_label)] = mapping
 
     @classmethod
     def _refresh_changed_indexes(
         cls,
-        changed_letters: Set[str],
+        changed_entity_labels: Set[str],
         current: Mapping[str, List[str]],
         formula_key: Mapping[str, Tuple[int, ...]],
-        letter_index: MutableMapping[str, Dict[Tuple[int, ...], Set[str]]],
+        entity_label_index: MutableMapping[str, Dict[Tuple[int, ...], Set[str]]],
         *,
         unknown_token: str = "__UNKNOWN__",
     ) -> None:
         """
-        Refresh all changed letters in the passed ``letter_index``.
+        Refresh all changed entity labels in the passed ``entity_label_index``.
 
-        :param changed_letters: Letters whose domains changed.
-        :type changed_letters: Set[str]
+        :param changed_entity_labels: Entity labels whose domains changed.
         :param current: Current local IOGroup domains.
-        :type current: Mapping[str, List[str]]
         :param formula_key: Formula key by candidate ID.
-        :type formula_key: Mapping[str, Tuple[int, ...]]
-        :param letter_index: Mutable formula-key index by letter.
-        :type letter_index: MutableMapping[str, Dict[Tuple[int, ...], Set[str]]]
+        :param entity_label_index: Mutable formula-key index by entity label.
         :param unknown_token: Unknown candidate token.
-        :type unknown_token: str
         :return: None.
-        :rtype: None
         """
-        for letter in changed_letters:
-            cls._refresh_letter_index(
-                letter,
+        for entity_label in changed_entity_labels:
+            cls._refresh_entity_label_index(
+                entity_label,
                 current,
                 formula_key,
-                letter_index,
+                entity_label_index,
                 unknown_token=unknown_token,
             )
 
@@ -141,7 +127,7 @@ class IOGroupPruner:
     def _prune_isomer_level(
         members: Tuple[str, ...],
         current: Mapping[str, List[str]],
-        letter_index: Mapping[str, Mapping[Tuple[int, ...], Set[str]]],
+        entity_label_index: Mapping[str, Mapping[Tuple[int, ...], Set[str]]],
         formula_key: Mapping[str, Tuple[int, ...]],
         *,
         unknown_token: str = "__UNKNOWN__",
@@ -151,22 +137,16 @@ class IOGroupPruner:
 
         All members at the same level must share a common formula key.
 
-        :param members: Letters at the same IOGroup level.
-        :type members: Tuple[str, ...]
+        :param members: Entity labels at the same IOGroup level.
         :param current: Current local IOGroup domains.
-        :type current: Mapping[str, List[str]]
-        :param letter_index: Formula-key index by letter.
-        :type letter_index: Mapping[str, Mapping[Tuple[int, ...], Set[str]]]
+        :param entity_label_index: Formula-key index by entity label.
         :param formula_key: Formula key by candidate ID.
-        :type formula_key: Mapping[str, Tuple[int, ...]]
         :param unknown_token: Unknown candidate token.
-        :type unknown_token: str
-        :return: Updates for pruned letters.
-        :rtype: Dict[str, List[str]]
+        :return: Updates for pruned entity labels.
         """
         unknown = str(unknown_token)
         valid_members = tuple(
-            str(letter) for letter in members if str(letter) in current
+            str(entity_label) for entity_label in members if str(entity_label) in current
         )
 
         if len(valid_members) < 2:
@@ -174,8 +154,8 @@ class IOGroupPruner:
 
         common_keys: Optional[Set[Tuple[int, ...]]] = None
 
-        for letter in valid_members:
-            keys = set(letter_index.get(letter, {}).keys())
+        for entity_label in valid_members:
+            keys = set(entity_label_index.get(entity_label, {}).keys())
 
             if common_keys is None:
                 common_keys = keys
@@ -186,8 +166,8 @@ class IOGroupPruner:
 
         updates: Dict[str, List[str]] = {}
 
-        for letter in valid_members:
-            old_values = [str(cid) for cid in current.get(letter, [])]
+        for entity_label in valid_members:
+            old_values = [str(cid) for cid in current.get(entity_label, [])]
             new_values: List[str] = []
 
             for cid in old_values:
@@ -199,7 +179,7 @@ class IOGroupPruner:
                     new_values.append(cid)
 
             if len(new_values) < len(old_values):
-                updates[letter] = new_values
+                updates[entity_label] = new_values
 
         return updates
 
@@ -211,7 +191,7 @@ class IOGroupPruner:
         current: Mapping[str, List[str]],
         formula_counts: Mapping[str, Dict[str, int]],
         formula_key: Mapping[str, Tuple[int, ...]],
-        letter_index: Mapping[str, Mapping[Tuple[int, ...], Set[str]]],
+        entity_label_index: Mapping[str, Mapping[Tuple[int, ...], Set[str]]],
         element_order: List[str],
         *,
         unknown_token: str = "__UNKNOWN__",
@@ -227,26 +207,16 @@ class IOGroupPruner:
 
         This follows the old ``OligomerPatternPruner`` logic directly.
 
-        :param monomer: Monomer letter.
-        :type monomer: str
-        :param product: Product letter.
-        :type product: str
+        :param monomer: Monomer entity label.
+        :param product: Product entity label.
         :param multiplicity: Integer multiplicity.
-        :type multiplicity: int
         :param current: Current local IOGroup domains.
-        :type current: Mapping[str, List[str]]
         :param formula_counts: Formula counts by candidate ID.
-        :type formula_counts: Mapping[str, Dict[str, int]]
         :param formula_key: Formula key by candidate ID.
-        :type formula_key: Mapping[str, Tuple[int, ...]]
-        :param letter_index: Formula-key index by letter.
-        :type letter_index: Mapping[str, Mapping[Tuple[int, ...], Set[str]]]
+        :param entity_label_index: Formula-key index by entity label.
         :param element_order: Fixed element order.
-        :type element_order: List[str]
         :param unknown_token: Unknown candidate token.
-        :type unknown_token: str
         :return: Updates for monomer/product.
-        :rtype: Dict[str, List[str]]
         """
         mono = str(monomer)
         prod = str(product)
@@ -261,7 +231,7 @@ class IOGroupPruner:
 
         mono_cands = [str(cid) for cid in current.get(mono, [])]
         prod_cands = [str(cid) for cid in current.get(prod, [])]
-        prod_index = letter_index.get(prod, {})
+        prod_index = entity_label_index.get(prod, {})
 
         kept_mono: List[str] = []
         kept_prod_keys: Set[Tuple[int, ...]] = set()
@@ -327,9 +297,7 @@ class IOGroupPruner:
             multiplicity = high // low
 
         :param by_level: Mapping from level to members.
-        :type by_level: Mapping[int, Tuple[str, ...]]
         :return: Tuple of ``(monomer, product, multiplicity)``.
-        :rtype: Tuple[Tuple[str, str, int], ...]
         """
         levels = sorted(int(level) for level in by_level)
         pairs: List[Tuple[str, str, int]] = []
@@ -372,7 +340,7 @@ class IOGroupPruner:
         working: Mapping[str, List[str]],
         formula_counts: Mapping[str, Dict[str, int]],
         formula_key: Mapping[str, Tuple[int, ...]],
-        letter_index: MutableMapping[str, Dict[Tuple[int, ...], Set[str]]],
+        entity_label_index: MutableMapping[str, Dict[Tuple[int, ...], Set[str]]],
         element_order: List[str],
         *,
         unknown_token: str = "__UNKNOWN__",
@@ -380,7 +348,7 @@ class IOGroupPruner:
         """
         Prune all domains participating in an IOGroup.
 
-        This uses the passed ``letter_index`` directly.
+        This uses the passed ``entity_label_index`` directly.
 
         The order is:
 
@@ -388,38 +356,45 @@ class IOGroupPruner:
         2. cross-level integer oligomer pruning
 
         :param group: IOGroup.
-        :type group: IOGroup
         :param working: Current working domains.
-        :type working: Mapping[str, List[str]]
         :param formula_counts: Formula counts by candidate ID.
-        :type formula_counts: Mapping[str, Dict[str, int]]
         :param formula_key: Formula key by candidate ID.
-        :type formula_key: Mapping[str, Tuple[int, ...]]
-        :param letter_index: Mutable formula-key index by letter. This is used
-            directly and refreshed in-place for changed IOGroup letters.
-        :type letter_index: MutableMapping[str, Dict[Tuple[int, ...], Set[str]]]
+        :param entity_label_index: Mutable formula-key index by entity label. This is used
+            directly and refreshed in-place for changed IOGroup entity labels.
         :param element_order: Fixed element order.
-        :type element_order: List[str]
         :param unknown_token: Unknown candidate token.
-        :type unknown_token: str
-        :return: Updates for pruned IOGroup letters.
-        :rtype: Dict[str, List[str]]
+        :return: Updates for pruned IOGroup entity labels.
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.chem.conservation_law import IOGroup
+            >>> from syndoku.propagation.formula_pruning import IOGroupPruner
+            >>> from fractions import Fraction
+            >>> group = IOGroup(ray=(Fraction(1),), levels=((1, ("A", "B")),))
+            >>> working = {"A": ["H2", "H4"], "B": ["H2"]}
+            >>> counts = {"H2": {"H": 2}, "H4": {"H": 4}}
+            >>> keys = {"H2": (2,), "H4": (4,)}
+            >>> index = {"A": {(2,): {"H2"}, (4,): {"H4"}}, "B": {(2,): {"H2"}}}
+            >>> IOGroupPruner().prune(group, working, counts, keys, index, ["H"])
+            {'A': ['H2']}
         """
         unknown = str(unknown_token)
         by_level = self._level_members(group)
 
-        group_letters = tuple(
-            str(letter) for members in by_level.values() for letter in members
+        group_entity_labels = tuple(
+            str(entity_label) for members in by_level.values() for entity_label in members
         )
 
         current: Dict[str, List[str]] = {
-            letter: [str(candidate_id) for candidate_id in working.get(letter, [])]
-            for letter in group_letters
-            if letter in working
+            entity_label: [str(candidate_id) for candidate_id in working.get(entity_label, [])]
+            for entity_label in group_entity_labels
+            if entity_label in working
         }
 
         if any(len(values) == 0 for values in current.values()):
-            return {letter: values for letter, values in current.items()}
+            return {entity_label: values for entity_label, values in current.items()}
 
         all_updates: Dict[str, List[str]] = {}
 
@@ -428,37 +403,37 @@ class IOGroupPruner:
         ) -> Set[str]:
             changed: Set[str] = set()
 
-            for letter, new_values in updates.items():
-                sletter = str(letter)
-                old_values = current.get(sletter, [])
+            for entity_label, new_values in updates.items():
+                normalized_entity_label = str(entity_label)
+                old_values = current.get(normalized_entity_label, [])
 
                 if len(new_values) < len(old_values):
-                    current[sletter] = [str(cid) for cid in new_values]
-                    all_updates[sletter] = current[sletter]
-                    changed.add(sletter)
+                    current[normalized_entity_label] = [str(cid) for cid in new_values]
+                    all_updates[normalized_entity_label] = current[normalized_entity_label]
+                    changed.add(normalized_entity_label)
 
             return changed
 
         # 1. Same-level isomer pruning first
-        changed_letters: Set[str] = set()
+        changed_entity_labels: Set[str] = set()
 
         for _, members in sorted(by_level.items()):
             updates = self._prune_isomer_level(
                 members,
                 current,
-                letter_index,
+                entity_label_index,
                 formula_key,
                 unknown_token=unknown,
             )
 
-            changed_letters.update(apply_local_updates(updates))
+            changed_entity_labels.update(apply_local_updates(updates))
 
-        if changed_letters:
+        if changed_entity_labels:
             self._refresh_changed_indexes(
-                changed_letters,
+                changed_entity_labels,
                 current,
                 formula_key,
-                letter_index,
+                entity_label_index,
                 unknown_token=unknown,
             )
 
@@ -471,7 +446,7 @@ class IOGroupPruner:
                 current,
                 formula_counts,
                 formula_key,
-                letter_index,
+                entity_label_index,
                 element_order,
                 unknown_token=unknown,
             )
@@ -483,7 +458,7 @@ class IOGroupPruner:
                     changed,
                     current,
                     formula_key,
-                    letter_index,
+                    entity_label_index,
                     unknown_token=unknown,
                 )
 

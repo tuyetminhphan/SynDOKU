@@ -6,7 +6,8 @@ from collections.abc import Iterable, Mapping
 from typing import Any, Optional
 
 from ..chem.reaction import ReactionNetwork
-from .molecule import MoleculeLibrary
+from .molecule import FormulaInput, MoleculeLibrary
+from .problem import Problem
 from .rule import RuleLibrary
 
 
@@ -19,18 +20,40 @@ class ProblemBuilder:
         *,
         reactions: Iterable[str],
         entities: Optional[Iterable[str]] = None,
-        molecular_formulas: Optional[Iterable[Any] | Mapping[str, Any]] = None,
+        molecular_formulas: FormulaInput | None = None,
         molecular_structures: Optional[Iterable[str]] = None,
         rules: Optional[Mapping[str, Any]] = None,
         reaction_pattern_order: str = "ascending",
-    ):
-        from .problem import Problem
+    ) -> Problem:
+        """
+        Build a problem from abstract reactions and candidate data.
 
+        :param reactions: Reactions to process.
+        :param entities: Abstract entity labels.
+        :param molecular_formulas: Candidate molecular formulas, optionally keyed by
+            identifier.
+        :param molecular_structures: Candidate structures written as SMILES strings.
+        :param rules: Allowed reaction rules or templates.
+        :param reaction_pattern_order: Order in which to sort reaction patterns.
+        :return: Problem containing the validated network and candidate libraries.
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.models import ProblemBuilder
+            >>> problem = ProblemBuilder.from_strings(
+            ...     reactions=["2A>>B"],
+            ...     molecular_formulas=["H2", "H4"],
+            ... )
+            >>> problem.entities
+            ('A', 'B')
+        """
         reaction_strings = tuple(str(reaction) for reaction in reactions)
         network = ReactionNetwork.from_str(reaction_strings).sorted_by_pattern(
             reaction_pattern_order
         )
-        referenced = set(network.species)
+        referenced = set(network.entities)
 
         if not referenced:
             raise ValueError("No abstract entities were referenced by the reactions.")

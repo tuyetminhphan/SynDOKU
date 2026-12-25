@@ -50,7 +50,20 @@ def network_paths(
     sizes: Iterable[int] = DEFAULT_SIZES,
     seeds: Iterable[int] = DEFAULT_SEEDS,
 ) -> list[Path]:
-    """Resolve one ``*_rN.json`` reaction-enriched file per size and seed."""
+    """
+    Resolve one ``*_rN.json`` reaction-enriched file per size and seed.
+
+    :param data_dir: Directory containing the benchmark input files.
+    :param sizes: Network molecule counts to include.
+    :param seeds: Seed identifiers to include.
+    :return: Input paths ordered by size and seed.
+
+    **Example**
+
+    .. code-block:: python
+
+        paths = network_paths("data", sizes=[8], seeds=[0])
+    """
     root = Path(data_dir).expanduser().resolve()
     paths: list[Path] = []
     problems: list[str] = []
@@ -94,7 +107,35 @@ def run_reaction_enriched_benchmark(
     retry_failed: bool = True,
     summary_grouping: str = "network_size",
 ) -> pd.DataFrame:
-    """Run selected configurations across reaction-enriched NOG networks."""
+    """
+    Run selected configurations across reaction-enriched NOG networks.
+
+    :param data_dir: Directory containing the benchmark input files.
+    :param output_csv: Destination CSV path.
+    :param sizes: Network molecule counts to include.
+    :param seeds: Seed identifiers to include.
+    :param config_names: Names of the configurations to include.
+    :param repeats: Number of benchmark repetitions per configuration.
+    :param timeout_sec: Wall-clock limit in seconds, or ``None`` to disable the limit.
+    :param benchmark_mode: Benchmark mode controlling timing and trace collection.
+    :param cache_policy: Policy for retaining or clearing caches between benchmark runs.
+    :param job_order: Policy for ordering benchmark jobs.
+    :param random_seed: Seed for reproducible random choices.
+    :param resume: Whether to resume from saved benchmark results.
+    :param retry_failed: Whether to retry previously failed runs when resuming.
+    :param summary_grouping: Group summaries by ``"network"`` or ``"network_size"``.
+    :return: Table of results for the reaction-enriched benchmark.
+
+    **Example**
+
+    .. code-block:: python
+
+        table = run_reaction_enriched_benchmark(
+            sizes=[8],
+            seeds=[0],
+            output_csv="enriched.csv",
+        )
+    """
     paths = network_paths(data_dir, sizes=sizes, seeds=seeds)
     destination = Path(output_csv).expanduser().resolve()
     previous_logging_threshold = logging.root.manager.disable
@@ -122,7 +163,18 @@ def run_reaction_enriched_benchmark(
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Build the command-line parser."""
+    """
+    Build the command-line parser.
+
+    :return: Configured argument parser.
+
+    **Example**
+
+    .. code-block:: python
+
+        parser = build_parser()
+        parser.print_help()
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT_CSV)
@@ -177,7 +229,19 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run the reaction-enriched benchmark CLI."""
+    """
+    Run the reaction-enriched benchmark CLI.
+
+    :param argv: Command-line arguments without the program name. Use ``None`` for the
+        process arguments.
+    :return: Process exit status.
+
+    **Example**
+
+    .. code-block:: console
+
+        $ python -m syndoku.benchmarks.nog.run_reaction_enriched --help
+    """
     parser = build_parser()
     options = parser.parse_args(argv)
     logging.basicConfig(

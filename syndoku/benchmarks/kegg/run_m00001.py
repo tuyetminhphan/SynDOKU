@@ -51,11 +51,30 @@ def run_m00001_backtrack(
     resume: bool = True,
     retry_failed: bool = True,
 ) -> pd.DataFrame:
-    """Run matched BacktrackSolver configurations on M00001.
-
+    """
+    Run matched BacktrackSolver configurations on M00001.
     All Python logging is disabled for this dedicated benchmark runner. Normal
     benchmark progress printed to standard output and result CSV writing remain
     enabled.
+
+    :param input_json: Path to the source JSON file.
+    :param output_csv: Destination CSV path.
+    :param config_names: Names of the configurations to include.
+    :param repeats: Number of benchmark repetitions per configuration.
+    :param timeout_sec: Wall-clock limit in seconds, or ``None`` to disable the limit.
+    :param benchmark_mode: Benchmark mode controlling timing and trace collection.
+    :param cache_policy: Policy for retaining or clearing caches between benchmark runs.
+    :param job_order: Policy for ordering benchmark jobs.
+    :param random_seed: Seed for reproducible random choices.
+    :param resume: Whether to resume from saved benchmark results.
+    :param retry_failed: Whether to retry previously failed runs when resuming.
+    :return: Table of backtracking benchmark results.
+
+    **Example**
+
+    .. code-block:: python
+
+        run_m00001_backtrack()
     """
     logging.disable(logging.CRITICAL)
     warnings.filterwarnings(
@@ -88,6 +107,18 @@ def run_m00001_backtrack(
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """
+    Build the command-line argument parser for this benchmark.
+
+    :return: Configured argument parser.
+
+    **Example**
+
+    .. code-block:: python
+
+        parser = build_parser()
+        parser.print_help()
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, default=DEFAULT_INPUT)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
@@ -129,6 +160,19 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    """
+    Run this benchmark command.
+
+    :param argv: Command-line arguments without the program name. Use ``None`` for the
+        process arguments.
+    :return: Process exit status.
+
+    **Example**
+
+    .. code-block:: console
+
+        $ python -m syndoku.benchmarks.kegg.run_m00001 --help
+    """
     parser = build_parser()
     options = parser.parse_args(argv)
     if options.repeats <= 0:

@@ -25,7 +25,9 @@ class TestPruningTrace(unittest.TestCase):
             preview_limit=1,
         )
         payload = trace.to_dict()
-        self.assertEqual(payload["letters"], ["A"])
+        self.assertEqual(payload["entity_labels"], ["A"])
+        self.assertEqual(payload["letters"], payload["entity_labels"])
+        self.assertEqual(trace.letters, trace.entity_labels)
         self.assertEqual(payload["removed"], {"A": ["x"]})
         self.assertEqual(payload["before_sizes"], {"A": 3})
         self.assertEqual(payload["assignment"], {"A": "1"})
@@ -38,10 +40,17 @@ class TestPruningTrace(unittest.TestCase):
             rule="SBDS",
             assignment={"A": "x"},
             orbit=["A", "B"],
-            focus_letter="A",
+            focus_entity_label="A",
             result=True,
         )
         self.assertEqual(simple.kind, "symmetry")
+        self.assertEqual(simple.focus_letter, simple.focus_entity_label)
+        payload = simple.to_dict()
+        self.assertEqual(payload["focus_letter"], payload["focus_entity_label"])
+        legacy = PruningTrace.symmetry(
+            event="skip", rule="SBDS", focus_letter="A"
+        )
+        self.assertEqual(legacy.focus_entity_label, simple.focus_entity_label)
         with_domains = PruningTrace.symmetry(
             event="lex",
             rule="LEX",

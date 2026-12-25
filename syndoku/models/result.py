@@ -8,7 +8,12 @@ from typing import Dict, List, Mapping, Optional, Set
 @dataclass
 class SolveResult:
     """
-    Result container for solver output.
+    Result of a solver run.
+
+    :param solutions: Assignments found, each mapping entity labels to candidate IDs.
+    :param elapsed_sec: Elapsed solver time in seconds.
+    :param backend: Name of the solver backend.
+    :param info: Optional diagnostics such as the termination reason and search counters.
     """
 
     solutions: List[Dict[str, str]]
@@ -17,21 +22,29 @@ class SolveResult:
     info: Optional[Mapping] = None
 
     def __post_init__(self) -> None:
-        # Canonicalize each solution: sort by letter alphabetically
+        # Canonicalize each solution: sort by entity_label alphabetically
         self.solutions = [{k: sol[k] for k in sorted(sol)} for sol in self.solutions]
 
     def collapsed(self) -> Dict[str, List[str]]:
         """
-        Return the set of observed values per letter across all solutions.
+        Return the set of observed values per entity label across all solutions.
 
-        :return: Letter -> sorted list of supported values.
-        :rtype: Dict[str, List[str]]
+        :return: Entity label to sorted list of supported values.
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.models.result import SolveResult
+            >>> result = SolveResult([{"A": "H2", "B": "H4"}], 0.0, "backtrack")
+            >>> result.collapsed()
+            {'A': ['H2'], 'B': ['H4']}
         """
         if not self.solutions:
             return {}
 
-        letters = sorted(self.solutions[0])
-        out: Dict[str, Set[str]] = {L: set() for L in letters}
+        entity_labels = sorted(self.solutions[0])
+        out: Dict[str, Set[str]] = {L: set() for L in entity_labels}
 
         for sol in self.solutions:
             for L, v in sol.items():
@@ -41,19 +54,35 @@ class SolveResult:
 
     def candidate_counts(self) -> Dict[str, int]:
         """
-        Return the number of supported values per letter across all solutions.
+        Return the number of supported values per entity label across all solutions.
 
-        :return: Letter -> number of possible values.
-        :rtype: Dict[str, int]
+        :return: Entity label to number of possible values.
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.models.result import SolveResult
+            >>> result = SolveResult([{"A": "H2", "B": "H4"}], 0.0, "backtrack")
+            >>> result.candidate_counts()
+            {'A': 1, 'B': 1}
         """
         return {L: len(vals) for L, vals in self.collapsed().items()}
 
-    def fixed_letters(self) -> Dict[str, str]:
+    def fixed_entity_labels(self) -> Dict[str, str]:
         """
-        Return letters with exactly one supported value.
+        Return entity labels with exactly one supported value.
 
-        :return: Letter -> fixed value.
-        :rtype: Dict[str, str]
+        :return: Entity label to fixed value.
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.models.result import SolveResult
+            >>> result = SolveResult([{"A": "H2", "B": "H4"}], 0.0, "backtrack")
+            >>> result.fixed_entity_labels()
+            {'A': 'H2', 'B': 'H4'}
         """
         out: Dict[str, str] = {}
         for L, vals in self.collapsed().items():
@@ -61,18 +90,29 @@ class SolveResult:
                 out[L] = vals[0]
         return out
 
-    def ambiguous_letters(self) -> Dict[str, List[str]]:
+    def ambiguous_entity_labels(self) -> Dict[str, List[str]]:
         """
-        Return letters with more than one supported value.
+        Return entity labels with more than one supported value.
 
-        :return: Letter -> possible values.
-        :rtype: Dict[str, List[str]]
+        :return: Entity label to possible values.
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.models.result import SolveResult
+            >>> result = SolveResult([{"A": "H2", "B": "H4"}], 0.0, "backtrack")
+            >>> result.ambiguous_entity_labels()
+            {}
         """
         out: Dict[str, List[str]] = {}
         for L, vals in self.collapsed().items():
             if len(vals) > 1:
                 out[L] = vals
         return out
+
+    fixed_letters = fixed_entity_labels
+    ambiguous_letters = ambiguous_entity_labels
 
 
 __all__ = ["SolveResult"]

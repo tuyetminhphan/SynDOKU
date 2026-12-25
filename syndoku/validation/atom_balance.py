@@ -19,7 +19,7 @@ class AtomBalance(Constraint):
 
     **Example**
 
-    .. code-block:: python
+    .. code-block:: pycon
 
         >>> from syndoku.validation.atom_balance import AtomBalance
         >>> from syndoku.chem.formula import parse_hill
@@ -46,7 +46,7 @@ class AtomBalance(Constraint):
     ) -> dict[str, int]:
         totals: dict[str, int] = {}
         for t in side:
-            f = assignment[t.letter]
+            f = assignment[t.entity_label]
             for el, n in f.elements.items():
                 totals[el] = totals.get(el, 0) + t.coeff * n
         return totals
@@ -59,6 +59,27 @@ class AtomBalance(Constraint):
         traces: bool = False,
         depth: Optional[int] = None,
     ) -> bool:
+        """
+        Check whether the assigned formulas conserve every element in a reaction.
+
+        :param reaction: Reaction to process.
+        :param assignment: Molecular formulas keyed by abstract entity label.
+        :param traces: Whether to record trace events.
+        :param depth: Current search depth for trace events.
+        :return: Whether the assigned formulas conserve every element.
+
+        **Example**
+
+        .. code-block:: pycon
+
+            >>> from syndoku.chem.formula import HillFormula
+            >>> from syndoku.chem.reaction import Reaction
+            >>> from syndoku.validation import AtomBalance
+            >>> reaction = Reaction.parse("2A>>B")
+            >>> assignment = {"A": HillFormula.parse("H2"), "B": HillFormula.parse("H4")}
+            >>> AtomBalance().check(reaction, assignment)
+            True
+        """
         if traces:
             self.last_traces = []
 
@@ -86,8 +107,8 @@ class AtomBalance(Constraint):
                     reaction=reaction,
                     constraint=self.name,
                     assignment={
-                        str(letter): str(formula)
-                        for letter, formula in assignment.items()
+                        str(entity_label): str(formula)
+                        for entity_label, formula in assignment.items()
                     },
                     result=result,
                     depth=depth,
